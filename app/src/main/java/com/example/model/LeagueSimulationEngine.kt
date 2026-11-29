@@ -25,7 +25,10 @@ object LeagueSimulationEngine {
         facilityValuationGainMillions: Long,
         specialEventBonusMillions: Double = 0.0,
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
-        ticketConcessionCapActive: Boolean = false
+        ticketConcessionCapActive: Boolean = false,
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
+        tvPayoutDeductionMillions: Double = 0.0,
+        merchRevenueBoostPct: Int = 0
     ): WeeklyRevenueBreakdown {
         val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
         val exclusivityMultiplier = if (activeBroadcast.hasExclusivity) {
@@ -33,13 +36,18 @@ object LeagueSimulationEngine {
         } else {
             ((100 - activeBroadcast.exclusivityLostPenaltyPct.coerceIn(0, 50)) / 100.0)
         }
-        val weeklyBroadcastPayout = ((activeBroadcast.annualPayoutMillions / 16.0) * exclusivityMultiplier) + specialEventBonusMillions
+        val weeklyBroadcastDealsPayout = broadcastDeals.totalAnnualPayoutMillions.coerceAtLeast(0L).toDouble() / 16.0
+        val rawWeeklyBroadcastPayout = ((activeBroadcast.annualPayoutMillions / 16.0) * exclusivityMultiplier) + weeklyBroadcastDealsPayout + specialEventBonusMillions
+        val appliedTvDeduction = tvPayoutDeductionMillions.coerceAtLeast(0.0)
+        val weeklyBroadcastPayout = (rawWeeklyBroadcastPayout - appliedTvDeduction).coerceAtLeast(0.0)
         val weeklyNamingRightsRevenue = (franchises.sumOf {
-            it.stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble()
+            it.stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble() * it.marketRevenueMultiplier
         } / 16.0) * stadiumCapMult
-        val weeklyLeagueSponsorsRevenue = leagueSponsors.totalAnnualPayoutMillions.coerceAtLeast(0L).toDouble() / 16.0
+        val merchLiftScale = 1.0 + (merchRevenueBoostPct.coerceAtLeast(0) / 100.0)
+        val weeklyLeagueSponsorsRevenue = (leagueSponsors.totalAnnualPayoutMillions.coerceAtLeast(0L).toDouble() * merchLiftScale) / 16.0
         val weeklySponsorRevenue = (franchises.sumOf {
             (it.localSponsorRevenueMillions + (it.facilities.annualSuitePremiumMillions * stadiumCapMult)) *
+                it.marketRevenueMultiplier *
                 FanLoyaltyEngine.sponsorLoyaltyMultiplier(it.fanLoyalty)
         } / 16.0) + weeklyNamingRightsRevenue + weeklyLeagueSponsorsRevenue
 
@@ -56,7 +64,7 @@ object LeagueSimulationEngine {
         val strikePenaltyMillions = (rawLoyaltyGateShare + rawRivalryGateCut) * strikePenaltyFactor
         val netLoyaltyGateShare = (rawLoyaltyGateShare + rawRivalryGateCut - strikePenaltyMillions).coerceAtLeast(0.0)
 
-        val baseLeagueCut = ((weeklyBroadcastPayout + weeklySponsorRevenue) * 0.15) + netLoyaltyGateShare
+        val baseLeagueCut = ((rawWeeklyBroadcastPayout + weeklySponsorRevenue) * 0.15) + netLoyaltyGateShare
         val weeklyLeagueTaxCut = baseLeagueCut.roundToLong().coerceAtLeast(1L)
 
         val luxuryTaxCollected = franchises.sumOf { team ->
@@ -106,6 +114,7 @@ object LeagueSimulationEngine {
             luxuryTaxCollectedMillions = luxuryTaxCollected,
             allStarShowcaseRevenueMillions = 0L,
             strikeRevenuePenaltyMillions = strikePenaltyMillions,
+            tvPayoutDeductionMillions = appliedTvDeduction,
             grossLeagueRevenueMillions = grossRevenue,
             playerRevenueSharePct = unionAgreement.playerRevenueSharePct,
             playerRevenueShareCostMillions = playerRevenueShareCost,
@@ -121,6 +130,7 @@ object LeagueSimulationEngine {
     data class AnnualRevenueAndCapProjection(
         val totalNamingRightsRevenueMillions: Long,
         val totalLeagueSponsorsRevenueMillions: Long = 0L,
+        val totalBroadcastDealsRevenueMillions: Long = 0L,
         val annualLeagueRevenueMillions: Long,
         val previousSalaryCapMillions: Long,
         val salaryCapIncreaseMillions: Long,
@@ -132,18 +142,29 @@ object LeagueSimulationEngine {
         activeBroadcast: BroadcastContract,
         unionAgreement: LaborUnionAgreement,
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
-        ticketConcessionCapActive: Boolean = false
+        ticketConcessionCapActive: Boolean = false,
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
+        merchRevenueBoostPct: Int = 0,
+        rsnRevenueAdjustmentMillions: Long = 0L
     ): AnnualRevenueAndCapProjection {
         val teamCount = franchises.size.coerceAtLeast(1)
         val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
         val totalNamingRights = (franchises.sumOf { it.stadium.namingRightsRevenue.coerceAtLeast(0L) } * stadiumCapMult).roundToLong()
         val totalLeagueSponsors = leagueSponsors.totalAnnualPayoutMillions.coerceAtLeast(0L)
+        val totalBroadcastDeals = broadcastDeals.totalAnnualPayoutMillions.coerceAtLeast(0L)
         val totalFranchiseAnnualRevenue = franchises.sumOf {
-            it.calculateFinancialStatement(activeBroadcast, teamCount, ticketConcessionCapActive = ticketConcessionCapActive).totalRevenueMillions
+            it.calculateFinancialStatement(
+                activeBroadcast = activeBroadcast,
+                totalTeams = teamCount,
+                ticketConcessionCapActive = ticketConcessionCapActive,
+                merchBoostPct = merchRevenueBoostPct
+            ).totalRevenueMillions
         }.roundToLong()
-        val annualLeagueRevenue = totalFranchiseAnnualRevenue +
+        val annualLeagueRevenue = (totalFranchiseAnnualRevenue +
             (activeBroadcast.annualPayoutMillions * 0.15).roundToLong() +
-            totalLeagueSponsors
+            totalLeagueSponsors +
+            totalBroadcastDeals +
+            rsnRevenueAdjustmentMillions).coerceAtLeast(10L)
 
         val namingRightsCapBoost = if (totalNamingRights > 0L) {
             ((totalNamingRights.toDouble() / teamCount) * (unionAgreement.playerRevenueSharePct / 100.0))
@@ -157,18 +178,25 @@ object LeagueSimulationEngine {
                 .coerceAtLeast(1L)
         } else 0L
 
+        val broadcastDealsCapBoost = if (totalBroadcastDeals > 0L) {
+            ((totalBroadcastDeals.toDouble() / teamCount) * (unionAgreement.playerRevenueSharePct / 100.0))
+                .roundToLong()
+                .coerceAtLeast(1L)
+        } else 0L
+
         val baseOrganicCapGrowth = if (unionAgreement.isLockoutActive) {
             0L
         } else {
             ((activeBroadcast.annualPayoutMillions / teamCount) / 8L).coerceIn(1L, 4L)
         }
 
-        val capIncrease = (baseOrganicCapGrowth + namingRightsCapBoost + leagueSponsorsCapBoost).coerceAtLeast(0L)
+        val capIncrease = (baseOrganicCapGrowth + namingRightsCapBoost + leagueSponsorsCapBoost + broadcastDealsCapBoost).coerceAtLeast(0L)
         val nextCap = (unionAgreement.salaryCapMillions + capIncrease).coerceIn(60L, 320L)
 
         return AnnualRevenueAndCapProjection(
             totalNamingRightsRevenueMillions = totalNamingRights,
             totalLeagueSponsorsRevenueMillions = totalLeagueSponsors,
+            totalBroadcastDealsRevenueMillions = totalBroadcastDeals,
             annualLeagueRevenueMillions = annualLeagueRevenue,
             previousSalaryCapMillions = unionAgreement.salaryCapMillions,
             salaryCapIncreaseMillions = (nextCap - unionAgreement.salaryCapMillions).coerceAtLeast(0L),
@@ -344,10 +372,27 @@ object LeagueSimulationEngine {
         val matches = mutableListOf<GameMatch>()
         if (teams.size < 2) return matches
         val shuffled = teams.shuffled(Random(week * 7919))
+        var gameIdx = 0
         for (i in 0 until shuffled.size - 1 step 2) {
             val home = shuffled[i]
             val away = shuffled[i + 1]
-            matches.add(GameMatch("match_w${week}_${home.id}_${away.id}", week, home.id, away.id))
+            val slot = when {
+                gameIdx == 0 -> GameBroadcastSlot.PRIME_TIME
+                gameIdx == 1 && teams.size >= 6 -> GameBroadcastSlot.STREAMING
+                else -> GameBroadcastSlot.REGIONAL
+            }
+            val hype = ScheduleCalendarEngine.computeDynamicHypeScore(home, away)
+            matches.add(
+                GameMatch(
+                    id = "match_w${week}_${home.id}_${away.id}",
+                    week = week,
+                    homeTeamId = home.id,
+                    awayTeamId = away.id,
+                    broadcastSlot = slot,
+                    hypeScore = hype
+                )
+            )
+            gameIdx++
         }
         return if (rivalries.isNotEmpty()) {
             RivalryEngine.annotateMatchesWithRivalries(matches, teams, rivalries, cities)
@@ -450,8 +495,18 @@ object LeagueSimulationEngine {
             )
 
             val specialBoost = (if (match.isHolidayMarquee) 2 else 0) + (if (match.isInternationalShowcase) 1 else 0)
-            val homeStrength = home.effectiveLineupRating + (home.fanMorale / 10) + (if (match.isInternationalShowcase) 1 else 3) + specialBoost + rivalryImpact.crowdHypeBoost + homeBigMarketBonus + homeSmallMarketBonus + homeUnderdogAdj + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
-            val awayStrength = away.effectiveLineupRating + (away.fanMorale / 10) + awayBigMarketBonus + awaySmallMarketBonus + awayUnderdogAdj + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
+            val rawHomeStrength = home.effectiveLineupRating + (home.fanMorale / 10) + (if (match.isInternationalShowcase) 1 else 3) + specialBoost + rivalryImpact.crowdHypeBoost + homeBigMarketBonus + homeSmallMarketBonus + homeUnderdogAdj + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
+            val rawAwayStrength = away.effectiveLineupRating + (away.fanMorale / 10) + awayBigMarketBonus + awaySmallMarketBonus + awayUnderdogAdj + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
+            val homeStrength = if (home.fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) {
+                rawHomeStrength * TravelFatigueMarketEngine.HIGH_FATIGUE_PERFORMANCE_MULTIPLIER
+            } else {
+                rawHomeStrength.toDouble()
+            }
+            val awayStrength = if (away.fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) {
+                rawAwayStrength * TravelFatigueMarketEngine.HIGH_FATIGUE_PERFORMANCE_MULTIPLIER
+            } else {
+                rawAwayStrength.toDouble()
+            }
 
             var homeScore: Int
             var awayScore: Int

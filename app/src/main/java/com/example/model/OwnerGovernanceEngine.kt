@@ -1,12 +1,64 @@
 package com.example.model
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Governance engine modeling each OwnershipGroup's Principal Owner, diverse OwnerArchetype,
  * and Board of Governors voting power on CBA negotiations and league rule changes.
  */
 object OwnerGovernanceEngine {
+
+    data class OwnerFactionApprovals(
+        val overallApproval: Int,
+        val smallMarketApproval: Int,
+        val bigMarketApproval: Int
+    )
+
+    fun computeFactionApprovals(
+        franchises: List<Franchise>,
+        fallbackApproval: Int = 84
+    ): OwnerFactionApprovals {
+        val overall = if (franchises.isNotEmpty()) {
+            franchises.map { it.ownership.ownerApproval }.average().roundToInt().coerceIn(5, 100)
+        } else {
+            fallbackApproval.coerceIn(5, 100)
+        }
+        val smallTeams = franchises.filter { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL }
+        val bigTeams = franchises.filter { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }
+        val smallApproval = if (smallTeams.isNotEmpty()) {
+            smallTeams.map { it.ownership.ownerApproval }.average().roundToInt().coerceIn(5, 100)
+        } else overall
+        val bigApproval = if (bigTeams.isNotEmpty()) {
+            bigTeams.map { it.ownership.ownerApproval }.average().roundToInt().coerceIn(5, 100)
+        } else overall
+        return OwnerFactionApprovals(
+            overallApproval = overall,
+            smallMarketApproval = smallApproval,
+            bigMarketApproval = bigApproval
+        )
+    }
+
+    fun applyLeagueOwnerApprovalDelta(
+        franchises: List<Franchise>,
+        delta: Int,
+        smallMarketDelta: Int = delta,
+        bigMarketDelta: Int = delta
+    ): List<Franchise> {
+        if (delta == 0 && smallMarketDelta == 0 && bigMarketDelta == 0) return franchises
+        return franchises.map { team ->
+            val appliedDelta = when (team.normalizedMarketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> smallMarketDelta
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> bigMarketDelta
+                else -> delta
+            }
+            team.copy(
+                ownership = team.ownership.copy(
+                    ownerApproval = (team.ownership.ownerApproval + appliedDelta).coerceIn(5, 100)
+                )
+            )
+        }
+    }
 
     data class ExpansionOwnerTemplate(
         val fullName: String,
@@ -374,11 +426,23 @@ object OwnerGovernanceEngine {
                 }
             }
 
-            // 6. Franchise financial context modifier (small-market vs big spender)
-            if (franchise.annualPayrollMillions > avgPayroll + 4 && proposedAgreement.salaryCapType == SalaryCapType.FREE_MARKET) {
-                score += 10
-            } else if (franchise.fanBaseMillions < 2.5 && proposedAgreement.salaryCapType == SalaryCapType.FREE_MARKET) {
-                score -= 10
+            // 6. Franchise market-tier & financial context modifier (Small-Market vs Big-Market factions)
+            val marketTier = franchise.normalizedMarketTier
+            when (proposedAgreement.salaryCapType) {
+                SalaryCapType.HARD_CAP -> {
+                    if (marketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL) score += 22
+                    else if (marketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG) score -= 22
+                }
+                SalaryCapType.FREE_MARKET -> {
+                    if (marketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG) score += 28
+                    else if (marketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL) score -= 28
+                }
+                SalaryCapType.SOFT_CAP_LUXURY_TAX -> {
+                    if (proposedAgreement.salaryCapMillions >= 115L || franchise.annualPayrollMillions > avgPayroll + 4) {
+                        if (marketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG) score += 12
+                        else if (marketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL) score -= 10
+                    }
+                }
             }
 
             val choice = if (score >= 0) VoteChoice.APPROVE else VoteChoice.OPPOSE
@@ -538,18 +602,26 @@ object OwnerGovernanceEngine {
         voteResult: BoardVoteResult
     ): List<Franchise> {
         val ballotByTeam = voteResult.ballots.associateBy { it.franchiseId }
+        val isFactionalVote = voteResult.category == GovernanceProposalCategory.SALARY_CAP_POLICY ||
+            voteResult.category == GovernanceProposalCategory.CBA_NEGOTIATION ||
+            voteResult.proposalTitle.contains("Revenue Sharing", ignoreCase = true) ||
+            voteResult.proposalTitle.contains("Salary Cap", ignoreCase = true)
+        val approveWinDelta = if (isFactionalVote) +5 else +3
+        val opposeLoseDelta = if (isFactionalVote) -5 else -3
+        val opposeWinDelta = if (isFactionalVote) +4 else +2
+        val approveLoseDelta = if (isFactionalVote) -4 else -2
         return franchises.map { franchise ->
             val ballot = ballotByTeam[franchise.id] ?: return@map franchise
             val delta = when {
                 voteResult.enactedViaCommissionerOverride && ballot.choice == VoteChoice.OPPOSE -> -10
-                voteResult.enactedViaCommissionerOverride && ballot.choice == VoteChoice.APPROVE -> +3
-                voteResult.passed && ballot.choice == VoteChoice.APPROVE -> +3
-                voteResult.passed && ballot.choice == VoteChoice.OPPOSE -> -3
-                !voteResult.passed && ballot.choice == VoteChoice.OPPOSE -> +2
-                !voteResult.passed && ballot.choice == VoteChoice.APPROVE -> -2
+                voteResult.enactedViaCommissionerOverride && ballot.choice == VoteChoice.APPROVE -> approveWinDelta
+                voteResult.passed && ballot.choice == VoteChoice.APPROVE -> approveWinDelta
+                voteResult.passed && ballot.choice == VoteChoice.OPPOSE -> opposeLoseDelta
+                !voteResult.passed && ballot.choice == VoteChoice.OPPOSE -> opposeWinDelta
+                !voteResult.passed && ballot.choice == VoteChoice.APPROVE -> approveLoseDelta
                 else -> 0
             }
-            val nextApproval = (franchise.ownership.ownerApproval + delta).coerceIn(15, 100)
+            val nextApproval = (franchise.ownership.ownerApproval + delta).coerceIn(5, 100)
             franchise.copy(ownership = franchise.ownership.copy(ownerApproval = nextApproval))
         }
     }
@@ -561,16 +633,21 @@ object OwnerGovernanceEngine {
         franchise: Franchise
     ): Int {
         val sign = if (enacting) 1 else -1
+        val marketTier = franchise.normalizedMarketTier
         val baseEnactScore = when (ruleId) {
             "rule_salary_cap" -> when (arch) {
-                OwnerArchetype.FISCAL_HAWK -> 38
-                OwnerArchetype.COMMUNITY_STEWARD -> 34
-                OwnerArchetype.TRADITIONALIST_PURIST -> 18
-                OwnerArchetype.GLOBAL_EXPANSIONIST -> 16
-                OwnerArchetype.ANALYTICS_VISIONARY -> 14
+                OwnerArchetype.FISCAL_HAWK -> 32
+                OwnerArchetype.COMMUNITY_STEWARD -> 28
+                OwnerArchetype.TRADITIONALIST_PURIST -> 14
+                OwnerArchetype.GLOBAL_EXPANSIONIST -> 12
+                OwnerArchetype.ANALYTICS_VISIONARY -> 10
                 OwnerArchetype.PLAYERS_FIRST_PATRON -> -10
-                OwnerArchetype.BROADCAST_SHOWMAN -> -24
-            } + (if (franchise.fanBaseMillions < 2.5) 8 else -4)
+                OwnerArchetype.BROADCAST_SHOWMAN -> -18
+            } + when (marketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> 26
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> -26
+                else -> 4
+            }
             "rule_draft_lottery" -> when (arch) {
                 OwnerArchetype.COMMUNITY_STEWARD -> 30
                 OwnerArchetype.ANALYTICS_VISIONARY -> 22
@@ -581,14 +658,18 @@ object OwnerGovernanceEngine {
                 OwnerArchetype.TRADITIONALIST_PURIST -> -12
             }
             "rule_revenue_sharing" -> when (arch) {
-                OwnerArchetype.COMMUNITY_STEWARD -> 40
-                OwnerArchetype.GLOBAL_EXPANSIONIST -> 24
+                OwnerArchetype.COMMUNITY_STEWARD -> 34
+                OwnerArchetype.GLOBAL_EXPANSIONIST -> 18
                 OwnerArchetype.FISCAL_HAWK -> 10
-                OwnerArchetype.PLAYERS_FIRST_PATRON -> 12
+                OwnerArchetype.PLAYERS_FIRST_PATRON -> 10
                 OwnerArchetype.ANALYTICS_VISIONARY -> 8
-                OwnerArchetype.TRADITIONALIST_PURIST -> 6
-                OwnerArchetype.BROADCAST_SHOWMAN -> -18
-            } + (if (franchise.fanBaseMillions < 2.5) 10 else -8)
+                OwnerArchetype.TRADITIONALIST_PURIST -> 4
+                OwnerArchetype.BROADCAST_SHOWMAN -> -16
+            } + when (marketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> 30
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> -30
+                else -> 4
+            }
             "rule_rookie_wage_scale" -> when (arch) {
                 OwnerArchetype.FISCAL_HAWK -> 38
                 OwnerArchetype.ANALYTICS_VISIONARY -> 24
@@ -709,7 +790,29 @@ object OwnerGovernanceEngine {
                 OwnerArchetype.FISCAL_HAWK -> -44
             }
         }
-        val marketMod = if (franchise.fanBaseMillions >= 3.5 && strictness == SalaryCapStrictness.UNRESTRICTED_MARKET) 10 else 0
+        val marketTier = franchise.normalizedMarketTier
+        val marketMod = when (strictness) {
+            SalaryCapStrictness.STRICT_HARD_CAP -> when (marketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> 24
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> -24
+                else -> 4
+            }
+            SalaryCapStrictness.PROGRESSIVE_LUXURY_TAX -> when (marketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> 10
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> -8
+                else -> 2
+            }
+            SalaryCapStrictness.MODERATE_SOFT_CAP -> when (marketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> -8
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> 10
+                else -> 0
+            }
+            SalaryCapStrictness.UNRESTRICTED_MARKET -> when (marketTier) {
+                TravelFatigueMarketEngine.MARKET_TIER_SMALL -> -28
+                TravelFatigueMarketEngine.MARKET_TIER_BIG -> 28
+                else -> 0
+            }
+        }
         return base + marketMod
     }
 

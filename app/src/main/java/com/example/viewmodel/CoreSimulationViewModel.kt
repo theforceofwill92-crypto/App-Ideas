@@ -354,7 +354,8 @@ class CoreSimulationViewModel : ViewModel() {
         rivalryTicketBonusMillions: Double,
         fanGrowthBonusPct: Double,
         facilityValuationGainMillions: Long,
-        specialEventBonusMillions: Double = 0.0
+        specialEventBonusMillions: Double = 0.0,
+        tvPayoutDeductionMillions: Double = 0.0
     ): WeeklyRevenueBreakdown {
         val breakdown = LeagueSimulationEngine.calculateWeeklyRevenue(
             seasonYear = state.currentYear,
@@ -368,7 +369,10 @@ class CoreSimulationViewModel : ViewModel() {
             facilityValuationGainMillions = facilityValuationGainMillions,
             specialEventBonusMillions = specialEventBonusMillions,
             leagueSponsors = state.leagueSponsors,
-            ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason
+            ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason,
+            broadcastDeals = state.broadcastDeals,
+            tvPayoutDeductionMillions = tvPayoutDeductionMillions,
+            merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct
         )
         val newCash = (state.cashReservesMillions + breakdown.netCashFlowMillions).coerceAtLeast(0L)
         val newValuation = (state.leagueValuationMillions + breakdown.valuationDeltaMillions).coerceAtLeast(100L)
@@ -1020,7 +1024,29 @@ class CoreSimulationViewModel : ViewModel() {
     }
 
     fun advanceWeek(state: LeagueUiState): LeagueUiState {
-        if (state.activeDilemma != null) return state
+        if (state.activeDilemma != null ||
+            state.seasonScheduleState.activeFlexDemand != null ||
+            state.endorsementCrisis.isModalActive ||
+            state.rsnCrisis.isModalActive
+        ) return state
+
+        if (state.seasonPhase == SeasonPhase.REGULAR_SEASON && !state.unionAgreement.isLockoutActive) {
+            val flexDemand = ScheduleCalendarEngine.evaluateNetworkFlexDemand(
+                scheduleState = state.seasonScheduleState,
+                currentYear = state.currentYear,
+                currentWeek = state.currentWeek,
+                regularSeasonWeeks = state.ruleBook.regularSeasonWeeks,
+                franchises = state.franchises,
+                rivalries = state.rivalries
+            )
+            if (flexDemand != null) {
+                val pausedState = state.copy(
+                    seasonScheduleState = state.seasonScheduleState.copy(activeFlexDemand = flexDemand)
+                )
+                syncFromLeagueState(pausedState)
+                return pausedState
+            }
+        }
 
         val nextState = when (state.seasonPhase) {
             SeasonPhase.PRE_SEASON -> launchRegularSeasonFromPreSeason(state)
@@ -1087,6 +1113,10 @@ class CoreSimulationViewModel : ViewModel() {
             activeLaborTrigger = triggerEval.triggeredEvent ?: preState.activeLaborTrigger,
             activeLaborNegotiationOverlay = triggerEval.negotiationOverlay ?: preState.activeLaborNegotiationOverlay,
             laborTriggerHistory = _simulationState.value.laborTriggerHistory,
+            annualRandomEventState = AnnualRandomEventEngine.ensureSeasonPlan(
+                preState.annualRandomEventState,
+                state.currentYear
+            ),
             recentNews = (triggerEval.headlines + listOf(openingHeadline) + faSweep.headlines + state.recentNews).take(20)
         )
     }
@@ -1174,7 +1204,12 @@ class CoreSimulationViewModel : ViewModel() {
                 champion = state.seasonChampion,
                 autoCompleteDraft = false
             )
-            nextState = nextState.copy(activeOffSeasonSession = offSeasonSession, showOffSeasonScreen = true)
+            nextState = nextState.copy(
+                activeOffSeasonSession = offSeasonSession,
+                showOffSeasonScreen = true,
+                endorsementCrisis = EndorsementCrisisEngine.evaluateOffseasonEntry(nextState.endorsementCrisis),
+                rsnCrisis = RsnCrisisEngine.evaluateOffseasonEntry(nextState.rsnCrisis)
+            )
         }
 
         val triggerEval = evaluateLaborUnionTriggers(nextState, revenueBreakdown = null, justRolledSeason = false)
@@ -1230,12 +1265,15 @@ class CoreSimulationViewModel : ViewModel() {
         val committeeModifiers = RuleCommitteeEngine.computeSimulationModifiers(state.ruleCommitteeState, sport)
         val recoveryTick = InjuryEngine.advanceWeeklyRecovery(state.franchises)
         val updatedFranchises = recoveryTick.updatedFranchises.map { it.copy() }.toMutableList()
+        val flexedTeamIds = state.seasonScheduleState.pendingFlexInjuryTeamIds
         val activePlanMatches = state.seasonScheduleState.activeSeasonSchedule
             ?.slotsForWeek(week)
             ?.takeIf { it.isNotEmpty() }
-            ?.map { it.toGameMatch(updatedFranchises, state.rivalries, state.cities) }
+            ?.map { it.toGameMatch(updatedFranchises, state.rivalries, state.cities, flexedTeamIds) }
         val matchesToPlay = activePlanMatches ?: state.currentWeekMatches.ifEmpty {
             LeagueSimulationEngine.generateMatchesForWeek(week, updatedFranchises, sport, state.rivalries, state.cities)
+        }.map { m ->
+            if (m.homeTeamId in flexedTeamIds || m.awayTeamId in flexedTeamIds) m.copy(isFlexedGame = true) else m
         }
         val playedMatches = LeagueSimulationEngine.simulateRegularSeasonMatches(
             week = week,
@@ -1275,7 +1313,8 @@ class CoreSimulationViewModel : ViewModel() {
             isPlayoffs = false,
             injuryFrequency = state.ruleBook.injuryFrequency,
             gameLength = state.ruleBook.gameLength,
-            committeeInjuryMultiplier = committeeModifiers.injuryRiskMultiplier
+            committeeInjuryMultiplier = committeeModifiers.injuryRiskMultiplier,
+            flexedTeamIds = flexedTeamIds
         )
 
         val rivalryResult = RivalryEngine.processPlayedMatchups(
@@ -1299,8 +1338,12 @@ class CoreSimulationViewModel : ViewModel() {
             isPlayoffs = false
         )
 
-        val loyaltyResult = FanLoyaltyEngine.processWeeklyLoyaltyUpdates(
+        val fatigueUpdate = TravelFatigueMarketEngine.applyWeeklyFatigueUpdates(
             franchises = postRivalryFranchises,
+            playedMatches = annotatedPlayedMatches
+        )
+        val loyaltyResult = FanLoyaltyEngine.processWeeklyLoyaltyUpdates(
+            franchises = fatigueUpdate.updatedFranchises,
             playedMatches = annotatedPlayedMatches,
             activeLeagueCampaigns = state.campaigns,
             rivalryBonusesByTeamId = rivalryResult.ticketBonusByFranchiseId,
@@ -1351,13 +1394,15 @@ class CoreSimulationViewModel : ViewModel() {
         val specialEventBroadcastBonus = annotatedPlayedMatches.sumOf { it.scheduleBroadcastBonusMillions }
         val specialEventFanReachGain = annotatedPlayedMatches.sumOf { it.scheduleGlobalReachGainMillions }
 
+        val tvDeduction = state.seasonScheduleState.pendingTvPayoutDeductionMillions.toDouble()
         val revenueBreakdown = calculateWeeklyRevenue(
             state = state,
             franchises = postLoyaltyFranchises,
             rivalryTicketBonusMillions = rivalryResult.totalRivalryTicketBonusMillions,
             fanGrowthBonusPct = fanGrowthBonus,
             facilityValuationGainMillions = facilityTick.totalLeagueValuationGainMillions,
-            specialEventBonusMillions = specialEventBroadcastBonus
+            specialEventBonusMillions = specialEventBroadcastBonus,
+            tvPayoutDeductionMillions = tvDeduction
         )
 
         val updatedFanbase = ((state.totalLeagueFanbaseMillions * (1.0 + (fanGrowthBonus / 100.0) + 0.005)) + specialEventFanReachGain).let {
@@ -1504,7 +1549,11 @@ class CoreSimulationViewModel : ViewModel() {
             rivalries = rivalryResult.updatedRivalries,
             freeAgentPool = faSweep.updatedPool,
             freeAgentSignings = (faSweep.newSignings + state.freeAgentSignings).take(40),
-            ruleCommitteeState = updatedCommitteeState
+            ruleCommitteeState = updatedCommitteeState,
+            seasonScheduleState = state.seasonScheduleState.copy(
+                pendingFlexInjuryTeamIds = emptySet(),
+                pendingTvPayoutDeductionMillions = 0L
+            )
         )
 
         if (nextPhase == SeasonPhase.PLAYOFFS) {
@@ -1618,7 +1667,7 @@ class CoreSimulationViewModel : ViewModel() {
             )
         }
 
-        val (updatedCrisisState, triggeredDilemma) = CrisisEngine.buildCrisisForWeekOrFollowUp(
+        val (followUpCrisisState, followUpDilemma) = CrisisEngine.buildCrisisForWeekOrFollowUp(
             crisisState = resultState.crisisState,
             sportType = sport,
             franchises = resultState.franchises,
@@ -1629,19 +1678,16 @@ class CoreSimulationViewModel : ViewModel() {
             unionAgreement = resultState.unionAgreement,
             officiatingState = resultState.officiatingState,
             seasonYear = resultState.currentYear,
-            week = week
+            week = week,
+            allowFreshCrisis = false
         )
-        val crisisHeadline = triggeredDilemma?.let {
-            val branchTag = if (it.isBranchFollowUp) "BRANCHING ESCALATION" else "CRISIS ALERT"
-            "$branchTag [Stage ${it.stageNumber}/${it.totalStages}]: ${it.title}"
-        }
-        if (triggeredDilemma?.isBranchFollowUp == true) {
+        if (followUpDilemma?.isBranchFollowUp == true) {
             emitDashboardSnackbar(
                 DashboardSnackbarEvent(
-                    id = "snack_crisis_${triggeredDilemma.id}",
+                    id = "snack_crisis_${followUpDilemma.id}",
                     type = DashboardAlertType.CRISIS_ALERT,
                     severity = DashboardAlertSeverity.CRITICAL,
-                    message = "Fallout Escalated: ${triggeredDilemma.title} (from prior decision)",
+                    message = "Fallout Escalated: ${followUpDilemma.title} (from prior decision)",
                     actionLabel = "Timeline",
                     targetRoute = DashboardSnackbarRoute.CRISIS_COMMAND
                 )
@@ -1667,11 +1713,11 @@ class CoreSimulationViewModel : ViewModel() {
                 relatedIncident = incident
             )
         }
-        if (triggeredDilemma != null) {
+        if (followUpDilemma != null) {
             postScandalLeagueSponsors = LeagueSponsorsEngine.evaluateScandalForUltimatum(
                 currentState = postScandalLeagueSponsors,
-                scandalSourceTitle = triggeredDilemma.title,
-                scandalSummary = triggeredDilemma.description,
+                scandalSourceTitle = followUpDilemma.title,
+                scandalSummary = followUpDilemma.description,
                 seasonYear = resultState.currentYear,
                 weekNumber = week
             )
@@ -1714,47 +1760,176 @@ class CoreSimulationViewModel : ViewModel() {
                     )
                 )
             }
-        } else {
-            val (afterRandomScandal, generatedScandal) = LeagueScandalEngine.maybeGenerateRandomLeagueScandal(
-                sponsorsState = postScandalLeagueSponsors,
-                franchises = scandalFranchises,
-                sportType = sport,
-                leagueIntegrityScore = resultState.leagueIntegrityScore,
-                seasonYear = resultState.currentYear,
-                week = week
-            )
-            postScandalLeagueSponsors = afterRandomScandal
-            if (generatedScandal != null) {
-                val scandalAlert = "LEAGUE SCANDAL (${generatedScandal.severity.label}): ${generatedScandal.title} — ${generatedScandal.summary} Intervene within ${generatedScandal.weeksUntilPenalty}w to protect sponsors!"
-                scandalExtraHeadlines.add(scandalAlert)
-                scandalIntegrityDelta -= 3
-                scandalSentimentDelta -= 4
-                scandalFranchises = scandalFranchises.map { team ->
-                    team.copy(fanMorale = (team.fanMorale - 4).coerceIn(5, 99))
-                }
-                emitDashboardSnackbar(
-                    DashboardSnackbarEvent(
-                        id = "snack_scandal_${generatedScandal.id}",
-                        type = DashboardAlertType.CRISIS_ALERT,
-                        severity = DashboardAlertSeverity.CRITICAL,
-                        message = "${generatedScandal.title} — Intervene within ${generatedScandal.weeksUntilPenalty}w!",
-                        actionLabel = "Sponsors",
-                        targetRoute = DashboardSnackbarRoute.LEAGUE_SPONSORS
-                    )
+        }
+
+        // Advance active Stage 2 escalations for existing storylines (auto Stage 1 is governed by AnnualRandomEventEngine)
+        val endorsementEval = EndorsementCrisisEngine.evaluateRegularSeasonWeek(
+            state = resultState.endorsementCrisis,
+            leagueSponsors = postScandalLeagueSponsors,
+            franchises = scandalFranchises,
+            seasonYear = resultState.currentYear,
+            week = week,
+            regularSeasonWeeks = regWeeks,
+            allowAutoTriggerStage1 = false
+        )
+        postScandalLeagueSponsors = endorsementEval.updatedSponsorsState
+        endorsementEval.headline?.let { headline ->
+            scandalExtraHeadlines.add(headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_endorse_${resultState.currentYear}_s${endorsementEval.updatedState.stage}_w$week",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = headline,
+                    actionLabel = "Resolve",
+                    targetRoute = DashboardSnackbarRoute.LEAGUE_SPONSORS
                 )
+            )
+        }
+
+        val (stage2RsnCrisis, rsnStage2Headline) = RsnCrisisEngine.evaluateRegularSeasonWeek(
+            state = resultState.rsnCrisis,
+            franchises = scandalFranchises,
+            cities = resultState.cities,
+            seasonYear = resultState.currentYear,
+            week = week,
+            regularSeasonWeeks = regWeeks,
+            avoidSameWeekOverlap = endorsementEval.updatedState.isModalActive,
+            allowAutoTriggerStage1 = false
+        )
+        rsnStage2Headline?.let { headline ->
+            scandalExtraHeadlines.add(headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_rsn_${resultState.currentYear}_s${stage2RsnCrisis.stage}_w$week",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = headline,
+                    actionLabel = "Resolve",
+                    targetRoute = DashboardSnackbarRoute.CRISIS_COMMAND
+                )
+            )
+        }
+
+        // Unified Annual Random Event Engine: triggers 1 random Crisis Event / Crisis Storyline / League Scandal once per year in Weeks 1..4 without back-to-back repeats
+        val annualEval = AnnualRandomEventEngine.evaluateRegularSeasonWeek(
+            annualState = resultState.annualRandomEventState,
+            seasonYear = resultState.currentYear,
+            week = week,
+            regularSeasonWeeks = regWeeks,
+            sportType = sport,
+            franchises = scandalFranchises,
+            cities = resultState.cities,
+            activeBroadcast = resultState.activeBroadcast,
+            activeSponsorship = resultState.activeSponsorship,
+            leagueIntegrityScore = resultState.leagueIntegrityScore,
+            unionAgreement = resultState.unionAgreement,
+            officiatingState = resultState.officiatingState,
+            crisisState = followUpCrisisState,
+            existingDilemmaThisWeek = followUpDilemma,
+            sponsorsState = postScandalLeagueSponsors,
+            endorsementCrisis = endorsementEval.updatedState,
+            rsnCrisis = stage2RsnCrisis
+        )
+        val updatedCrisisState = annualEval.updatedCrisisState
+        val triggeredDilemma = annualEval.triggeredDilemma
+        postScandalLeagueSponsors = annualEval.updatedSponsorsState
+        val updatedEndorsementCrisis = annualEval.updatedEndorsementCrisis
+        val updatedRsnCrisis = annualEval.updatedRsnCrisis
+
+        if (annualEval.triggered) {
+            when (annualEval.selectedCategory) {
+                AnnualEventCategory.CRISIS_EVENT -> {
+                    val freshDilemma = triggeredDilemma
+                    if (freshDilemma != null && freshDilemma != followUpDilemma) {
+                        postScandalLeagueSponsors = LeagueSponsorsEngine.evaluateScandalForUltimatum(
+                            currentState = postScandalLeagueSponsors,
+                            scandalSourceTitle = freshDilemma.title,
+                            scandalSummary = freshDilemma.description,
+                            seasonYear = resultState.currentYear,
+                            weekNumber = week
+                        )
+                    }
+                }
+                AnnualEventCategory.CRISIS_STORYLINE -> {
+                    annualEval.headline?.let { headline ->
+                        scandalExtraHeadlines.add(headline)
+                        val route = if (updatedEndorsementCrisis.isModalActive) {
+                            DashboardSnackbarRoute.LEAGUE_SPONSORS
+                        } else {
+                            DashboardSnackbarRoute.CRISIS_COMMAND
+                        }
+                        emitDashboardSnackbar(
+                            DashboardSnackbarEvent(
+                                id = "snack_annual_storyline_${resultState.currentYear}_w$week",
+                                type = DashboardAlertType.CRISIS_ALERT,
+                                severity = DashboardAlertSeverity.CRITICAL,
+                                message = headline,
+                                actionLabel = "Resolve",
+                                targetRoute = route
+                            )
+                        )
+                    }
+                }
+                AnnualEventCategory.LEAGUE_SCANDAL -> {
+                    val incident = annualEval.triggeredScandal
+                    if (incident != null) {
+                        val scandalAlert = annualEval.headline ?: incident.title
+                        scandalExtraHeadlines.add(scandalAlert)
+                        scandalIntegrityDelta -= 3
+                        scandalSentimentDelta -= 4
+                        scandalFranchises = scandalFranchises.map { team ->
+                            team.copy(fanMorale = (team.fanMorale - 4).coerceIn(5, 99))
+                        }
+                        emitDashboardSnackbar(
+                            DashboardSnackbarEvent(
+                                id = "snack_scandal_${incident.id}",
+                                type = DashboardAlertType.CRISIS_ALERT,
+                                severity = DashboardAlertSeverity.CRITICAL,
+                                message = "${incident.title} — Intervene within ${incident.weeksUntilPenalty}w!",
+                                actionLabel = "Sponsors",
+                                targetRoute = DashboardSnackbarRoute.LEAGUE_SPONSORS
+                            )
+                        )
+                    }
+                }
+                null -> Unit
             }
         }
 
+        val crisisHeadline = triggeredDilemma?.let {
+            val branchTag = if (it.isBranchFollowUp) "BRANCHING ESCALATION" else "CRISIS ALERT"
+            "$branchTag [Stage ${it.stageNumber}/${it.totalStages}]: ${it.title}"
+        }
+        val finalDilemmaForWeek = if ((updatedEndorsementCrisis.isModalActive || updatedRsnCrisis.isModalActive) &&
+            triggeredDilemma?.isBranchFollowUp == false
+        ) {
+            null
+        } else {
+            triggeredDilemma
+        }
+        val finalCrisisHeadline = if (finalDilemmaForWeek != null) crisisHeadline else null
+
         val nextPrControlState = state.prDamageControlState.advanceTurn()
+        val nextOwnerApproval = (resultState.ownerApprovalRating + scandalOwnerDelta).coerceIn(5, 100)
+        val factionApprovals = OwnerGovernanceEngine.computeFactionApprovals(
+            franchises = scandalFranchises,
+            fallbackApproval = nextOwnerApproval
+        )
         resultState = resultState.copy(
             franchises = scandalFranchises,
             crisisState = updatedCrisisState,
-            activeDilemma = triggeredDilemma,
+            activeDilemma = finalDilemmaForWeek,
             stadiumDealState = postRebuildStadiumState,
             leagueSponsors = postScandalLeagueSponsors,
+            endorsementCrisis = updatedEndorsementCrisis,
+            rsnCrisis = updatedRsnCrisis,
+            annualRandomEventState = annualEval.updatedAnnualState,
             prDamageControlState = nextPrControlState,
             leagueIntegrityScore = (resultState.leagueIntegrityScore + scandalIntegrityDelta).coerceIn(10, 100),
-            ownerApprovalRating = (resultState.ownerApprovalRating + scandalOwnerDelta).coerceIn(5, 100)
+            ownerApprovalRating = nextOwnerApproval,
+            smallMarketApproval = factionApprovals.smallMarketApproval,
+            bigMarketApproval = factionApprovals.bigMarketApproval
         )
 
         val triggerEval = evaluateLaborUnionTriggers(
@@ -1766,10 +1941,11 @@ class CoreSimulationViewModel : ViewModel() {
         val compiledNews = (
             scandalExtraHeadlines +
                 triggerEval.headlines +
-                listOfNotNull(crisisHeadline) +
+                listOfNotNull(finalCrisisHeadline) +
                 disciplinaryTick.headlines +
                 officiatingEval.headlines +
                 minorWeekTick.headlines +
+                fatigueUpdate.headlines +
                 faSweep.headlines +
                 facilityTick.headlines +
                 loyaltyResult.headlines +
@@ -1912,12 +2088,14 @@ class CoreSimulationViewModel : ViewModel() {
             state = state.copy(franchises = faSweep.updatedFranchises),
             isDressRehearsal = false
         )
-        val adjustedFranchises = faSweep.updatedFranchises.map { team ->
-            team.copy(
-                fanMorale = (team.fanMorale + simulationOutcome.moraleDelta).coerceIn(25, 99),
-                fanLoyalty = (team.fanLoyalty + simulationOutcome.loyaltyDelta).coerceIn(15, 100)
-            )
-        }
+        val adjustedFranchises = TravelFatigueMarketEngine.applyByeRecoveryAll(
+            faSweep.updatedFranchises.map { team ->
+                team.copy(
+                    fanMorale = (team.fanMorale + simulationOutcome.moraleDelta).coerceIn(25, 99),
+                    fanLoyalty = (team.fanLoyalty + simulationOutcome.loyaltyDelta).coerceIn(15, 100)
+                )
+            }
+        )
         val updatedUnion = state.unionAgreement.copy(
             strikeRisk = (state.unionAgreement.strikeRisk + simulationOutcome.strikeRiskDelta).coerceIn(0, 100)
         )
@@ -2006,8 +2184,14 @@ class CoreSimulationViewModel : ViewModel() {
                 home = home, away = away, rivalries = state.rivalries, cities = state.cities, isPlayoffs = true
             )
             val lengthScale = state.ruleBook.gameLength.scoreScaleMultiplier
-            val rawHomeScore = ((baseScore + (home.effectiveLineupRating * 0.4) + rivalryImpact.crowdHypeBoost + commScoreDelta + Random.nextInt(4 - commVar, 14 + commVar)) * lengthScale).toInt().coerceAtLeast(1)
-            val awayScore = ((baseScore + (away.effectiveLineupRating * 0.4) + commScoreDelta + Random.nextInt(2 - commVar, 12 + commVar)) * lengthScale).toInt().coerceAtLeast(1)
+            val homeFatigueMult = if (home.fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) {
+                TravelFatigueMarketEngine.HIGH_FATIGUE_PERFORMANCE_MULTIPLIER
+            } else 1.0
+            val awayFatigueMult = if (away.fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) {
+                TravelFatigueMarketEngine.HIGH_FATIGUE_PERFORMANCE_MULTIPLIER
+            } else 1.0
+            val rawHomeScore = ((baseScore + (home.effectiveLineupRating * 0.4) + rivalryImpact.crowdHypeBoost + commScoreDelta + Random.nextInt(4 - commVar, 14 + commVar)) * lengthScale * homeFatigueMult).toInt().coerceAtLeast(1)
+            val awayScore = ((baseScore + (away.effectiveLineupRating * 0.4) + commScoreDelta + Random.nextInt(2 - commVar, 12 + commVar)) * lengthScale * awayFatigueMult).toInt().coerceAtLeast(1)
             val finalHome = if (rawHomeScore == awayScore) rawHomeScore + 1 else rawHomeScore
             val winner = if (finalHome > awayScore) home else away
             roundWinners.add(winner)
@@ -2064,8 +2248,12 @@ class CoreSimulationViewModel : ViewModel() {
             franchises = playoffInjurySim.updatedFranchises,
             rivalryResult = playoffRivalryResult
         )
-        val playoffLoyaltyResult = FanLoyaltyEngine.processWeeklyLoyaltyUpdates(
+        val playoffFatigueUpdate = TravelFatigueMarketEngine.applyWeeklyFatigueUpdates(
             franchises = postRivalryPlayoffFranchises,
+            playedMatches = playedCurrentRound
+        )
+        val playoffLoyaltyResult = FanLoyaltyEngine.processWeeklyLoyaltyUpdates(
+            franchises = playoffFatigueUpdate.updatedFranchises,
             playedMatches = playedCurrentRound,
             activeLeagueCampaigns = state.campaigns,
             rivalryBonusesByTeamId = playoffRivalryResult.ticketBonusByFranchiseId,
@@ -2093,11 +2281,56 @@ class CoreSimulationViewModel : ViewModel() {
         )
 
         val roundLabel = unplayed.firstOrNull()?.roundName?.ifBlank { "Playoffs" } ?: "Playoffs"
+        val (postCrashBroadcastDeals, triggeredStreamCrash) = BroadcastDealsEngine.maybeTriggerPlayoffStreamCrash(
+            state = state.broadcastDeals,
+            seasonYear = state.currentYear,
+            roundName = roundLabel
+        )
+        val postStreamCrashFranchises = if (triggeredStreamCrash != null) {
+            postInjuryPlayoffFranchises.map { team ->
+                team.copy(
+                    fanMorale = (team.fanMorale + triggeredStreamCrash.initialFanSentimentHit).coerceIn(0, 100),
+                    fanLoyalty = (team.fanLoyalty + triggeredStreamCrash.initialFanSentimentHit).coerceIn(0, 100)
+                )
+            }
+        } else postInjuryPlayoffFranchises
+        val postCrashFanSentiment = if (triggeredStreamCrash != null) {
+            FanSentimentEngine.recordDecisionReaction(
+                currentState = state.fanSentimentState,
+                category = FanDecisionCategory.CRISIS_RULING,
+                decisionTitle = "Playoff Stream Crash (${triggeredStreamCrash.streamingPartnerName})",
+                decisionSummary = triggeredStreamCrash.summary,
+                casualDelta = triggeredStreamCrash.initialFanSentimentHit,
+                dieHardDelta = triggeredStreamCrash.initialFanSentimentHit,
+                franchiseName = state.leagueName,
+                cityName = postStreamCrashFranchises.firstOrNull()?.cityName ?: "Metro",
+                sportType = sport,
+                seasonYear = state.currentYear,
+                weekNumber = state.currentWeek,
+                seedOffset = state.currentYear + state.currentWeek
+            )
+        } else state.fanSentimentState
+        if (triggeredStreamCrash != null) {
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_stream_crash_${triggeredStreamCrash.id}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = "Playoff Stream Crash: ${triggeredStreamCrash.streamingPartnerName} outage during $roundLabel!",
+                    actionLabel = "Media",
+                    targetRoute = DashboardSnackbarRoute.FINANCES
+                )
+            )
+        }
+        val streamCrashHeadlines = if (triggeredStreamCrash != null) {
+            listOf("PLAYOFF STREAM CRASH: ${triggeredStreamCrash.summary}")
+        } else emptyList()
+
         val playoffRevenue = LeagueSimulationEngine.calculatePlayoffRoundRevenue(
             seasonYear = state.currentYear,
             week = state.currentWeek,
             roundLabel = roundLabel,
-            franchises = postInjuryPlayoffFranchises,
+            franchises = postStreamCrashFranchises,
             activeBroadcast = state.activeBroadcast,
             unionAgreement = state.unionAgreement,
             rivalryTicketBonusMillions = playoffRivalryResult.totalRivalryTicketBonusMillions,
@@ -2113,7 +2346,7 @@ class CoreSimulationViewModel : ViewModel() {
             recordBook = state.recordBook,
             weekStats = playoffRoundStats,
             playedMatches = playedCurrentRound,
-            updatedFranchises = postInjuryPlayoffFranchises,
+            updatedFranchises = postStreamCrashFranchises,
             week = state.currentWeek,
             isPlayoffs = true
         )
@@ -2131,12 +2364,12 @@ class CoreSimulationViewModel : ViewModel() {
 
         if (isParentFinalsCompleted) {
             val finalsMatch = playedCurrentRound.last()
-            val home = postInjuryPlayoffFranchises.find { it.id == finalsMatch.homeTeamId }!!
-            val away = postInjuryPlayoffFranchises.find { it.id == finalsMatch.awayTeamId }!!
+            val home = postStreamCrashFranchises.find { it.id == finalsMatch.homeTeamId }!!
+            val away = postStreamCrashFranchises.find { it.id == finalsMatch.awayTeamId }!!
             val champion = if (finalsMatch.homeScore > finalsMatch.awayScore) home else away
             val runnerUp = if (finalsMatch.homeScore > finalsMatch.awayScore) away else home
 
-            val preMinorFinalsFranchises = postInjuryPlayoffFranchises.map {
+            val preMinorFinalsFranchises = postStreamCrashFranchises.map {
                 if (it.id == champion.id) {
                     FanLoyaltyEngine.applyChampionLoyaltyBoost(it.copy(championships = it.championships + 1, fanMorale = 99))
                 } else it
@@ -2163,7 +2396,10 @@ class CoreSimulationViewModel : ViewModel() {
                 activeBroadcast = state.activeBroadcast,
                 unionAgreement = state.unionAgreement,
                 leagueSponsors = state.leagueSponsors,
-                ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason
+                ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason,
+                broadcastDeals = postCrashBroadcastDeals,
+                merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct,
+                rsnRevenueAdjustmentMillions = state.rsnCrisis.annualRevenueAdjustmentMillions
             )
             val newHistory = LeagueValuationHistory(
                 year = state.currentYear,
@@ -2275,12 +2511,20 @@ class CoreSimulationViewModel : ViewModel() {
                 cities = state.cities,
                 sportType = sport
             )
+            val offseasonEndorsement = EndorsementCrisisEngine.evaluateOffseasonEntry(state.endorsementCrisis)
+            val offseasonRsn = RsnCrisisEngine.evaluateOffseasonEntry(state.rsnCrisis)
+            val finalsFactionApprovals = OwnerGovernanceEngine.computeFactionApprovals(
+                franchises = stadiumCheck.updatedFranchises,
+                fallbackApproval = state.ownerApprovalRating
+            )
             val preTrendState = state.copy(
                 currentWeek = nextWeek,
                 seasonPhase = SeasonPhase.OFF_SEASON,
                 seasonChampion = champion,
                 seasonRunnerUp = runnerUp,
                 franchises = stadiumCheck.updatedFranchises,
+                smallMarketApproval = finalsFactionApprovals.smallMarketApproval,
+                bigMarketApproval = finalsFactionApprovals.bigMarketApproval,
                 minorLeagueState = minorPoFinals.minorState,
                 cashReservesMillions = state.cashReservesMillions + playoffRivalryCashCut,
                 leagueValuationMillions = state.leagueValuationMillions + playoffFacilityTick.totalLeagueValuationGainMillions,
@@ -2303,13 +2547,17 @@ class CoreSimulationViewModel : ViewModel() {
                 freeAgentSignings = (playoffFaSweep.newSignings + state.freeAgentSignings).take(40),
                 rivalLeague = rivalPoachResult.updatedRivalLeague,
                 stadiumDealState = stadiumCheck.updatedStadiumDealState,
+                broadcastDeals = postCrashBroadcastDeals,
+                fanSentimentState = postCrashFanSentiment,
+                endorsementCrisis = offseasonEndorsement,
+                rsnCrisis = offseasonRsn,
                 tradedPickLedger = TradeEngine.buildTradedPickLedger(
                     franchises = stadiumCheck.updatedFranchises,
                     currentYear = state.currentYear,
                     activeSession = offSeasonSession,
                     latestCompletedOffSeason = state.latestCompletedOffSeason
                 ),
-                recentNews = (listOf("CHAMPION CROWNED! ${champion.teamFullName} lift the Apex Commissioner Trophy!") + stadiumCheck.headlines + listOfNotNull(rivalPoachResult.headline) + minorPoFinals.headlines + playoffFaSweep.headlines + playoffFacilityTick.headlines + playoffRivalryResult.headlines + playoffInjurySim.headlines + recoveryTick.clearanceHeadlines + statsResult.brokenAlerts + listOfNotNull(potwNews) + state.recentNews).take(20)
+                recentNews = (listOf("CHAMPION CROWNED! ${champion.teamFullName} lift the Apex Commissioner Trophy!") + streamCrashHeadlines + stadiumCheck.headlines + listOfNotNull(rivalPoachResult.headline) + minorPoFinals.headlines + playoffFatigueUpdate.headlines + playoffFaSweep.headlines + playoffFacilityTick.headlines + playoffRivalryResult.headlines + playoffInjurySim.headlines + recoveryTick.clearanceHeadlines + statsResult.brokenAlerts + listOfNotNull(potwNews) + state.recentNews).take(20)
             )
             val reviewInput = preTrendState.toPerformanceInput(seasonChampionNameOverride = champion.teamFullName)
             val legacyEval = LeagueLegacyTracker.evaluateAndUnlockMilestones(
@@ -2351,7 +2599,7 @@ class CoreSimulationViewModel : ViewModel() {
         } else {
             val minorPoRound = MinorLeagueEngine.advancePlayoffRound(
                 currentMinorState = state.minorLeagueState,
-                franchises = postInjuryPlayoffFranchises,
+                franchises = postStreamCrashFranchises,
                 sportType = sport,
                 week = state.currentWeek,
                 seasonYear = state.currentYear,
@@ -2420,13 +2668,21 @@ class CoreSimulationViewModel : ViewModel() {
                     relatedIncident = incident
                 )
             }
+            val roundFactionApprovals = OwnerGovernanceEngine.computeFactionApprovals(
+                franchises = playoffDisciplinary.updatedFranchises,
+                fallbackApproval = state.ownerApprovalRating
+            )
             val preTrendRoundState = state.copy(
                 currentWeek = nextWeek,
                 franchises = playoffDisciplinary.updatedFranchises,
+                smallMarketApproval = roundFactionApprovals.smallMarketApproval,
+                bigMarketApproval = roundFactionApprovals.bigMarketApproval,
                 disciplinaryState = playoffDisciplinary.updatedState,
                 officiatingState = playoffOfficiating.updatedState,
                 stadiumDealState = playoffRoundStadiumState,
                 leagueSponsors = playoffRoundSponsors,
+                broadcastDeals = postCrashBroadcastDeals,
+                fanSentimentState = postCrashFanSentiment,
                 prDamageControlState = state.prDamageControlState.advanceTurn(),
                 leagueIntegrityScore = (state.leagueIntegrityScore + playoffOfficiating.integrityDelta).coerceIn(20, 100),
                 minorLeagueState = minorPoRound.minorState,
@@ -2443,7 +2699,7 @@ class CoreSimulationViewModel : ViewModel() {
                 rivalries = playoffRivalryResult.updatedRivalries,
                 freeAgentPool = playoffFaSweep.updatedPool,
                 freeAgentSignings = (playoffFaSweep.newSignings + state.freeAgentSignings).take(40),
-                recentNews = (listOf(roundHeadline) + playoffDisciplinary.headlines + playoffOfficiating.headlines + minorPoRound.headlines + playoffFaSweep.headlines + playoffFacilityTick.headlines + playoffRivalryResult.headlines + playoffInjurySim.headlines + recoveryTick.clearanceHeadlines + statsResult.brokenAlerts + listOfNotNull(potwNews) + state.recentNews).take(20)
+                recentNews = (listOf(roundHeadline) + streamCrashHeadlines + playoffDisciplinary.headlines + playoffOfficiating.headlines + minorPoRound.headlines + playoffFatigueUpdate.headlines + playoffFaSweep.headlines + playoffFacilityTick.headlines + playoffRivalryResult.headlines + playoffInjurySim.headlines + recoveryTick.clearanceHeadlines + statsResult.brokenAlerts + listOfNotNull(potwNews) + state.recentNews).take(20)
             )
             val securityRoundState = preTrendRoundState.copy(
                 jobSecurityLegacyState = JobSecurityLegacyEngine.recalculateLiveSecurity(
@@ -2562,7 +2818,8 @@ class CoreSimulationViewModel : ViewModel() {
                 rosterRating = newRating,
                 annualPayrollMillions = team.annualPayrollMillions + addedPayroll,
                 roster = team.roster + newRookiesToAdd,
-                wins = 0, losses = 0, pointsFor = 0, pointsAgainst = 0, rivalryTicketBonusMillions = 0.0
+                wins = 0, losses = 0, pointsFor = 0, pointsAgainst = 0, rivalryTicketBonusMillions = 0.0,
+                fatigue = 0
             )
         }
         val healedFranchises = InjuryEngine.recoverOffSeasonInjuries(preHealFranchises)
@@ -2586,19 +2843,51 @@ class CoreSimulationViewModel : ViewModel() {
 
         val (rolledLeagueSponsors, sponsorExpiryNews) = LeagueSponsorsEngine.advanceOffseasonContracts(state.leagueSponsors)
         val rolledPrState = state.prDamageControlState.advanceOffseason(nextYear)
+        val broadcastOffseasonOutcome = BroadcastDealsEngine.advanceOffseasonDeals(
+            state = state.broadcastDeals,
+            nextYear = nextYear
+        )
+        val rolledBroadcastDeals = broadcastOffseasonOutcome.updatedState
+        if (rolledBroadcastDeals.activeAuctionSession != null) {
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_media_auction_${nextYear}_${rolledBroadcastDeals.activeAuctionSession.slotType.key}",
+                    type = DashboardAlertType.FINANCIAL_MILESTONE,
+                    severity = DashboardAlertSeverity.MILESTONE,
+                    message = "Media Rights Auction Open: ${rolledBroadcastDeals.activeAuctionSession.slotType.displayName} expired!",
+                    actionLabel = "Media",
+                    targetRoute = DashboardSnackbarRoute.FINANCES
+                )
+            )
+        }
 
-        // Decrement CBA years remaining & scale next season's Salary Cap from annual league revenue (including stadium naming rights & league sponsors)
+        // Decrement CBA years remaining & scale next season's Salary Cap from annual league revenue (including stadium naming rights, league sponsors & 3 broadcast deal slots)
         val capProjection = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = state.franchises,
             activeBroadcast = newBroadcastDeal,
             unionAgreement = state.unionAgreement,
             leagueSponsors = rolledLeagueSponsors,
-            ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason
+            ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason,
+            broadcastDeals = rolledBroadcastDeals,
+            merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct,
+            rsnRevenueAdjustmentMillions = state.rsnCrisis.annualRevenueAdjustmentMillions
         )
         val decrementedCbaYears = (state.unionAgreement.cbaYearsRemaining - 1).coerceAtLeast(0)
+        val rsnCapPenalty = if (!state.rsnCrisis.salaryCapStabilized) state.rsnCrisis.salaryCapDropMillions else 0L
+        val nextCapAfterCrises = if (rsnCapPenalty > 0L) {
+            (state.unionAgreement.salaryCapMillions - rsnCapPenalty).coerceAtLeast(60L)
+        } else {
+            capProjection.nextSalaryCapMillions
+        }
+        val permanentUnionCeiling = (100 - state.endorsementCrisis.permanentUnionHappinessPenalty).coerceIn(10, 100)
         val rolledUnionAgreement = state.unionAgreement.copy(
             cbaYearsRemaining = decrementedCbaYears,
-            salaryCapMillions = capProjection.nextSalaryCapMillions
+            salaryCapMillions = nextCapAfterCrises,
+            unionSatisfaction = state.unionAgreement.unionSatisfaction.coerceIn(10, permanentUnionCeiling)
+        )
+        val rolledRsnCrisis = state.rsnCrisis.copy(
+            annualRevenueAdjustmentMillions = 0L,
+            salaryCapDropMillions = 0L
         )
 
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(
@@ -2642,7 +2931,12 @@ class CoreSimulationViewModel : ViewModel() {
         val nextSeasonScheduleState = SeasonScheduleState(
             upcomingPlan = null,
             activeSeasonSchedule = promotedSchedule,
-            pastSeasonPlans = nextScheduleHistory
+            pastSeasonPlans = nextScheduleHistory,
+            activeFlexDemand = null,
+            flexEvaluatedWeeks = emptySet(),
+            pendingFlexInjuryTeamIds = emptySet(),
+            pendingTvPayoutDeductionMillions = 0L,
+            flexHistory = state.seasonScheduleState.flexHistory
         )
         val initialMatches = ScheduleCalendarEngine.buildWeekMatchesFromPlan(
             plan = promotedSchedule,
@@ -2756,11 +3050,21 @@ class CoreSimulationViewModel : ViewModel() {
             lastAuditHeadline = "Season $nextYear NLOA officiating roster reset and certified."
         )
 
+        val broadcastSentimentMod = broadcastOffseasonOutcome.appliedFanSentimentModifier
         val reputationSyncedFranchises = TeamReputationEngine.refreshAllFranchiseReputations(
             franchises = stadiumRolloverCheck.updatedFranchises,
             salaryCapMillions = rolledUnionAgreement.salaryCapMillions,
             incrementLowSpendingSeason = false
-        )
+        ).let { list ->
+            if (broadcastSentimentMod != 0) {
+                list.map { team ->
+                    team.copy(
+                        fanMorale = (team.fanMorale + broadcastSentimentMod).coerceIn(5, 100),
+                        fanLoyalty = (team.fanLoyalty + broadcastSentimentMod).coerceIn(5, 100)
+                    )
+                }
+            } else list
+        }
         val preTriggerState = state.copy(
             currentYear = nextYear,
             currentWeek = 1,
@@ -2773,7 +3077,13 @@ class CoreSimulationViewModel : ViewModel() {
             rivalLeague = offseasonRivalCheck.updatedRivalLeague,
             stadiumDealState = stadiumRolloverCheck.updatedStadiumDealState,
             leagueSponsors = rolledLeagueSponsors,
+            broadcastDeals = rolledBroadcastDeals,
             prDamageControlState = rolledPrState,
+            rsnCrisis = rolledRsnCrisis,
+            annualRandomEventState = AnnualRandomEventEngine.ensureSeasonPlan(
+                state = state.annualRandomEventState,
+                seasonYear = nextYear
+            ),
             unionAgreement = rolledUnionAgreement,
             officiatingState = rolledOfficiatingState,
             leagueValuationMillions = state.leagueValuationMillions + offSeasonFacilityTick.totalLeagueValuationGainMillions + facilityAppreciationDelta,
@@ -2859,8 +3169,8 @@ class CoreSimulationViewModel : ViewModel() {
             category = FanDecisionCategory.EXPANSION_TRADE,
             decisionTitle = "Season $nextYear Inauguration & Draft Class",
             decisionSummary = headline,
-            casualDelta = 3,
-            dieHardDelta = 2,
+            casualDelta = 3 + broadcastSentimentMod,
+            dieHardDelta = 2 + broadcastSentimentMod,
             franchiseName = postReviewRolloverState.leagueName,
             cityName = postReviewRolloverState.franchises.firstOrNull()?.cityName ?: "Metro",
             sportType = postReviewRolloverState.sportType,
@@ -2868,13 +3178,19 @@ class CoreSimulationViewModel : ViewModel() {
             weekNumber = 0,
             seedOffset = nextYear
         )
+        val rolloverFactionApprovals = OwnerGovernanceEngine.computeFactionApprovals(
+            franchises = postReviewRolloverState.franchises,
+            fallbackApproval = postReviewRolloverState.ownerApprovalRating
+        )
         val preTrendFinalState = postReviewRolloverState.copy(
             unionAgreement = triggerEval.updatedUnionAgreement,
+            smallMarketApproval = rolloverFactionApprovals.smallMarketApproval,
+            bigMarketApproval = rolloverFactionApprovals.bigMarketApproval,
             activeLaborTrigger = triggerEval.triggeredEvent ?: postReviewRolloverState.activeLaborTrigger,
             activeLaborNegotiationOverlay = triggerEval.negotiationOverlay ?: postReviewRolloverState.activeLaborNegotiationOverlay,
             laborTriggerHistory = _simulationState.value.laborTriggerHistory,
             fanSentimentState = rolloverSentiment,
-            recentNews = (triggerEval.headlines + listOf(headline) + stadiumRolloverCheck.headlines + listOfNotNull(offseasonRivalCheck.headline) + minorRollover.headlines + offSeasonFacilityTick.headlines + postReviewRolloverState.recentNews).take(20)
+            recentNews = (triggerEval.headlines + broadcastOffseasonOutcome.headlines + sponsorExpiryNews + listOf(headline) + stadiumRolloverCheck.headlines + listOfNotNull(offseasonRivalCheck.headline) + minorRollover.headlines + offSeasonFacilityTick.headlines + postReviewRolloverState.recentNews).take(20)
         ).let { s ->
             val beforeUnlockedIds = s.jobSecurityLegacyState.milestones
                 .filter { it.isUnlocked }

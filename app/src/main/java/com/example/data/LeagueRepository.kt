@@ -101,26 +101,34 @@ class LeagueRepository(
         franchises: List<Franchise>,
         championName: String = "In Progress",
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
-        ticketConcessionCapActive: Boolean = false
+        ticketConcessionCapActive: Boolean = false,
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
     ): LeagueRevenueHistoryEntity {
         val proj = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = franchises,
             activeBroadcast = activeBroadcast,
             unionAgreement = unionAgreement,
             leagueSponsors = leagueSponsors,
-            ticketConcessionCapActive = ticketConcessionCapActive
+            ticketConcessionCapActive = ticketConcessionCapActive,
+            broadcastDeals = broadcastDeals
         )
         val sponsorAnnual = franchises.sumOf { it.localSponsorRevenueMillions.coerceAtLeast(0L) } +
             leagueSponsors.totalAnnualPayoutMillions
-        val (tvRev, streamRev) = computeBroadcastTvStreamingSplit(
+        val (baseTvRev, baseStreamRev) = computeBroadcastTvStreamingSplit(
             platform = activeBroadcast.platform,
             broadcastTotalMillions = activeBroadcast.annualPayoutMillions,
             yearsBackFromCurrent = 0
         )
+        val slotTvRev = (broadcastDeals.flagshipNetwork?.annualPayoutMillions ?: 0L) +
+            (broadcastDeals.cablePackage?.annualPayoutMillions ?: 0L)
+        val slotStreamRev = broadcastDeals.streamingExclusive?.annualPayoutMillions ?: 0L
+        val tvRev = baseTvRev + slotTvRev
+        val streamRev = baseStreamRev + slotStreamRev
+        val totalBroadcastRev = activeBroadcast.annualPayoutMillions + broadcastDeals.totalAnnualPayoutMillions
         return LeagueRevenueHistoryEntity(
             seasonYear = currentYear,
             totalRevenueMillions = proj.annualLeagueRevenueMillions,
-            broadcastRevenueMillions = activeBroadcast.annualPayoutMillions,
+            broadcastRevenueMillions = totalBroadcastRev,
             sponsorRevenueMillions = sponsorAnnual,
             namingRightsRevenueMillions = proj.totalNamingRightsRevenueMillions,
             valuationMillions = leagueValuationMillions,
@@ -140,7 +148,8 @@ class LeagueRepository(
         history: List<LeagueValuationHistory>,
         existingByYear: Map<Int, LeagueRevenueHistoryEntity> = emptyMap(),
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
-        ticketConcessionCapActive: Boolean = false
+        ticketConcessionCapActive: Boolean = false,
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
     ): List<LeagueRevenueHistoryEntity> {
         val currentYearRecord = buildCurrentYearRevenueRecord(
             currentYear = currentYear,
@@ -150,7 +159,8 @@ class LeagueRepository(
             franchises = franchises,
             championName = history.firstOrNull { it.year == currentYear }?.championName ?: "In Progress",
             leagueSponsors = leagueSponsors,
-            ticketConcessionCapActive = ticketConcessionCapActive
+            ticketConcessionCapActive = ticketConcessionCapActive,
+            broadcastDeals = broadcastDeals
         )
         val historicalRecords = history.distinctBy { it.year }.mapNotNull { h ->
             if (h.year == currentYear) {
@@ -412,14 +422,16 @@ class LeagueRepository(
         activeBroadcast: BroadcastContract,
         franchises: List<Franchise>,
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
-        ticketConcessionCapActive: Boolean = false
+        ticketConcessionCapActive: Boolean = false,
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
     ): LeagueState {
         val revenueProjection = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = franchises,
             activeBroadcast = activeBroadcast,
             unionAgreement = unionAgreement,
             leagueSponsors = leagueSponsors,
-            ticketConcessionCapActive = ticketConcessionCapActive
+            ticketConcessionCapActive = ticketConcessionCapActive,
+            broadcastDeals = broadcastDeals
         )
         val sponsorAnnual = franchises.sumOf { it.localSponsorRevenueMillions.coerceAtLeast(0L) } +
             leagueSponsors.totalAnnualPayoutMillions
@@ -439,7 +451,7 @@ class LeagueRepository(
             totalRevenueMillions = revenueProjection.annualLeagueRevenueMillions,
             cashReservesMillions = cashReservesMillions,
             leagueValuationMillions = leagueValuationMillions,
-            annualBroadcastRevenueMillions = activeBroadcast.annualPayoutMillions,
+            annualBroadcastRevenueMillions = activeBroadcast.annualPayoutMillions + broadcastDeals.totalAnnualPayoutMillions,
             annualSponsorRevenueMillions = sponsorAnnual,
             annualNamingRightsRevenueMillions = revenueProjection.totalNamingRightsRevenueMillions,
             franchiseCount = franchises.size,
@@ -476,7 +488,8 @@ class LeagueRepository(
         ruleBook: LeagueRuleBook? = null,
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
         financialSnapshots: List<FinancialSnapshot>? = null,
-        ticketConcessionCapActive: Boolean = false
+        ticketConcessionCapActive: Boolean = false,
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
     ) = withContext(Dispatchers.IO) {
         val entity = LeagueSaveEntity(
             id = 1,
@@ -517,7 +530,8 @@ class LeagueRepository(
             activeBroadcast = activeBroadcast,
             franchises = franchises,
             leagueSponsors = leagueSponsors,
-            ticketConcessionCapActive = ticketConcessionCapActive
+            ticketConcessionCapActive = ticketConcessionCapActive,
+            broadcastDeals = broadcastDeals
         )
         leagueStateDao.upsertLeagueState(leagueState)
         val recordsToPersist = buildFiveYearRevenueRecords(
@@ -529,7 +543,8 @@ class LeagueRepository(
             history = history,
             existingByYear = revenueHistoryDao.getLastFiveYearsRevenue().associateBy { it.seasonYear },
             leagueSponsors = leagueSponsors,
-            ticketConcessionCapActive = ticketConcessionCapActive
+            ticketConcessionCapActive = ticketConcessionCapActive,
+            broadcastDeals = broadcastDeals
         )
         revenueHistoryDao.upsertAllAnnualRevenues(recordsToPersist)
         leagueStandingDao.replaceStandings(buildStandingEntities(franchises, currentYear, currentWeek))
@@ -1627,6 +1642,9 @@ class LeagueRepository(
                 put("stadiumSponsorYearsLeft", f.stadium.sponsorYearsLeft)
                 put("stadiumNamingRightsRevenue", f.stadium.namingRightsRevenue)
                 f.initialValuationMillions?.let { put("initialValuationMillions", it) }
+                put("marketTier", f.normalizedMarketTier)
+                put("region", f.region)
+                put("fatigue", f.fatigue.coerceIn(0, 100))
                 put("relocationCount", f.relocationCount)
                 put("lowSpendingSeasons", f.lowSpendingSeasons)
                 put("reputationScore", f.reputationScore)
@@ -1825,6 +1843,27 @@ class LeagueRepository(
             ).let {
                 if (it == primaryHex) FranchiseIdentityEngine.defaultSecondaryFor(primaryHex) else it
             }
+            val fanBaseVal = obj.getDouble("fanBaseMillions")
+            val initVal = obj.optLong("initialValuationMillions", 0L).takeIf { it > 0L }
+            val (fallbackTier, fallbackRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
+                cityName = cityName,
+                conference = conf,
+                division = div,
+                fanBaseMillions = fanBaseVal,
+                isInternational = conf.isContinentalInternational,
+                initialValuationMillions = initVal
+            )
+            val restoredMarketTier = if (obj.has("marketTier")) {
+                TravelFatigueMarketEngine.normalizeMarketTier(obj.optInt("marketTier", fallbackTier))
+            } else fallbackTier
+            val restoredRegion = if (obj.has("region")) {
+                TravelFatigueMarketEngine.normalizeRegion(
+                    rawRegion = obj.optString("region", fallbackRegion),
+                    cityName = cityName,
+                    conference = conf
+                )
+            } else fallbackRegion
+            val restoredFatigue = obj.optInt("fatigue", 0).coerceIn(0, 100)
             list.add(
                 Franchise(
                     id = obj.getString("id"),
@@ -1856,7 +1895,10 @@ class LeagueRepository(
                         "lastReputationNote",
                         "Balanced ownership investment and market stability."
                     ),
-                    initialValuationMillions = obj.optLong("initialValuationMillions", 0L).takeIf { it > 0L },
+                    initialValuationMillions = initVal,
+                    marketTier = restoredMarketTier,
+                    region = restoredRegion,
+                    fatigue = restoredFatigue,
                     ticketPrice = obj.getInt("ticketPrice"),
                     annualPayrollMillions = obj.getLong("annualPayrollMillions"),
                     localSponsorRevenueMillions = obj.getLong("localSponsorRevenueMillions"),
@@ -2646,6 +2688,8 @@ class LeagueRepository(
                         put("rivalryTitle", s.rivalryTitle ?: "")
                         put("internationalVenueId", s.internationalVenueId ?: "")
                         put("internationalVenueLabel", s.internationalVenueLabel ?: "")
+                        put("broadcastSlot", s.broadcastSlot.key)
+                        put("restDays", s.restDays)
                     }
                 )
             }
@@ -2658,6 +2702,54 @@ class LeagueRepository(
             val pastArr = JSONArray()
             state.pastSeasonPlans.take(6).forEach { pastArr.put(planToJson(it)) }
             put("pastSeasonPlans", pastArr)
+            put("flexEvaluatedWeeks", JSONArray(state.flexEvaluatedWeeks.toList()))
+            put("pendingFlexInjuryTeamIds", JSONArray(state.pendingFlexInjuryTeamIds.toList()))
+            put("pendingTvPayoutDeductionMillions", state.pendingTvPayoutDeductionMillions)
+            state.activeFlexDemand?.let { d ->
+                put(
+                    "activeFlexDemand",
+                    JSONObject().apply {
+                        put("id", d.id)
+                        put("seasonYear", d.seasonYear)
+                        put("week", d.week)
+                        put("regularSeasonWeeks", d.regularSeasonWeeks)
+                        put("nationalSlotId", d.nationalSlotId)
+                        put("nationalBroadcastSlot", d.nationalBroadcastSlot.key)
+                        put("nationalHomeTeamId", d.nationalHomeTeamId)
+                        put("nationalAwayTeamId", d.nationalAwayTeamId)
+                        put("nationalMatchupTitle", d.nationalMatchupTitle)
+                        put("nationalHomeRecord", d.nationalHomeRecord)
+                        put("nationalAwayRecord", d.nationalAwayRecord)
+                        put("nationalHypeScore", d.nationalHypeScore)
+                        put("regionalSlotId", d.regionalSlotId)
+                        put("regionalBroadcastSlot", d.regionalBroadcastSlot.key)
+                        put("regionalHomeTeamId", d.regionalHomeTeamId)
+                        put("regionalAwayTeamId", d.regionalAwayTeamId)
+                        put("regionalMatchupTitle", d.regionalMatchupTitle)
+                        put("regionalHomeRecord", d.regionalHomeRecord)
+                        put("regionalAwayRecord", d.regionalAwayRecord)
+                        put("regionalHypeScore", d.regionalHypeScore)
+                        put("headline", d.headline)
+                        put("description", d.description)
+                    }
+                )
+            }
+            val histArr = JSONArray()
+            state.flexHistory.take(24).forEach { r ->
+                histArr.put(
+                    JSONObject().apply {
+                        put("id", r.id)
+                        put("seasonYear", r.seasonYear)
+                        put("week", r.week)
+                        put("approved", r.approved)
+                        put("swappedToSlot", r.swappedToSlot.key)
+                        put("promotedMatchupTitle", r.promotedMatchupTitle)
+                        put("demotedMatchupTitle", r.demotedMatchupTitle)
+                        put("summary", r.summary)
+                    }
+                )
+            }
+            put("flexHistory", histArr)
         }
         settingsPrefs.edit().putString("season_schedule_state_json", root.toString()).apply()
     }
@@ -2669,11 +2761,14 @@ class LeagueRepository(
                 if (obj == null) return null
                 val slots = mutableListOf<ScheduledGameSlot>()
                 val slotsArr = obj.optJSONArray("slots") ?: JSONArray()
+                var anyExplicitSlot = false
                 for (i in 0 until slotsArr.length()) {
                     val sObj = slotsArr.optJSONObject(i) ?: continue
                     val rivTitle = sObj.optString("rivalryTitle", "").ifBlank { null }
                     val intlId = sObj.optString("internationalVenueId", "").ifBlank { null }
                     val intlLabel = sObj.optString("internationalVenueLabel", "").ifBlank { null }
+                    val rawBroadcastSlot = sObj.optString("broadcastSlot", "")
+                    if (rawBroadcastSlot.isNotBlank()) anyExplicitSlot = true
                     slots.add(
                         ScheduledGameSlot(
                             id = sObj.optString("id"),
@@ -2686,10 +2781,24 @@ class LeagueRepository(
                             isMarqueeRivalry = sObj.optBoolean("isMarqueeRivalry", false),
                             rivalryTitle = rivTitle,
                             internationalVenueId = intlId,
-                            internationalVenueLabel = intlLabel
+                            internationalVenueLabel = intlLabel,
+                            broadcastSlot = GameBroadcastSlot.fromKey(rawBroadcastSlot),
+                            restDays = sObj.optInt("restDays", TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS)
                         )
                     )
                 }
+                val normalizedSlots = if (!anyExplicitSlot && slots.isNotEmpty()) {
+                    slots.groupBy { it.week }.values.flatMap { weekSlots ->
+                        weekSlots.mapIndexed { idx, slot ->
+                            val fallbackSlot = when {
+                                idx == 0 -> GameBroadcastSlot.PRIME_TIME
+                                idx == 1 && weekSlots.size >= 3 -> GameBroadcastSlot.STREAMING
+                                else -> GameBroadcastSlot.REGIONAL
+                            }
+                            slot.copy(broadcastSlot = fallbackSlot)
+                        }
+                    }
+                } else slots
                 val warnings = mutableListOf<String>()
                 val warnArr = obj.optJSONArray("conflictWarnings")
                 if (warnArr != null) {
@@ -2700,7 +2809,7 @@ class LeagueRepository(
                 return SeasonSchedulePlan(
                     targetYear = obj.optInt("targetYear", 2026),
                     regularSeasonWeeks = obj.optInt("regularSeasonWeeks", 14).coerceIn(14, 22),
-                    slots = slots,
+                    slots = normalizedSlots,
                     approvalStatus = runCatching {
                         ScheduleApprovalStatus.valueOf(obj.optString("approvalStatus"))
                     }.getOrDefault(ScheduleApprovalStatus.DRAFT_IN_PROGRESS),
@@ -2720,10 +2829,71 @@ class LeagueRepository(
                     jsonToPlan(pastArr.optJSONObject(i))?.let { past.add(it) }
                 }
             }
+            val evaluatedWeeks = mutableSetOf<String>()
+            root.optJSONArray("flexEvaluatedWeeks")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i)?.takeIf { it.isNotBlank() }?.let { evaluatedWeeks.add(it) }
+                }
+            }
+            val pendingInjuryIds = mutableSetOf<String>()
+            root.optJSONArray("pendingFlexInjuryTeamIds")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i)?.takeIf { it.isNotBlank() }?.let { pendingInjuryIds.add(it) }
+                }
+            }
+            val activeDemand = root.optJSONObject("activeFlexDemand")?.let { d ->
+                NetworkFlexDemand(
+                    id = d.optString("id"),
+                    seasonYear = d.optInt("seasonYear", 2026),
+                    week = d.optInt("week", 1),
+                    regularSeasonWeeks = d.optInt("regularSeasonWeeks", 14),
+                    nationalSlotId = d.optString("nationalSlotId"),
+                    nationalBroadcastSlot = GameBroadcastSlot.fromKey(d.optString("nationalBroadcastSlot")),
+                    nationalHomeTeamId = d.optString("nationalHomeTeamId"),
+                    nationalAwayTeamId = d.optString("nationalAwayTeamId"),
+                    nationalMatchupTitle = d.optString("nationalMatchupTitle"),
+                    nationalHomeRecord = d.optString("nationalHomeRecord"),
+                    nationalAwayRecord = d.optString("nationalAwayRecord"),
+                    nationalHypeScore = d.optInt("nationalHypeScore", 30),
+                    regionalSlotId = d.optString("regionalSlotId"),
+                    regionalBroadcastSlot = GameBroadcastSlot.fromKey(d.optString("regionalBroadcastSlot")),
+                    regionalHomeTeamId = d.optString("regionalHomeTeamId"),
+                    regionalAwayTeamId = d.optString("regionalAwayTeamId"),
+                    regionalMatchupTitle = d.optString("regionalMatchupTitle"),
+                    regionalHomeRecord = d.optString("regionalHomeRecord"),
+                    regionalAwayRecord = d.optString("regionalAwayRecord"),
+                    regionalHypeScore = d.optInt("regionalHypeScore", 80),
+                    headline = d.optString("headline"),
+                    description = d.optString("description")
+                )
+            }
+            val flexHist = mutableListOf<NetworkFlexResolutionRecord>()
+            root.optJSONArray("flexHistory")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val r = arr.optJSONObject(i) ?: continue
+                    flexHist.add(
+                        NetworkFlexResolutionRecord(
+                            id = r.optString("id"),
+                            seasonYear = r.optInt("seasonYear", 2026),
+                            week = r.optInt("week", 1),
+                            approved = r.optBoolean("approved", true),
+                            swappedToSlot = GameBroadcastSlot.fromKey(r.optString("swappedToSlot")),
+                            promotedMatchupTitle = r.optString("promotedMatchupTitle"),
+                            demotedMatchupTitle = r.optString("demotedMatchupTitle"),
+                            summary = r.optString("summary")
+                        )
+                    )
+                }
+            }
             SeasonScheduleState(
                 upcomingPlan = upcoming,
                 activeSeasonSchedule = active,
-                pastSeasonPlans = past
+                pastSeasonPlans = past,
+                activeFlexDemand = activeDemand,
+                flexEvaluatedWeeks = evaluatedWeeks,
+                pendingFlexInjuryTeamIds = pendingInjuryIds,
+                pendingTvPayoutDeductionMillions = root.optLong("pendingTvPayoutDeductionMillions", 0L),
+                flexHistory = flexHist
             )
         } catch (_: Exception) {
             null
@@ -4138,6 +4308,386 @@ class LeagueRepository(
                     "lastActionNote",
                     "PR Damage Control ready — intervene quickly when scandals threaten Fan Sentiment or sponsors."
                 )
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveBroadcastDealsState(state: BroadcastDealsState) {
+        val root = JSONObject().apply {
+            state.flagshipNetwork?.let { put("flagshipNetwork", broadcastSlotDealToJson(it)) }
+            state.cablePackage?.let { put("cablePackage", broadcastSlotDealToJson(it)) }
+            state.streamingExclusive?.let { put("streamingExclusive", broadcastSlotDealToJson(it)) }
+            put("expiredSlotQueue", JSONArray(state.expiredSlotQueue.map { it.name }))
+            state.activeAuctionSession?.let { s ->
+                put(
+                    "activeAuctionSession",
+                    JSONObject().apply {
+                        put("id", s.id)
+                        put("slotType", s.slotType.name)
+                        put("seasonYear", s.seasonYear)
+                        put("triggeredByExpiration", s.triggeredByExpiration)
+                        val offersArr = JSONArray()
+                        s.offers.forEach { o ->
+                            offersArr.put(
+                                JSONObject().apply {
+                                    put("id", o.id)
+                                    put("slotType", o.slotType.name)
+                                    put("partnerName", o.partnerName)
+                                    put("archetype", o.archetype.name)
+                                    put("annualPayoutMillions", o.annualPayoutMillions)
+                                    put("termYears", o.termYears)
+                                    put("fanSentimentModifier", o.fanSentimentModifier)
+                                    put("annualGrowthRatePct", o.annualGrowthRatePct)
+                                    put("tagline", o.tagline)
+                                    put("tradeoffNote", o.tradeoffNote)
+                                }
+                            )
+                        }
+                        put("offers", offersArr)
+                    }
+                )
+            }
+            state.activeStreamCrashEvent?.let { put("activeStreamCrashEvent", streamCrashEventToJson(it)) }
+            val crashHistArr = JSONArray()
+            state.streamCrashHistory.forEach { crashHistArr.put(streamCrashEventToJson(it)) }
+            put("streamCrashHistory", crashHistArr)
+            put("streamCrashCheckedSeasonYear", state.streamCrashCheckedSeasonYear)
+            put("networkSatisfaction", state.networkSatisfaction)
+            put("lastSummary", state.lastSummary)
+        }
+        settingsPrefs.edit().putString("broadcast_deals_state_json", root.toString()).apply()
+    }
+
+    fun loadBroadcastDealsState(): BroadcastDealsState? {
+        val raw = settingsPrefs.getString("broadcast_deals_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val queueArr = root.optJSONArray("expiredSlotQueue") ?: JSONArray()
+            val queue = (0 until queueArr.length()).mapNotNull { idx ->
+                runCatching { BroadcastDealSlotType.valueOf(queueArr.optString(idx)) }.getOrNull()
+            }
+            val sessionObj = root.optJSONObject("activeAuctionSession")
+            val session = sessionObj?.let { s ->
+                val slot = runCatching { BroadcastDealSlotType.valueOf(s.optString("slotType")) }
+                    .getOrDefault(BroadcastDealSlotType.FLAGSHIP_NETWORK)
+                val offersArr = s.optJSONArray("offers") ?: JSONArray()
+                val offers = (0 until offersArr.length()).mapNotNull { idx ->
+                    val o = offersArr.optJSONObject(idx) ?: return@mapNotNull null
+                    val arch = runCatching { BroadcastArchetype.valueOf(o.optString("archetype")) }
+                        .getOrDefault(BroadcastArchetype.OVER_THE_AIR_NETWORK)
+                    MediaRightsAuctionOffer(
+                        id = o.optString("id"),
+                        slotType = runCatching { BroadcastDealSlotType.valueOf(o.optString("slotType")) }
+                            .getOrDefault(slot),
+                        partnerName = o.optString("partnerName"),
+                        archetype = arch,
+                        annualPayoutMillions = o.optLong("annualPayoutMillions", 30L),
+                        termYears = o.optInt("termYears", 3),
+                        fanSentimentModifier = o.optInt("fanSentimentModifier", arch.fanSentimentModifier),
+                        annualGrowthRatePct = o.optInt("annualGrowthRatePct", arch.annualGrowthRatePct),
+                        tagline = o.optString("tagline", ""),
+                        tradeoffNote = o.optString("tradeoffNote", "")
+                    )
+                }
+                if (offers.isEmpty()) null else MediaRightsAuctionSession(
+                    id = s.optString("id"),
+                    slotType = slot,
+                    offers = offers,
+                    seasonYear = s.optInt("seasonYear", 2026),
+                    triggeredByExpiration = s.optBoolean("triggeredByExpiration", false)
+                )
+            }
+            val crashHistArr = root.optJSONArray("streamCrashHistory") ?: JSONArray()
+            val crashHist = (0 until crashHistArr.length()).mapNotNull { idx ->
+                crashHistArr.optJSONObject(idx)?.let { jsonToStreamCrashEvent(it) }
+            }
+            BroadcastDealsState(
+                flagshipNetwork = root.optJSONObject("flagshipNetwork")?.let {
+                    jsonToBroadcastSlotDeal(it, BroadcastDealSlotType.FLAGSHIP_NETWORK)
+                },
+                cablePackage = root.optJSONObject("cablePackage")?.let {
+                    jsonToBroadcastSlotDeal(it, BroadcastDealSlotType.CABLE_PACKAGE)
+                },
+                streamingExclusive = root.optJSONObject("streamingExclusive")?.let {
+                    jsonToBroadcastSlotDeal(it, BroadcastDealSlotType.STREAMING_EXCLUSIVE)
+                },
+                expiredSlotQueue = queue,
+                activeAuctionSession = session,
+                activeStreamCrashEvent = root.optJSONObject("activeStreamCrashEvent")?.let {
+                    jsonToStreamCrashEvent(it)
+                },
+                streamCrashHistory = crashHist,
+                streamCrashCheckedSeasonYear = root.optInt("streamCrashCheckedSeasonYear", 0),
+                networkSatisfaction = root.optInt("networkSatisfaction", 72).coerceIn(0, 100),
+                lastSummary = root.optString(
+                    "lastSummary",
+                    "3 broadcast rights slots active across Flagship, Cable & Streaming."
+                )
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun broadcastSlotDealToJson(d: BroadcastSlotDeal): JSONObject = JSONObject().apply {
+        put("id", d.id)
+        put("slotType", d.slotType.name)
+        put("partnerName", d.partnerName)
+        put("archetype", d.archetype.name)
+        put("annualPayoutMillions", d.annualPayoutMillions)
+        put("startingPayoutMillions", d.startingPayoutMillions)
+        put("yearsRemaining", d.yearsRemaining)
+        put("totalTermYears", d.totalTermYears)
+        put("fanSentimentModifier", d.fanSentimentModifier)
+        put("annualGrowthRatePct", d.annualGrowthRatePct)
+        put("signedYear", d.signedYear)
+        put("tagline", d.tagline)
+    }
+
+    private fun jsonToBroadcastSlotDeal(obj: JSONObject, fallbackSlot: BroadcastDealSlotType): BroadcastSlotDeal {
+        val arch = runCatching { BroadcastArchetype.valueOf(obj.optString("archetype")) }
+            .getOrDefault(BroadcastArchetype.OVER_THE_AIR_NETWORK)
+        val payout = obj.optLong("annualPayoutMillions", 30L)
+        val years = obj.optInt("yearsRemaining", 2)
+        return BroadcastSlotDeal(
+            id = obj.optString("id"),
+            slotType = runCatching { BroadcastDealSlotType.valueOf(obj.optString("slotType")) }
+                .getOrDefault(fallbackSlot),
+            partnerName = obj.optString("partnerName"),
+            archetype = arch,
+            annualPayoutMillions = payout,
+            startingPayoutMillions = obj.optLong("startingPayoutMillions", payout),
+            yearsRemaining = years,
+            totalTermYears = obj.optInt("totalTermYears", years),
+            fanSentimentModifier = obj.optInt("fanSentimentModifier", arch.fanSentimentModifier),
+            annualGrowthRatePct = obj.optInt("annualGrowthRatePct", arch.annualGrowthRatePct),
+            signedYear = obj.optInt("signedYear", 2026),
+            tagline = obj.optString("tagline", "")
+        )
+    }
+
+    private fun streamCrashEventToJson(e: PlayoffStreamCrashEvent): JSONObject = JSONObject().apply {
+        put("id", e.id)
+        put("seasonYear", e.seasonYear)
+        put("roundName", e.roundName)
+        put("streamingPartnerName", e.streamingPartnerName)
+        put("title", e.title)
+        put("summary", e.summary)
+        put("initialFanSentimentHit", e.initialFanSentimentHit)
+        put("isResolved", e.isResolved)
+        e.resolutionSummary?.let { put("resolutionSummary", it) }
+    }
+
+    private fun jsonToStreamCrashEvent(obj: JSONObject): PlayoffStreamCrashEvent = PlayoffStreamCrashEvent(
+        id = obj.optString("id"),
+        seasonYear = obj.optInt("seasonYear", 2026),
+        roundName = obj.optString("roundName", "Playoffs"),
+        streamingPartnerName = obj.optString("streamingPartnerName", "Streaming Partner"),
+        title = obj.optString("title", "Playoff Stream Crash"),
+        summary = obj.optString("summary", ""),
+        initialFanSentimentHit = obj.optInt("initialFanSentimentHit", -6),
+        isResolved = obj.optBoolean("isResolved", false),
+        resolutionSummary = obj.optString("resolutionSummary").takeIf { it.isNotBlank() }
+    )
+
+    fun saveEndorsementCrisisState(state: EndorsementCrisisState) {
+        val root = JSONObject().apply {
+            put("stage", state.stage)
+            put("starName", state.starName)
+            state.path?.let { put("path", it.name) }
+            state.activeStage?.let { put("activeStage", it) }
+            state.affectedSlot?.let { put("affectedSlot", it.name) }
+            put("affectedSponsorName", state.affectedSponsorName)
+            put("coStarNames", JSONArray(state.coStarNames))
+            put("triggerSeasonYear", state.triggerSeasonYear)
+            put("stage2DueWeek", state.stage2DueWeek)
+            put("triggerSponsorUltimatumOnStage2", state.triggerSponsorUltimatumOnStage2)
+            put("pendingOffseasonStage3", state.pendingOffseasonStage3)
+            put("completedSeasonYears", JSONArray(state.completedSeasonYears.toList()))
+            put("merchRevenueBoostPct", state.merchRevenueBoostPct)
+            put("futureSponsorBidsBoostPct", state.futureSponsorBidsBoostPct)
+            put("preventFutureClashes", state.preventFutureClashes)
+            put("permanentUnionHappinessPenalty", state.permanentUnionHappinessPenalty)
+            put("lastSummary", state.lastSummary)
+        }
+        settingsPrefs.edit().putString("endorsement_crisis_state_json", root.toString()).apply()
+    }
+
+    fun loadEndorsementCrisisState(): EndorsementCrisisState? {
+        val raw = settingsPrefs.getString("endorsement_crisis_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val coStarsArr = root.optJSONArray("coStarNames") ?: JSONArray()
+            val coStars = (0 until coStarsArr.length()).mapNotNull { idx ->
+                coStarsArr.optString(idx).takeIf { it.isNotBlank() }
+            }
+            val yearsArr = root.optJSONArray("completedSeasonYears") ?: JSONArray()
+            val years = (0 until yearsArr.length()).map { idx -> yearsArr.optInt(idx) }.filter { it > 0 }.toSet()
+            val activeStageVal = if (root.has("activeStage") && !root.isNull("activeStage")) {
+                root.optInt("activeStage")
+            } else null
+            EndorsementCrisisState(
+                stage = root.optInt("stage", 0),
+                starName = root.optString("starName", ""),
+                path = root.optString("path").takeIf { it.isNotBlank() }?.let { p ->
+                    runCatching { EndorsementCrisisPath.valueOf(p) }.getOrNull()
+                },
+                activeStage = activeStageVal,
+                affectedSlot = root.optString("affectedSlot").takeIf { it.isNotBlank() }?.let { s ->
+                    runCatching { LeagueSponsorSlotType.valueOf(s) }.getOrNull()
+                },
+                affectedSponsorName = root.optString("affectedSponsorName", ""),
+                coStarNames = coStars,
+                triggerSeasonYear = root.optInt("triggerSeasonYear", 0),
+                stage2DueWeek = root.optInt("stage2DueWeek", 0),
+                triggerSponsorUltimatumOnStage2 = root.optBoolean("triggerSponsorUltimatumOnStage2", false),
+                pendingOffseasonStage3 = root.optBoolean("pendingOffseasonStage3", false),
+                completedSeasonYears = years,
+                merchRevenueBoostPct = root.optInt("merchRevenueBoostPct", 0),
+                futureSponsorBidsBoostPct = root.optInt("futureSponsorBidsBoostPct", 0),
+                preventFutureClashes = root.optBoolean("preventFutureClashes", false),
+                permanentUnionHappinessPenalty = root.optInt("permanentUnionHappinessPenalty", 0),
+                lastSummary = root.optString("lastSummary", "No active sneaker or apparel revolt.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveRsnCrisisState(state: RsnCrisisState) {
+        val root = JSONObject().apply {
+            put("stage", state.stage)
+            put("affectedTeams", JSONArray(state.affectedTeams))
+            state.pathChosen?.let { put("pathChosen", it.name) }
+            put("affectedTeamNames", JSONArray(state.affectedTeamNames))
+            put("bigMarketTeams", JSONArray(state.bigMarketTeams))
+            state.activeStage?.let { put("activeStage", it) }
+            put("triggerSeasonYear", state.triggerSeasonYear)
+            put("stage2DueWeek", state.stage2DueWeek)
+            put("pendingOffseasonStage3", state.pendingOffseasonStage3)
+            put("completedSeasonYears", JSONArray(state.completedSeasonYears.toList()))
+            put("annualRevenueAdjustmentMillions", state.annualRevenueAdjustmentMillions)
+            put("salaryCapStabilized", state.salaryCapStabilized)
+            put("salaryCapDropMillions", state.salaryCapDropMillions)
+            put("lastSummary", state.lastSummary)
+        }
+        settingsPrefs.edit().putString("rsn_crisis_state_json", root.toString()).apply()
+    }
+
+    fun loadRsnCrisisState(): RsnCrisisState? {
+        val raw = settingsPrefs.getString("rsn_crisis_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            fun readStrList(key: String): List<String> {
+                val arr = root.optJSONArray(key) ?: return emptyList()
+                return (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            }
+            val yearsArr = root.optJSONArray("completedSeasonYears") ?: JSONArray()
+            val years = (0 until yearsArr.length()).map { idx -> yearsArr.optInt(idx) }.filter { it > 0 }.toSet()
+            val activeStageVal = if (root.has("activeStage") && !root.isNull("activeStage")) {
+                root.optInt("activeStage")
+            } else null
+            RsnCrisisState(
+                stage = root.optInt("stage", 0),
+                affectedTeams = readStrList("affectedTeams"),
+                pathChosen = root.optString("pathChosen").takeIf { it.isNotBlank() }?.let { p ->
+                    runCatching { RsnCrisisPath.valueOf(p) }.getOrNull()
+                },
+                affectedTeamNames = readStrList("affectedTeamNames"),
+                bigMarketTeams = readStrList("bigMarketTeams"),
+                activeStage = activeStageVal,
+                triggerSeasonYear = root.optInt("triggerSeasonYear", 0),
+                stage2DueWeek = root.optInt("stage2DueWeek", 0),
+                pendingOffseasonStage3 = root.optBoolean("pendingOffseasonStage3", false),
+                completedSeasonYears = years,
+                annualRevenueAdjustmentMillions = root.optLong("annualRevenueAdjustmentMillions", 0L),
+                salaryCapStabilized = root.optBoolean("salaryCapStabilized", false),
+                salaryCapDropMillions = root.optLong("salaryCapDropMillions", 0L),
+                lastSummary = root.optString("lastSummary", "Regional Sports Network carriage remains stable.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveMarketOwnerApprovals(smallMarketApproval: Int, bigMarketApproval: Int) {
+        settingsPrefs.edit()
+            .putInt("small_market_approval_rating", smallMarketApproval.coerceIn(0, 100))
+            .putInt("big_market_approval_rating", bigMarketApproval.coerceIn(0, 100))
+            .apply()
+    }
+
+    fun loadMarketOwnerApprovals(): Pair<Int, Int>? {
+        if (!settingsPrefs.contains("small_market_approval_rating") ||
+            !settingsPrefs.contains("big_market_approval_rating")
+        ) return null
+        val small = settingsPrefs.getInt("small_market_approval_rating", 84).coerceIn(0, 100)
+        val big = settingsPrefs.getInt("big_market_approval_rating", 84).coerceIn(0, 100)
+        return small to big
+    }
+
+    fun saveAnnualRandomEventState(state: AnnualRandomEventState) {
+        val root = JSONObject().apply {
+            put("plannedYear", state.plannedYear)
+            put("plannedTriggerWeek", state.plannedTriggerWeek)
+            put("triggeredInYear", state.triggeredInYear)
+            put("lastSeasonYear", state.lastSeasonYear)
+            state.lastSeasonEventKey?.let { put("lastSeasonEventKey", it) }
+            state.lastTriggeredEventKey?.let { put("lastTriggeredEventKey", it) }
+            state.lastTriggeredEventTitle?.let { put("lastTriggeredEventTitle", it) }
+            state.lastTriggeredCategory?.let { put("lastTriggeredCategory", it.name) }
+            put("lastTriggeredWeek", state.lastTriggeredWeek)
+            put("lastSummary", state.lastSummary)
+            val histArr = JSONArray()
+            state.history.forEach { rec ->
+                histArr.put(
+                    JSONObject().apply {
+                        put("seasonYear", rec.seasonYear)
+                        put("weekNumber", rec.weekNumber)
+                        put("category", rec.category.name)
+                        put("eventKey", rec.eventKey)
+                        put("title", rec.title)
+                    }
+                )
+            }
+            put("history", histArr)
+        }
+        settingsPrefs.edit().putString("annual_random_event_state_json", root.toString()).apply()
+    }
+
+    fun loadAnnualRandomEventState(): AnnualRandomEventState? {
+        val raw = settingsPrefs.getString("annual_random_event_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val histArr = root.optJSONArray("history") ?: JSONArray()
+            val history = (0 until histArr.length()).mapNotNull { idx ->
+                val o = histArr.optJSONObject(idx) ?: return@mapNotNull null
+                val cat = runCatching { AnnualEventCategory.valueOf(o.optString("category")) }
+                    .getOrNull() ?: return@mapNotNull null
+                AnnualRandomEventRecord(
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekNumber = o.optInt("weekNumber", 1),
+                    category = cat,
+                    eventKey = o.optString("eventKey", ""),
+                    title = o.optString("title", "")
+                )
+            }
+            AnnualRandomEventState(
+                plannedYear = root.optInt("plannedYear", 0),
+                plannedTriggerWeek = root.optInt("plannedTriggerWeek", 0),
+                triggeredInYear = root.optInt("triggeredInYear", 0),
+                lastSeasonYear = root.optInt("lastSeasonYear", 0),
+                lastSeasonEventKey = root.optString("lastSeasonEventKey").takeIf { it.isNotBlank() },
+                lastTriggeredEventKey = root.optString("lastTriggeredEventKey").takeIf { it.isNotBlank() },
+                lastTriggeredEventTitle = root.optString("lastTriggeredEventTitle").takeIf { it.isNotBlank() },
+                lastTriggeredCategory = root.optString("lastTriggeredCategory").takeIf { it.isNotBlank() }?.let { c ->
+                    runCatching { AnnualEventCategory.valueOf(c) }.getOrNull()
+                },
+                lastTriggeredWeek = root.optInt("lastTriggeredWeek", 0),
+                history = history,
+                lastSummary = root.optString("lastSummary", "Early-season random event window (Weeks 1–4) armed.")
             )
         } catch (_: Exception) {
             null

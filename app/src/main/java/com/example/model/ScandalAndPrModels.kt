@@ -81,7 +81,8 @@ data class LeagueScandalIncident(
     val implicatedFranchiseName: String? = null,
     val isResolved: Boolean = false,
     val penaltyApplied: Boolean = false,
-    val resolutionSummary: String? = null
+    val resolutionSummary: String? = null,
+    val templateKey: String = ""
 )
 
 data class LeagueScandalResolutionOutcome(
@@ -284,9 +285,16 @@ data class PrDamageActionOutcome(
     val headline: String = message
 )
 
+data class LeagueScandalTemplateInfo(
+    val key: String,
+    val title: String,
+    val severity: LeagueScandalSeverity
+)
+
 object LeagueScandalEngine {
 
     private data class ScandalTemplate(
+        val key: String,
         val title: String,
         val summaryTemplate: String,
         val severity: LeagueScandalSeverity
@@ -294,36 +302,45 @@ object LeagueScandalEngine {
 
     private val scandalTemplates = listOf(
         ScandalTemplate(
+            key = "CAP_SKIRTING_LEAK",
             title = "League Scandal: Executive Expense & Cap-Skirting Leak",
             summaryTemplate = "Leaked internal audits allege off-book marketing perks tied to %TEAM%, rattling partner compliance teams.",
             severity = LeagueScandalSeverity.MAJOR
         ),
         ScandalTemplate(
+            key = "HOT_MIC_MORALITY",
             title = "League Scandal: Broadcast Hot-Mic & Morality Clause Fallout",
             summaryTemplate = "Viral sidelines audio from %TEAM% triggered overnight sponsor backlash and advertiser morality clause reviews.",
             severity = LeagueScandalSeverity.MODERATE
         ),
         ScandalTemplate(
+            key = "INSIDER_ODDS_WHISPER",
             title = "League Scandal: Insider Odds & Referee Line Whisper",
             summaryTemplate = "Unusual betting movement around %TEAM%'s matchup sparked federal integrity questions threatening official partners.",
             severity = LeagueScandalSeverity.CRITICAL
         ),
         ScandalTemplate(
+            key = "SLUSH_FUND_AUDIT",
             title = "League Scandal: Ownership Slush Fund Investigation",
             summaryTemplate = "Investigative journalists linked %TEAM% commercial shell invoices to unapproved partner rebates.",
             severity = LeagueScandalSeverity.MAJOR
         ),
         ScandalTemplate(
+            key = "CLINIC_SUPPLY_LEAK",
             title = "League Scandal: Performance Clinic Supply Chain Leak",
             summaryTemplate = "Whistleblowers exposed unvetted supplement shipments to %TEAM%, triggering sponsor brand-safety alarms.",
             severity = LeagueScandalSeverity.MAJOR
         ),
         ScandalTemplate(
+            key = "HOSPITALITY_MISALLOCATION",
             title = "League Scandal: VIP Hospitality & Foundation Misallocation",
             summaryTemplate = "Audit watchdogs questioned %TEAM% arena charity receipts, prompting sponsors to issue morality warnings.",
             severity = LeagueScandalSeverity.MODERATE
         )
     )
+
+    fun allScandalTemplates(): List<LeagueScandalTemplateInfo> =
+        scandalTemplates.map { LeagueScandalTemplateInfo(key = it.key, title = it.title, severity = it.severity) }
 
     fun maybeGenerateRandomLeagueScandal(
         sponsorsState: LeagueSponsorsState,
@@ -368,11 +385,16 @@ object LeagueScandalEngine {
         sportType: SportType,
         seasonYear: Int,
         week: Int,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        preferredTemplateKey: String? = null,
+        excludedTemplateKeys: Set<String> = emptySet()
     ): Pair<LeagueSponsorsState, LeagueScandalIncident> {
         val targetTeam = franchises.randomOrNull(random)
         val teamName = targetTeam?.teamFullName ?: "${sportType.displayName} Front Office"
-        val template = scandalTemplates[random.nextInt(scandalTemplates.size)]
+        val pool = scandalTemplates.filterNot { it.key in excludedTemplateKeys }.ifEmpty { scandalTemplates }
+        val template = preferredTemplateKey?.let { key ->
+            scandalTemplates.firstOrNull { it.key == key }
+        } ?: pool[random.nextInt(pool.size)]
         val summary = template.summaryTemplate.replace("%TEAM%", teamName)
 
         var updatedState = sponsorsState
@@ -417,7 +439,8 @@ object LeagueScandalEngine {
             weekNumber = week,
             implicatedFranchiseName = teamName,
             isResolved = false,
-            penaltyApplied = false
+            penaltyApplied = false,
+            templateKey = template.key
         )
 
         // High-sensitivity sponsors also enqueue ultimatum if applicable

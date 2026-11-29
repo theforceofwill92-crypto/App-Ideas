@@ -55,13 +55,21 @@ fun LeagueSponsorsScreen(
         uiState.franchises,
         uiState.activeBroadcast,
         uiState.unionAgreement,
-        sponsorsState
+        sponsorsState,
+        uiState.broadcastDeals,
+        uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
+        uiState.endorsementCrisis.merchRevenueBoostPct,
+        uiState.rsnCrisis.annualRevenueAdjustmentMillions
     ) {
         LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = uiState.franchises,
             activeBroadcast = uiState.activeBroadcast,
             unionAgreement = uiState.unionAgreement,
-            leagueSponsors = sponsorsState
+            leagueSponsors = sponsorsState,
+            ticketConcessionCapActive = uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
+            broadcastDeals = uiState.broadcastDeals,
+            merchRevenueBoostPct = uiState.endorsementCrisis.merchRevenueBoostPct,
+            rsnRevenueAdjustmentMillions = uiState.rsnCrisis.annualRevenueAdjustmentMillions
         )
     }
 
@@ -135,6 +143,16 @@ fun LeagueSponsorsScreen(
                         pendingRuleVoteCount = sponsorsState.pendingOffseasonRuleVotes.size,
                         lastSummary = sponsorsState.lastSummary
                     )
+                }
+
+                sponsorsState.activeLeagueScandal?.let { scandal ->
+                    item(key = "league_scandal_card") {
+                        com.example.ui.components.ActiveLeagueScandalCard(
+                            incident = scandal,
+                            cashReservesMillions = uiState.cashReservesMillions,
+                            onResolveChoice = { choice -> viewModel.resolveLeagueScandalIncident(choice) }
+                        )
+                    }
                 }
 
                 sponsorsState.activeBreachWarning?.let { warning ->
@@ -658,16 +676,41 @@ private fun LeagueSponsorSlotCard(
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = "PERK",
+                                    text = "STABILITY",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 10.sp
                                 )
+                                val stabColor = when {
+                                    contract.stabilityScore >= 75 -> EmeraldAccent
+                                    contract.stabilityScore >= 45 -> GoldPrimary
+                                    else -> CrimsonAlert
+                                }
                                 Text(
-                                    text = contract.perkType.shortBadge,
+                                    text = "${contract.stabilityScore}%",
                                     style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = stabColor,
+                                    modifier = Modifier.testTag("slot_stability_${slotType.key}")
+                                )
+                            }
+                        }
+
+                        if (contract.hasMoralityWarning) {
+                            Surface(
+                                color = CrimsonAlert.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("slot_morality_warning_${slotType.key}")
+                            ) {
+                                Text(
+                                    text = "MORALITY WARNING: ${contract.moralityWarningReason ?: "Scandal rattled sponsor — clear with Charity & Youth Tour."}",
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(contract.perkType.accentHex)
+                                    color = CrimsonAlert,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                                 )
                             }
                         }

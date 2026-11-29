@@ -1,7 +1,42 @@
 package com.example.model
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
+
+enum class GameBroadcastSlot(
+    val key: String,
+    val displayName: String,
+    val shortBadge: String,
+    val accentHex: Long
+) {
+    REGIONAL(
+        key = "regional",
+        displayName = "Regional Broadcast",
+        shortBadge = "REGIONAL",
+        accentHex = 0xFF64748B
+    ),
+    PRIME_TIME(
+        key = "primeTime",
+        displayName = "Prime Time",
+        shortBadge = "PRIME TIME",
+        accentHex = 0xFFF59E0B
+    ),
+    STREAMING(
+        key = "streaming",
+        displayName = "Streaming Showcase",
+        shortBadge = "STREAMING",
+        accentHex = 0xFF06B6D4
+    );
+
+    companion object {
+        fun fromKey(raw: String?): GameBroadcastSlot =
+            entries.firstOrNull {
+                it.key.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: REGIONAL
+    }
+}
 
 enum class HolidayTentpole(
     val displayName: String,
@@ -205,8 +240,16 @@ data class ScheduledGameSlot(
     val isMarqueeRivalry: Boolean = false,
     val rivalryTitle: String? = null,
     val internationalVenueId: String? = null,
-    val internationalVenueLabel: String? = null
+    val internationalVenueLabel: String? = null,
+    val broadcastSlot: GameBroadcastSlot = GameBroadcastSlot.REGIONAL,
+    val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
 ) {
+    val broadcastSlotKey: String
+        get() = broadcastSlot.key
+
+    fun dynamicHypeScore(franchises: List<Franchise>): Int =
+        ScheduleCalendarEngine.computeDynamicHypeScore(homeTeamId, awayTeamId, franchises)
+
     val isHolidayGame: Boolean
         get() = holidayTentpole != HolidayTentpole.NONE
 
@@ -239,10 +282,13 @@ data class ScheduledGameSlot(
     fun toGameMatch(
         franchises: List<Franchise>,
         rivalries: List<TeamRivalry>,
-        cities: List<MarketCity>
+        cities: List<MarketCity>,
+        flexedTeamIds: Set<String> = emptySet()
     ): GameMatch {
         val venue = InternationalVenueCatalog.findById(internationalVenueId)
         val effectiveVenueLabel = venue?.fullVenueLabel ?: internationalVenueLabel
+        val liveHype = ScheduleCalendarEngine.computeDynamicHypeScore(homeTeamId, awayTeamId, franchises)
+        val isFlexed = homeTeamId in flexedTeamIds || awayTeamId in flexedTeamIds
         val base = GameMatch(
             id = "match_w${week}_${homeTeamId}_${awayTeamId}",
             week = week,
@@ -256,7 +302,11 @@ data class ScheduledGameSlot(
             internationalVenueLabel = effectiveVenueLabel,
             isInternationalShowcase = isInternationalGame,
             scheduleBroadcastBonusMillions = projectedTvBonusMillions,
-            scheduleGlobalReachGainMillions = projectedFanReachGainMillions
+            scheduleGlobalReachGainMillions = projectedFanReachGainMillions,
+            broadcastSlot = broadcastSlot,
+            hypeScore = liveHype,
+            isFlexedGame = isFlexed,
+            restDays = restDays
         )
         val annotated = RivalryEngine.annotateMatchesWithRivalries(
             matches = listOf(base),
@@ -273,7 +323,11 @@ data class ScheduledGameSlot(
             internationalVenueLabel = effectiveVenueLabel,
             isInternationalShowcase = isInternationalGame,
             scheduleBroadcastBonusMillions = projectedTvBonusMillions,
-            scheduleGlobalReachGainMillions = projectedFanReachGainMillions
+            scheduleGlobalReachGainMillions = projectedFanReachGainMillions,
+            broadcastSlot = broadcastSlot,
+            hypeScore = liveHype,
+            isFlexedGame = isFlexed,
+            restDays = restDays
         )
     }
 }
@@ -317,10 +371,54 @@ data class SeasonSchedulePlan(
         slots.filter { it.week == week }
 }
 
+data class NetworkFlexDemand(
+    val id: String,
+    val seasonYear: Int,
+    val week: Int,
+    val regularSeasonWeeks: Int,
+    val nationalSlotId: String,
+    val nationalBroadcastSlot: GameBroadcastSlot,
+    val nationalHomeTeamId: String,
+    val nationalAwayTeamId: String,
+    val nationalMatchupTitle: String,
+    val nationalHomeRecord: String,
+    val nationalAwayRecord: String,
+    val nationalHypeScore: Int,
+    val regionalSlotId: String,
+    val regionalBroadcastSlot: GameBroadcastSlot = GameBroadcastSlot.REGIONAL,
+    val regionalHomeTeamId: String,
+    val regionalAwayTeamId: String,
+    val regionalMatchupTitle: String,
+    val regionalHomeRecord: String,
+    val regionalAwayRecord: String,
+    val regionalHypeScore: Int,
+    val headline: String,
+    val description: String
+) {
+    val flexedTeamIds: Set<String>
+        get() = setOf(nationalHomeTeamId, nationalAwayTeamId, regionalHomeTeamId, regionalAwayTeamId)
+}
+
+data class NetworkFlexResolutionRecord(
+    val id: String,
+    val seasonYear: Int,
+    val week: Int,
+    val approved: Boolean,
+    val swappedToSlot: GameBroadcastSlot,
+    val promotedMatchupTitle: String,
+    val demotedMatchupTitle: String,
+    val summary: String
+)
+
 data class SeasonScheduleState(
     val upcomingPlan: SeasonSchedulePlan? = null,
     val activeSeasonSchedule: SeasonSchedulePlan? = null,
-    val pastSeasonPlans: List<SeasonSchedulePlan> = emptyList()
+    val pastSeasonPlans: List<SeasonSchedulePlan> = emptyList(),
+    val activeFlexDemand: NetworkFlexDemand? = null,
+    val flexEvaluatedWeeks: Set<String> = emptySet(),
+    val pendingFlexInjuryTeamIds: Set<String> = emptySet(),
+    val pendingTvPayoutDeductionMillions: Long = 0L,
+    val flexHistory: List<NetworkFlexResolutionRecord> = emptyList()
 )
 
 object ScheduleCalendarEngine {
@@ -410,21 +508,36 @@ object ScheduleCalendarEngine {
         }
 
         val weekSlots = mutableListOf<ScheduledGameSlot>()
-        for (i in 0 until n / 2) {
+        val totalGames = n / 2
+        var gameIndex = 0
+        for (i in 0 until totalGames) {
             val a = rotated[i]
             val b = rotated[n - 1 - i]
             if (a == "BYE" || b == "BYE") continue
             val flipHome = (week + i) % 2 == 1
             val homeId = if (flipHome) b else a
             val awayId = if (flipHome) a else b
+            val assignedSlot = when {
+                gameIndex == 0 -> GameBroadcastSlot.PRIME_TIME
+                gameIndex == 1 && franchises.size >= 6 -> GameBroadcastSlot.STREAMING
+                else -> GameBroadcastSlot.REGIONAL
+            }
+            val assignedRestDays = if (week > 1 && week % 2 == 0 && gameIndex == (week % totalGames.coerceAtLeast(1))) {
+                4
+            } else {
+                TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
+            }
             weekSlots.add(
                 ScheduledGameSlot(
                     id = "slot_y${targetYear}_w${week}_$i",
                     week = week,
                     homeTeamId = homeId,
-                    awayTeamId = awayId
+                    awayTeamId = awayId,
+                    broadcastSlot = assignedSlot,
+                    restDays = assignedRestDays
                 )
             )
+            gameIndex++
         }
         return weekSlots
     }
@@ -452,11 +565,16 @@ object ScheduleCalendarEngine {
         }
         if (w1Idx >= 0) {
             val slot = mutable[w1Idx]
+            val prevPrimeIdx = mutable.indexOfFirst { it.week == 1 && it.broadcastSlot == GameBroadcastSlot.PRIME_TIME }
+            if (prevPrimeIdx >= 0 && prevPrimeIdx != w1Idx) {
+                mutable[prevPrimeIdx] = mutable[prevPrimeIdx].copy(broadcastSlot = slot.broadcastSlot)
+            }
             val home = franchises.find { it.id == slot.homeTeamId }
             val away = franchises.find { it.id == slot.awayTeamId }
             mutable[w1Idx] = slot.copy(
                 holidayTentpole = HolidayTentpole.OPENING_NIGHT,
                 isMarqueeRivalry = true,
+                broadcastSlot = GameBroadcastSlot.PRIME_TIME,
                 rivalryTitle = topRivalry?.takeIf {
                     (it.teamAId == slot.homeTeamId && it.teamBId == slot.awayTeamId) ||
                         (it.teamBId == slot.homeTeamId && it.teamAId == slot.awayTeamId)
@@ -469,6 +587,10 @@ object ScheduleCalendarEngine {
         val holIdx = mutable.indexOfFirst { it.week == holidayWeek && !it.isHolidayGame }
         if (holIdx >= 0) {
             val slot = mutable[holIdx]
+            val prevPrimeIdx = mutable.indexOfFirst { it.week == holidayWeek && it.broadcastSlot == GameBroadcastSlot.PRIME_TIME }
+            if (prevPrimeIdx >= 0 && prevPrimeIdx != holIdx) {
+                mutable[prevPrimeIdx] = mutable[prevPrimeIdx].copy(broadcastSlot = slot.broadcastSlot)
+            }
             val home = franchises.find { it.id == slot.homeTeamId }
             val away = franchises.find { it.id == slot.awayTeamId }
             val matchedRiv = rivalries.firstOrNull {
@@ -478,6 +600,7 @@ object ScheduleCalendarEngine {
             mutable[holIdx] = slot.copy(
                 holidayTentpole = HolidayTentpole.CHRISTMAS_SHOWCASE,
                 isMarqueeRivalry = true,
+                broadcastSlot = GameBroadcastSlot.PRIME_TIME,
                 rivalryTitle = matchedRiv?.rivalryName ?: "Christmas Primetime: ${home?.cityName ?: ""} vs ${away?.cityName ?: ""}"
             )
         }
@@ -867,17 +990,198 @@ object ScheduleCalendarEngine {
         )
     }
 
+    const val FLEX_WINDOW_WEEKS = 4
+    const val FLEX_LOW_NATIONAL_HYPE_THRESHOLD = 45
+    const val FLEX_HIGH_REGIONAL_HYPE_THRESHOLD = 75
+    const val FLEX_INJURY_RISK_BONUS_PCT = 10
+    const val FLEX_NETWORK_SATISFACTION_GAIN = 8
+    const val FLEX_APPROVE_UNION_DELTA = -4
+    const val FLEX_APPROVE_FAN_SENTIMENT_DELTA = -3
+    const val FLEX_VETO_UNION_DELTA = +3
+    const val FLEX_VETO_TV_PAYOUT_PENALTY_MILLIONS = 3L
+
+    fun computeDynamicHypeScore(
+        homeTeamId: String,
+        awayTeamId: String,
+        franchises: List<Franchise>
+    ): Int {
+        val home = franchises.find { it.id == homeTeamId }
+        val away = franchises.find { it.id == awayTeamId }
+        return computeDynamicHypeScore(home, away)
+    }
+
+    fun computeDynamicHypeScore(
+        homeTeam: Franchise?,
+        awayTeam: Franchise?
+    ): Int {
+        if (homeTeam == null || awayTeam == null) return 50
+        val homeGames = homeTeam.wins + homeTeam.losses
+        val awayGames = awayTeam.wins + awayTeam.losses
+        if (homeGames == 0 && awayGames == 0) return 55
+        val homePct = if (homeGames > 0) homeTeam.wins.toDouble() / homeGames else 0.5
+        val awayPct = if (awayGames > 0) awayTeam.wins.toDouble() / awayGames else 0.5
+        val avgPct = (homePct + awayPct) / 2.0
+        val diff = abs(homePct - awayPct)
+        val lowPct = minOf(homePct, awayPct)
+        val winBase = 10.0 + (avgPct * 84.0)
+        val matchupModifier = when {
+            lowPct >= 0.55 -> 10.0 - (diff * 6.0)
+            lowPct >= 0.45 && avgPct >= 0.55 -> 6.0 - (diff * 5.0)
+            avgPct <= 0.35 -> -8.0
+            diff >= 0.45 -> -6.0
+            else -> (1.0 - diff) * 3.0
+        }
+        return (winBase + matchupModifier).roundToInt().coerceIn(5, 99)
+    }
+
+    fun isWithinFlexWindow(week: Int, regularSeasonWeeks: Int): Boolean {
+        val reg = regularSeasonWeeks.coerceIn(14, 22)
+        val startFlexWeek = (reg - FLEX_WINDOW_WEEKS + 1).coerceAtLeast(1)
+        return week in startFlexWeek..reg
+    }
+
+    fun evaluateNetworkFlexDemand(
+        scheduleState: SeasonScheduleState,
+        currentYear: Int,
+        currentWeek: Int,
+        regularSeasonWeeks: Int,
+        franchises: List<Franchise>,
+        rivalries: List<TeamRivalry> = emptyList()
+    ): NetworkFlexDemand? {
+        if (!isWithinFlexWindow(currentWeek, regularSeasonWeeks)) return null
+        val weekKey = "${currentYear}_w${currentWeek}"
+        if (weekKey in scheduleState.flexEvaluatedWeeks) return null
+        val plan = scheduleState.activeSeasonSchedule ?: return null
+        val weekSlots = plan.slotsForWeek(currentWeek)
+        if (weekSlots.size < 2) return null
+
+        val scored = weekSlots.map { slot ->
+            slot to computeDynamicHypeScore(slot.homeTeamId, slot.awayTeamId, franchises)
+        }
+        val lowNational = scored
+            .filter { (slot, hype) ->
+                (slot.broadcastSlot == GameBroadcastSlot.PRIME_TIME ||
+                    slot.broadcastSlot == GameBroadcastSlot.STREAMING) &&
+                    hype < FLEX_LOW_NATIONAL_HYPE_THRESHOLD
+            }
+            .minByOrNull { it.second }
+            ?: return null
+
+        val highRegional = scored
+            .filter { (slot, hype) ->
+                slot.broadcastSlot == GameBroadcastSlot.REGIONAL &&
+                    hype > FLEX_HIGH_REGIONAL_HYPE_THRESHOLD
+            }
+            .maxByOrNull { it.second }
+            ?: return null
+
+        val natSlot = lowNational.first
+        val natHype = lowNational.second
+        val regSlot = highRegional.first
+        val regHype = highRegional.second
+
+        val natHome = franchises.find { it.id == natSlot.homeTeamId }
+        val natAway = franchises.find { it.id == natSlot.awayTeamId }
+        val regHome = franchises.find { it.id == regSlot.homeTeamId }
+        val regAway = franchises.find { it.id == regSlot.awayTeamId }
+
+        val natTitle = "${natHome?.teamFullName ?: natSlot.homeTeamId} vs ${natAway?.teamFullName ?: natSlot.awayTeamId}"
+        val regTitle = "${regHome?.teamFullName ?: regSlot.homeTeamId} vs ${regAway?.teamFullName ?: regSlot.awayTeamId}"
+        val natHomeRec = natHome?.let { "${it.wins}-${it.losses}" } ?: "0-0"
+        val natAwayRec = natAway?.let { "${it.wins}-${it.losses}" } ?: "0-0"
+        val regHomeRec = regHome?.let { "${it.wins}-${it.losses}" } ?: "0-0"
+        val regAwayRec = regAway?.let { "${it.wins}-${it.losses}" } ?: "0-0"
+
+        return NetworkFlexDemand(
+            id = "flex_${currentYear}_w${currentWeek}_${natSlot.id}_${regSlot.id}",
+            seasonYear = currentYear,
+            week = currentWeek,
+            regularSeasonWeeks = regularSeasonWeeks.coerceIn(14, 22),
+            nationalSlotId = natSlot.id,
+            nationalBroadcastSlot = natSlot.broadcastSlot,
+            nationalHomeTeamId = natSlot.homeTeamId,
+            nationalAwayTeamId = natSlot.awayTeamId,
+            nationalMatchupTitle = natTitle,
+            nationalHomeRecord = natHomeRec,
+            nationalAwayRecord = natAwayRec,
+            nationalHypeScore = natHype,
+            regionalSlotId = regSlot.id,
+            regionalBroadcastSlot = regSlot.broadcastSlot,
+            regionalHomeTeamId = regSlot.homeTeamId,
+            regionalAwayTeamId = regSlot.awayTeamId,
+            regionalMatchupTitle = regTitle,
+            regionalHomeRecord = regHomeRec,
+            regionalAwayRecord = regAwayRec,
+            regionalHypeScore = regHype,
+            headline = "Week $currentWeek Network Flex Demand (${natSlot.broadcastSlot.displayName})",
+            description = "Broadcast partners are demanding a late-season flex before Week $currentWeek kicks off: $natTitle (${natSlot.broadcastSlot.key}, Hype $natHype) is dragging national ratings below 45 while $regTitle (regional, Hype $regHype) features a marquee playoff race."
+        )
+    }
+
+    fun applyNetworkFlexDecision(
+        scheduleState: SeasonScheduleState,
+        demand: NetworkFlexDemand,
+        approve: Boolean
+    ): SeasonScheduleState {
+        val weekKey = "${demand.seasonYear}_w${demand.week}"
+        val plan = scheduleState.activeSeasonSchedule
+        val updatedPlan = if (approve && plan != null) {
+            val swappedSlots = plan.slots.map { slot ->
+                when (slot.id) {
+                    demand.nationalSlotId -> slot.copy(broadcastSlot = demand.regionalBroadcastSlot)
+                    demand.regionalSlotId -> slot.copy(broadcastSlot = demand.nationalBroadcastSlot)
+                    else -> slot
+                }
+            }
+            plan.copy(slots = swappedSlots)
+        } else {
+            plan
+        }
+        val summary = if (approve) {
+            "APPROVED W${demand.week} FLEX: Swapped ${demand.regionalMatchupTitle} into ${demand.nationalBroadcastSlot.key} (Hype ${demand.regionalHypeScore}); +$FLEX_NETWORK_SATISFACTION_GAIN Network Satisfaction, +$FLEX_INJURY_RISK_BONUS_PCT% injury risk, $FLEX_APPROVE_UNION_DELTA Union, $FLEX_APPROVE_FAN_SENTIMENT_DELTA Fan Sentiment."
+        } else {
+            "VETOED W${demand.week} FLEX: Kept ${demand.nationalMatchupTitle} in ${demand.nationalBroadcastSlot.key}; +$FLEX_VETO_UNION_DELTA Union Happiness, -\$$FLEX_VETO_TV_PAYOUT_PENALTY_MILLIONS" + "M TV payout penalty."
+        }
+        val record = NetworkFlexResolutionRecord(
+            id = "flex_res_${demand.seasonYear}_w${demand.week}",
+            seasonYear = demand.seasonYear,
+            week = demand.week,
+            approved = approve,
+            swappedToSlot = demand.nationalBroadcastSlot,
+            promotedMatchupTitle = demand.regionalMatchupTitle,
+            demotedMatchupTitle = demand.nationalMatchupTitle,
+            summary = summary
+        )
+        return scheduleState.copy(
+            activeSeasonSchedule = updatedPlan,
+            activeFlexDemand = null,
+            flexEvaluatedWeeks = scheduleState.flexEvaluatedWeeks + weekKey,
+            pendingFlexInjuryTeamIds = if (approve) {
+                scheduleState.pendingFlexInjuryTeamIds + demand.flexedTeamIds
+            } else {
+                scheduleState.pendingFlexInjuryTeamIds
+            },
+            pendingTvPayoutDeductionMillions = if (!approve) {
+                scheduleState.pendingTvPayoutDeductionMillions + FLEX_VETO_TV_PAYOUT_PENALTY_MILLIONS
+            } else {
+                scheduleState.pendingTvPayoutDeductionMillions
+            },
+            flexHistory = (listOf(record) + scheduleState.flexHistory).take(24)
+        )
+    }
+
     fun buildWeekMatchesFromPlan(
         plan: SeasonSchedulePlan?,
         week: Int,
         franchises: List<Franchise>,
         rivalries: List<TeamRivalry>,
         cities: List<MarketCity>,
-        sportType: SportType
+        sportType: SportType,
+        flexedTeamIds: Set<String> = emptySet()
     ): List<GameMatch> {
         val weekSlots = plan?.slotsForWeek(week).orEmpty()
         if (weekSlots.isNotEmpty()) {
-            val mapped = weekSlots.map { it.toGameMatch(franchises, rivalries, cities) }
+            val mapped = weekSlots.map { it.toGameMatch(franchises, rivalries, cities, flexedTeamIds) }
             if (mapped.isNotEmpty()) return mapped
         }
         return LeagueSimulationEngine.generateMatchesForWeek(
@@ -886,6 +1190,10 @@ object ScheduleCalendarEngine {
             sport = sportType,
             rivalries = rivalries,
             cities = cities
-        )
+        ).map { match ->
+            if (match.homeTeamId in flexedTeamIds || match.awayTeamId in flexedTeamIds) {
+                match.copy(isFlexedGame = true)
+            } else match
+        }
     }
 }

@@ -35,6 +35,7 @@ import com.example.model.FranchiseMarketingCampaignType
 import com.example.model.FreeAgencyEngine
 import com.example.model.MarketCity
 import com.example.model.TeamReputationEngine
+import com.example.model.TravelFatigueMarketEngine
 import com.example.model.calculateFinancialStatement
 import com.example.ui.components.FranchiseIdentityCustomizer
 import com.example.ui.components.ProgressBarWithLabel
@@ -439,6 +440,72 @@ fun FranchisesScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    val marketTierColor = when (franchise.normalizedMarketTier) {
+                        TravelFatigueMarketEngine.MARKET_TIER_BIG -> GoldPrimary
+                        TravelFatigueMarketEngine.MARKET_TIER_SMALL -> CyanAccent
+                        else -> RoyalBlueAccent
+                    }
+                    val fatigueAlertColor = when {
+                        franchise.isHighFatigue -> CrimsonAlert
+                        franchise.fatigue >= 40 -> AmberAccent
+                        else -> EmeraldAccent
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = marketTierColor.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, marketTierColor.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("badge_market_tier_${franchise.id}")
+                        ) {
+                            Text(
+                                text = TravelFatigueMarketEngine.marketTierBadge(franchise.marketTier),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = marketTierColor,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(6.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("badge_region_${franchise.id}")
+                        ) {
+                            Text(
+                                text = "${franchise.region} Region",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                        if (franchise.isHighFatigue) {
+                            Surface(
+                                color = CrimsonAlert.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.55f)),
+                                modifier = Modifier.testTag("badge_high_fatigue_${franchise.id}")
+                            ) {
+                                Text(
+                                    text = "-4% Perf • 2x Inj",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = CrimsonAlert,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     val isManaged = uiState.managedFranchise?.id == franchise.id
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -538,6 +605,21 @@ fun FranchisesScreen(
                         displayValue = "${franchise.fanMorale}%",
                         color = EmeraldAccent
                     )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Box(modifier = Modifier.testTag("fatigue_meter_${franchise.id}")) {
+                        ProgressBarWithLabel(
+                            label = if (franchise.isHighFatigue) {
+                                "Travel Fatigue (REDLINE: -4% Perf, 2x Injury)"
+                            } else {
+                                "Travel Fatigue"
+                            },
+                            progress = (franchise.fatigue / 100f).coerceIn(0f, 1f),
+                            displayValue = "${franchise.fatigue}/100",
+                            color = fatigueAlertColor
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(12.dp))
 

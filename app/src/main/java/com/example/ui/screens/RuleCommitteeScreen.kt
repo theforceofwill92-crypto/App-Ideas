@@ -216,6 +216,27 @@ fun RuleCommitteeScreen(
                         }
                     }
 
+                    if (uiState.prDamageControlState.isSponsorRulePassingBlocked(uiState.currentYear)) {
+                        item(key = "rc_sponsor_rules_blocked_banner") {
+                            Surface(
+                                color = CrimsonAlert.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.2.dp, CrimsonAlert.copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("banner_rc_sponsor_rules_blocked")
+                            ) {
+                                Text(
+                                    text = "RULE FREEZE ACTIVE: Emergency Apology Press Conference blocks passing new sponsor rules until ${uiState.prDamageControlState.sponsorRulesBlockedUntilYear}.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CrimsonAlert,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+                    }
+
                     if (uiState.leagueSponsors.pendingOffseasonRuleVotes.isNotEmpty()) {
                         item(key = "rc_sponsor_rule_demands_header") {
                             OffseasonSponsorRuleVotesCard(

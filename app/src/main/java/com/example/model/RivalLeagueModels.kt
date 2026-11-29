@@ -643,6 +643,14 @@ object RivalLeagueEngine {
                 generatedRoster[0] = boostedStar
             }
 
+            val (inferredMarketTier, inferredRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
+                cityName = cand.cityName,
+                conference = conf,
+                division = div,
+                fanBaseMillions = cand.fanBaseMillions,
+                isInternational = cityObj.isInternational,
+                marketTierHint = cityObj.tier
+            )
             createdFranchises.add(
                 Franchise(
                     id = teamId,
@@ -669,7 +677,10 @@ object RivalLeagueEngine {
                         teamId,
                         cand.teamFullName,
                         seasonYear
-                    )
+                    ),
+                    marketTier = inferredMarketTier,
+                    region = inferredRegion,
+                    fatigue = 0
                 )
             )
         }

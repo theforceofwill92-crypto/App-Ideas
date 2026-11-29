@@ -144,7 +144,8 @@ object CrisisEngine {
         officiatingState: OfficiatingState,
         seasonYear: Int,
         week: Int,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        allowFreshCrisis: Boolean = true
     ): Pair<CrisisSystemState, CommissionerDilemma?> {
         // 1. Prioritize any scheduled branching follow-up due this year/week (or overdue)
         val dueBranch = crisisState.scheduledBranches.firstOrNull {
@@ -162,6 +163,10 @@ object CrisisEngine {
                 currentWeek = week
             )
             return crisisState.copy(scheduledBranches = remaining) to dilemma
+        }
+
+        if (!allowFreshCrisis) {
+            return crisisState to null
         }
 
         // 2. Determine whether a fresh Stage 1 Crisis erupts this week

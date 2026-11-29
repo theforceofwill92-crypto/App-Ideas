@@ -191,7 +191,8 @@ fun FanSentimentScreen(
                             },
                             onLaunchDieHardInitiative = {
                                 actionFeedback = viewModel.hostFanPulseInitiative(FanSegmentType.DIE_HARD)
-                            }
+                            },
+                            onOpenPrDamageControl = { viewModel.openPrDamageControlModal(true) }
                         )
                     }
                 }
@@ -317,7 +318,8 @@ private fun FanCohortComparisonCard(
     state: FanSentimentState,
     cashMillions: Long,
     onLaunchCasualInitiative: () -> Unit,
-    onLaunchDieHardInitiative: () -> Unit
+    onLaunchDieHardInitiative: () -> Unit,
+    onOpenPrDamageControl: () -> Unit
 ) {
     val casualAnim by animateFloatAsState(
         targetValue = (state.casualSentimentScore / 100f).coerceIn(0f, 1f),
@@ -464,6 +466,31 @@ private fun FanCohortComparisonCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            Button(
+                onClick = onOpenPrDamageControl,
+                colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("btn_fan_screen_pr_control")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Campaign,
+                    contentDescription = "PR Damage Control",
+                    tint = Color.Black,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Open PR Damage Control",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

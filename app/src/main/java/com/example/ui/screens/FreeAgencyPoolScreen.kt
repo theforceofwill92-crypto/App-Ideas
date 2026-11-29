@@ -438,17 +438,27 @@ fun FreeAgencyPoolScreen(
                                             fontSize = 10.sp
                                         )
                                     }
+                                    val marketDrawDelta = TravelFatigueMarketEngine.freeAgentAttractivenessDelta(
+                                        marketTier = selectedTeam.marketTier,
+                                        playerOverallRating = 84
+                                    )
+                                    val marketDrawLabel = when {
+                                        marketDrawDelta > 0 -> "+$marketDrawDelta% Big-Market Draw"
+                                        marketDrawDelta < 0 -> "$marketDrawDelta% Small-Market Spotlight"
+                                        else -> "Neutral Mid-Market Draw"
+                                    }
                                     Text(
                                         text = if (teamRep.reputationSalaryPremiumMillions > 0L) {
-                                            "FA Demand: +\$${teamRep.reputationSalaryPremiumMillions}M/yr premium • ${teamRep.summaryNote}"
+                                            "${selectedTeam.marketTierLabel} ($marketDrawLabel) • FA Demand: +\$${teamRep.reputationSalaryPremiumMillions}M/yr premium • ${teamRep.summaryNote}"
                                         } else {
-                                            teamRep.summaryNote
+                                            "${selectedTeam.marketTierLabel} ($marketDrawLabel) • ${teamRep.summaryNote}"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 10.sp,
                                         maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("badge_fa_market_tier")
                                     )
                                 }
                             }

@@ -406,6 +406,7 @@ object LeagueSponsorsEngine {
         slotType: LeagueSponsorSlotType,
         seasonYear: Int,
         existingSponsorNames: Set<String> = emptySet(),
+        bidBoostPct: Int = 0,
         random: Random = Random.Default
     ): List<LeagueSponsorOffer> {
         val pool = poolFor(slotType)
@@ -448,12 +449,15 @@ object LeagueSponsorsEngine {
         }
 
         return chosenEntries.mapIndexed { idx, (entry, sensitivity) ->
-            val payout = when (sensitivity) {
+            val rawPayout = when (sensitivity) {
                 SponsorScandalSensitivity.LOW -> random.nextLong(6L, 12L) + categoryBaseMultiplier
                 SponsorScandalSensitivity.MODERATE -> random.nextLong(13L, 21L) + categoryBaseMultiplier
                 SponsorScandalSensitivity.HIGH -> random.nextLong(22L, 30L) + categoryBaseMultiplier
                 SponsorScandalSensitivity.CRITICAL -> random.nextLong(30L, 40L) + categoryBaseMultiplier
             }
+            val payout = if (bidBoostPct > 0) {
+                (rawPayout * (1.0 + (bidBoostPct / 100.0))).roundToLong().coerceAtLeast(rawPayout + 1L)
+            } else rawPayout
             val termYears = when (sensitivity) {
                 SponsorScandalSensitivity.LOW -> random.nextInt(3, 6)
                 SponsorScandalSensitivity.MODERATE -> random.nextInt(2, 5)
@@ -641,6 +645,7 @@ object LeagueSponsorsEngine {
         currentState: LeagueSponsorsState,
         slotType: LeagueSponsorSlotType,
         seasonYear: Int,
+        bidBoostPct: Int = 0,
         random: Random = Random.Default
     ): LeagueSponsorsState {
         val activeNames = currentState.allActiveContracts().map { it.name }.toSet()
@@ -648,6 +653,7 @@ object LeagueSponsorsEngine {
             slotType = slotType,
             seasonYear = seasonYear,
             existingSponsorNames = activeNames,
+            bidBoostPct = bidBoostPct,
             random = random
         )
         return currentState.copy(

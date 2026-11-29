@@ -40,6 +40,7 @@ import com.example.model.AllStarEngine
 import com.example.model.BroadcastBidStatus
 import com.example.model.InjuryEngine
 import com.example.model.LaborTriggerSeverity
+import com.example.model.ScheduleCalendarEngine
 import com.example.model.SeasonPhase
 import com.example.model.StadiumDealEngine
 import com.example.ui.components.LeagueNewsComponent
@@ -348,6 +349,7 @@ fun HomeScreen(
                 onOpenCrisisHub = { viewModel.openCrisisEventsScreen(true) },
                 onOpenRivalWatch = { viewModel.openRivalWatchModal(true) },
                 onOpenLeagueSponsors = { viewModel.openLeagueSponsorsScreen(true) },
+                onOpenPrDamageControl = { viewModel.openPrDamageControlModal(true) },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -371,6 +373,30 @@ fun HomeScreen(
                 SponsorBreachWarningCard(
                     warning = warning,
                     onDismiss = { viewModel.dismissSponsorBreachWarning() },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        uiState.leagueSponsors.activeLeagueScandal?.let { scandal ->
+            item(key = "active_league_scandal") {
+                com.example.ui.components.ActiveLeagueScandalCard(
+                    incident = scandal,
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    onResolveChoice = { choice -> viewModel.resolveLeagueScandalIncident(choice) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        uiState.broadcastDeals.activeStreamCrashEvent?.let { crashEvent ->
+            item(key = "active_playoff_stream_crash") {
+                com.example.ui.components.PlayoffStreamCrashCard(
+                    event = crashEvent,
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    onResolveChoice = { choice -> viewModel.resolvePlayoffStreamCrash(choice) },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -985,6 +1011,66 @@ fun HomeScreen(
                                     subtitle = "${away.wins}-${away.losses}",
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            val liveHype = if (match.isPlayed) {
+                                match.hypeScore
+                            } else {
+                                ScheduleCalendarEngine.computeDynamicHypeScore(home, away)
+                            }
+                            val slotAccent = Color(match.broadcastSlot.accentHex)
+                            val hypeColor = when {
+                                liveHype > 75 -> EmeraldAccent
+                                liveHype < 45 -> CrimsonAlert
+                                else -> CyanAccent
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = slotAccent.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("match_broadcast_badge_${match.id}")
+                                ) {
+                                    Text(
+                                        text = match.broadcastSlot.shortBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = slotAccent,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Surface(
+                                    color = hypeColor.copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("match_hype_badge_${match.id}")
+                                ) {
+                                    Text(
+                                        text = "Hype $liveHype",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = hypeColor,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                if (match.isFlexedGame) {
+                                    Surface(
+                                        color = GoldPrimary.copy(alpha = 0.18f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.testTag("match_flexed_badge_${match.id}")
+                                    ) {
+                                        Text(
+                                            text = "FLEXED (+10% Risk)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = GoldPrimary,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
                             if (match.isHolidayMarquee && match.holidayTentpoleLabel != null) {
                                 Spacer(modifier = Modifier.height(6.dp))

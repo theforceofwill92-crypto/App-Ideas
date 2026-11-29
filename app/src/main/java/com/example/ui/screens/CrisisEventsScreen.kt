@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.AnnualEventCategory
 import com.example.model.CrisisArchetype
 import com.example.model.CrisisEngine
 import com.example.ui.components.DilemmaDialog
@@ -299,6 +300,189 @@ fun CrisisEventsScreen(
                                                 color = Color.White,
                                                 fontWeight = FontWeight.Black
                                             )
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = { viewModel.triggerRandomLeagueScandalNow() },
+                                            enabled = uiState.leagueSponsors.activeLeagueScandal == null,
+                                            border = BorderStroke(1.2.dp, AmberWarning),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("btn_trigger_league_scandal")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Warning,
+                                                contentDescription = "Trigger League Scandal",
+                                                tint = AmberWarning,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = if (uiState.leagueSponsors.activeLeagueScandal != null) {
+                                                    "League Scandal Active — Resolve Below"
+                                                } else {
+                                                    "Trigger League Scandal"
+                                                },
+                                                color = AmberWarning,
+                                                fontWeight = FontWeight.Black,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item(key = "annual_random_event_watch") {
+                                val annualState = uiState.annualRandomEventState
+                                val hasFiredThisYear = annualState.hasTriggeredForSeason(uiState.currentYear)
+                                val statusAccent = if (hasFiredThisYear) EmeraldAccent else AmberWarning
+                                val currentSeasonRecord = annualState.history.firstOrNull { it.seasonYear == uiState.currentYear }
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("card_annual_random_event_watch"),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, statusAccent.copy(alpha = 0.4f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Schedule,
+                                                    contentDescription = "Annual Event Window",
+                                                    tint = statusAccent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Text(
+                                                    text = "ANNUAL RANDOM EVENT WATCH (W1–W4)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = statusAccent,
+                                                    fontWeight = FontWeight.Black,
+                                                    letterSpacing = 0.6.sp
+                                                )
+                                            }
+                                            Surface(
+                                                color = statusAccent.copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (hasFiredThisYear) "Fired Y${uiState.currentYear}" else "Armed (W1–W4)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = statusAccent,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = if (currentSeasonRecord != null) {
+                                                "Week ${currentSeasonRecord.weekNumber} [${currentSeasonRecord.category.displayName}]: ${currentSeasonRecord.title}"
+                                            } else {
+                                                "One random Crisis Event, Crisis Storyline, or League Scandal erupts once per year during Weeks 1–4 with zero back-to-back repeats."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        annualState.lastSeasonEventKey?.let { protectedKey ->
+                                            val lastTitle = annualState.lastTriggeredEventTitle ?: protectedKey
+                                            Text(
+                                                text = "No Back-to-Back Protection (Y${annualState.lastSeasonYear}): $lastTitle",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            uiState.leagueSponsors.activeLeagueScandal?.let { scandal ->
+                                item(key = "crisis_active_league_scandal") {
+                                    com.example.ui.components.ActiveLeagueScandalCard(
+                                        incident = scandal,
+                                        cashReservesMillions = uiState.cashReservesMillions,
+                                        onResolveChoice = { choice -> viewModel.resolveLeagueScandalIncident(choice) }
+                                    )
+                                }
+                            }
+
+                            item(key = "crisis_storylines_tracker") {
+                                val endorse = uiState.endorsementCrisis
+                                val rsn = uiState.rsnCrisis
+                                val hasGearSponsor = uiState.leagueSponsors.apparel != null || uiState.leagueSponsors.beverage != null
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("card_3act_storylines_tracker"),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "SEASONAL 3-ACT CRISIS STORYLINES",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = CyanAccent,
+                                            letterSpacing = 0.8.sp
+                                        )
+                                        Text(
+                                            text = "Sneaker & Sponsor Revolt: Stage ${endorse.stage}/3" +
+                                                (if (endorse.starName.isNotBlank()) " • ${endorse.starName}" else "") +
+                                                (if (endorse.merchRevenueBoostPct > 0) " • +${endorse.merchRevenueBoostPct}% Merch" else "") +
+                                                (if (endorse.futureSponsorBidsBoostPct > 0) " • +${endorse.futureSponsorBidsBoostPct}% Sponsor Bids" else ""),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (hasGearSponsor && endorse.stage == 0 && !endorse.preventFutureClashes) {
+                                            OutlinedButton(
+                                                onClick = { viewModel.triggerEndorsementCrisisNow() },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("btn_launch_endorsement_storyline")
+                                            ) {
+                                                Text("Launch Sneaker & Sponsor Revolt", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                                        Text(
+                                            text = "RSN Cable Collapse: Stage ${rsn.stage}/3" +
+                                                (if (rsn.affectedTeams.isNotEmpty()) " • ${rsn.affectedTeams.size} Small-Market Clubs" else "") +
+                                                (if (rsn.salaryCapStabilized) " • Cap Stabilized" else ""),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (rsn.stage == 0 && !rsn.pendingOffseasonStage3) {
+                                            OutlinedButton(
+                                                onClick = { viewModel.triggerRsnCrisisNow() },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("btn_launch_rsn_storyline")
+                                            ) {
+                                                Text("Launch RSN Cable Collapse", fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                     }
                                 }

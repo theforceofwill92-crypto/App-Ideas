@@ -583,6 +583,67 @@ fun LeagueRulesScreen(
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Split Owner Faction Approval Row (Small Market vs Big Market Owners)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("metric_small_market_approval"),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                (if (uiState.smallMarketApproval >= 65) CyanAccent else CrimsonAlert).copy(alpha = 0.4f)
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Small-Market Owners",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${uiState.smallMarketApproval}% Approval",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (uiState.smallMarketApproval >= 65) CyanAccent else CrimsonAlert
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("metric_big_market_approval"),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                (if (uiState.bigMarketApproval >= 65) GoldPrimary else CrimsonAlert).copy(alpha = 0.4f)
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Big-Market Owners",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${uiState.bigMarketApproval}% Approval",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (uiState.bigMarketApproval >= 65) GoldPrimary else CrimsonAlert
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1401,7 +1462,8 @@ fun LeagueRulesScreen(
     if (inspectedBoardVote != null) {
         com.example.ui.components.BoardOfGovernorsVoteDialog(
             voteResult = inspectedBoardVote!!,
-            onDismiss = { inspectedBoardVote = null }
+            onDismiss = { inspectedBoardVote = null },
+            franchises = uiState.franchises
         )
     }
 

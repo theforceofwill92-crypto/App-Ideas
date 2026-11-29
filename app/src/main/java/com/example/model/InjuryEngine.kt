@@ -105,6 +105,25 @@ object InjuryEngine {
         return RecoveryTickResult(updatedFranchises = updated, clearanceHeadlines = clearanceHeadlines)
     }
 
+    fun computeMatchInjuryChances(
+        team: Franchise,
+        ruleMultiplier: Double = 1.0,
+        isFlexedTeam: Boolean = false
+    ): Pair<Int, Int> {
+        val riskReduction = team.facilities.injuryRiskReductionPct
+        val flexBonusPct = if (isFlexedTeam) ScheduleCalendarEngine.FLEX_INJURY_RISK_BONUS_PCT else 0
+        val preFatigueBase = ((10 * (100 - riskReduction) / 100.0 * ruleMultiplier).roundToInt().coerceIn(2, 50) + flexBonusPct)
+            .coerceIn(2, 85)
+        val preFatigueHobbled = ((28 * (100 - riskReduction) / 100.0 * ruleMultiplier).roundToInt().coerceIn(4, 75) + flexBonusPct)
+            .coerceIn(4, 85)
+        val fatigueMult = if (team.fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) {
+            TravelFatigueMarketEngine.HIGH_FATIGUE_INJURY_MULTIPLIER
+        } else 1
+        val baseChance = (preFatigueBase * fatigueMult).coerceIn(2, 95)
+        val hobbledChance = (preFatigueHobbled * fatigueMult).coerceIn(4, 98)
+        return baseChance to hobbledChance
+    }
+
     fun simulateMatchInjuries(
         playedMatches: List<GameMatch>,
         franchises: List<Franchise>,
@@ -114,7 +133,8 @@ object InjuryEngine {
         random: Random = Random.Default,
         injuryFrequency: InjuryFrequencyRule = InjuryFrequencyRule.STANDARD_REALISTIC,
         gameLength: GameLengthRule = GameLengthRule.STANDARD_48,
-        committeeInjuryMultiplier: Double = 1.0
+        committeeInjuryMultiplier: Double = 1.0,
+        flexedTeamIds: Set<String> = emptySet()
     ): InjurySimulationResult {
         if (injuryFrequency == InjuryFrequencyRule.INJURIES_OFF || injuryFrequency.chanceMultiplier <= 0.0) {
             return InjurySimulationResult(
@@ -145,11 +165,14 @@ object InjuryEngine {
                 val activeParticipants = getActiveStarters(team).filter { !it.isUnavailableForGame }
                 if (activeParticipants.isEmpty()) return@forEachIndexed
 
-                // Aggravation chance if playing hurt (28% base), otherwise ~10% base; reduced by Training Center & scaled by League Settings
+                // Aggravation chance if playing hurt (28% base), otherwise ~10% base; reduced by Training Center & scaled by League Settings (+10% for flexed teams)
                 val hobbledStarter = activeParticipants.firstOrNull { it.isInjured }
-                val riskReduction = team.facilities.injuryRiskReductionPct
-                val hobbledChance = (28 * (100 - riskReduction) / 100.0 * ruleMultiplier).roundToInt().coerceIn(4, 75)
-                val baseChance = (10 * (100 - riskReduction) / 100.0 * ruleMultiplier).roundToInt().coerceIn(2, 50)
+                val isFlexed = teamId in flexedTeamIds || match.isFlexedGame
+                val (baseChance, hobbledChance) = computeMatchInjuryChances(
+                    team = team,
+                    ruleMultiplier = ruleMultiplier,
+                    isFlexedTeam = isFlexed
+                )
                 val injuryOccurs = if (hobbledStarter != null && random.nextInt(100) < hobbledChance) {
                     true
                 } else {

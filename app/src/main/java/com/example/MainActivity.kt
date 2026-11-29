@@ -29,18 +29,24 @@ import com.example.model.DashboardSnackbarEvent
 import com.example.ui.components.DashboardSnackbarEffect
 import com.example.ui.components.DashboardSnackbarHost
 import com.example.ui.components.DilemmaDialog
+import com.example.ui.components.EndorsementCrisisModal
 import com.example.ui.components.FranchiseManagementModal
 import com.example.ui.components.LaborUnionNegotiationOverlay
+import com.example.ui.components.MediaRightsAuctionModal
 import com.example.ui.components.NamingRightsOfferModal
+import com.example.ui.components.NetworkFlexDemandModal
 import com.example.ui.components.NewLeagueDialog
+import com.example.ui.components.PrDamageControlModal
 import com.example.ui.components.RelocationVoteModal
 import com.example.ui.components.RivalAbsorptionNegotiationModal
 import com.example.ui.components.RivalWatchModal
+import com.example.ui.components.RsnCrisisModal
 import com.example.ui.components.SponsorBankruptcyScandalModal
 import com.example.ui.screens.*
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.LeagueViewModel
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -136,7 +142,9 @@ fun MainAppContent(viewModel: LeagueViewModel) {
         if (uiState.stadiumDealState.activeRelocationVote == null &&
             uiState.stadiumDealState.activeBankruptcyScandal == null &&
             uiState.stadiumDealState.activeNamingRightsOffer == null &&
-            uiState.rivalLeague.activeAbsorptionNegotiation == null
+            uiState.rivalLeague.activeAbsorptionNegotiation == null &&
+            !uiState.endorsementCrisis.isModalActive &&
+            !uiState.rsnCrisis.isModalActive
         ) {
             uiState.leagueSponsors.activeUltimatum?.let { ultimatum ->
                 SponsorUltimatumModal(
@@ -145,6 +153,21 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                     onLetSponsorPullOut = { viewModel.resolveSponsorUltimatum(enforceMaxPenalty = false) }
                 )
             }
+        }
+
+        if (uiState.endorsementCrisis.isModalActive) {
+            EndorsementCrisisModal(
+                state = uiState.endorsementCrisis,
+                cashReservesMillions = uiState.cashReservesMillions,
+                onSelectChoice = { choice -> viewModel.resolveEndorsementCrisisChoice(choice) }
+            )
+        } else if (uiState.rsnCrisis.isModalActive) {
+            RsnCrisisModal(
+                state = uiState.rsnCrisis,
+                cashReservesMillions = uiState.cashReservesMillions,
+                currentSalaryCapMillions = uiState.unionAgreement.salaryCapMillions,
+                onSelectChoice = { choice -> viewModel.resolveRsnCrisisChoice(choice) }
+            )
         }
 
         if (uiState.showFranchiseManagementModal) {
@@ -163,6 +186,52 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                     )
                 }
             )
+        }
+
+        if (uiState.showPrDamageControlModal) {
+            val avgMorale = if (uiState.franchises.isNotEmpty()) {
+                uiState.franchises.map { it.fanMorale }.average()
+            } else 75.0
+            val avgLoyalty = if (uiState.franchises.isNotEmpty()) {
+                uiState.franchises.map { it.fanLoyalty }.average()
+            } else 75.0
+            val currentSentiment = ((avgMorale * 0.55) + (avgLoyalty * 0.45)).roundToInt().coerceIn(0, 100)
+            PrDamageControlModal(
+                prState = uiState.prDamageControlState,
+                sponsorsState = uiState.leagueSponsors,
+                currentFanSentiment = currentSentiment,
+                ownerApprovalRating = uiState.ownerApprovalRating,
+                cashReservesMillions = uiState.cashReservesMillions,
+                currentYear = uiState.currentYear,
+                onExecuteAction = { actionType -> viewModel.executePrDamageControlAction(actionType) },
+                onDismiss = { viewModel.openPrDamageControlModal(false) }
+            )
+        }
+
+        uiState.seasonScheduleState.activeFlexDemand?.let { flexDemand ->
+            NetworkFlexDemandModal(
+                demand = flexDemand,
+                networkSatisfaction = uiState.broadcastDeals.networkSatisfaction,
+                onApproveFlex = { viewModel.resolveNetworkFlexDemand(approve = true) },
+                onVetoFlex = { viewModel.resolveNetworkFlexDemand(approve = false) }
+            )
+        }
+
+        if (!uiState.showPrDamageControlModal &&
+            !uiState.showOffSeasonScreen &&
+            uiState.seasonScheduleState.activeFlexDemand == null &&
+            uiState.stadiumDealState.activeRelocationVote == null &&
+            uiState.stadiumDealState.activeBankruptcyScandal == null &&
+            uiState.stadiumDealState.activeNamingRightsOffer == null &&
+            uiState.rivalLeague.activeAbsorptionNegotiation == null
+        ) {
+            uiState.broadcastDeals.activeAuctionSession?.let { auctionSession ->
+                MediaRightsAuctionModal(
+                    session = auctionSession,
+                    onSignOffer = { offerId -> viewModel.signMediaRightsAuctionOffer(offerId) },
+                    onDismiss = { viewModel.dismissMediaRightsAuction() }
+                )
+            }
         }
     }
 }

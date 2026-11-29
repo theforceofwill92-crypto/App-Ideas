@@ -85,8 +85,15 @@ fun FinancesScreen(
     }
 
     // Franchise Financial Statements
-    val franchiseStatements = remember(uiState.franchises, uiState.activeBroadcast) {
-        uiState.franchises.map { it.calculateFinancialStatement(uiState.activeBroadcast, uiState.franchises.size) }
+    val franchiseStatements = remember(uiState.franchises, uiState.activeBroadcast, uiState.endorsementCrisis.merchRevenueBoostPct) {
+        uiState.franchises.map {
+            it.calculateFinancialStatement(
+                activeBroadcast = uiState.activeBroadcast,
+                totalTeams = uiState.franchises.size,
+                ticketConcessionCapActive = uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
+                merchBoostPct = uiState.endorsementCrisis.merchRevenueBoostPct
+            )
+        }
     }
 
     val totalLeagueTicketRevenue = remember(franchiseStatements) { franchiseStatements.sumOf { it.ticketRevenueMillions } }
@@ -957,15 +964,23 @@ fun FinancesScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Button(
                             onClick = { viewModel.openBroadcastNegotiations(true) },
                             colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("btn_enter_war_room")
                         ) {
-                            Text("View Bids", color = Color.Black, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "View Bids",
+                                color = Color.Black,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -1037,6 +1052,17 @@ fun FinancesScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "broadcast_deals_3slots") {
+                BroadcastDealsOverviewSection(
+                    broadcastDeals = uiState.broadcastDeals,
+                    onOpenAuctionForSlot = { slotType -> viewModel.openMediaRightsAuctionForSlot(slotType) },
+                    onExpireSlotForAuction = { slotType -> viewModel.expireBroadcastDealSlotForAuction(slotType) },
+                    onResolveStreamCrash = { choice -> viewModel.resolvePlayoffStreamCrash(choice) },
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
             }
 
             // League-Wide Sponsors (4 Category Slots: Apparel, Beverage, Tech, Betting)
@@ -1151,13 +1177,23 @@ fun FinancesScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
                             Button(
                                 onClick = { viewModel.openCorporateSponsorNegotiations(true) },
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("btn_enter_sponsor_boardroom")
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_enter_sponsor_boardroom")
                             ) {
-                                Text("Negotiate", color = Color.Black, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Negotiate",
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
 
@@ -1353,35 +1389,39 @@ fun FinancesScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column {
-                                Text(
-                                    text = "COST: \$${campaign.costMillions}M • +${campaign.fanGrowthPct}% Fanbase • +3 Loyalty Now & +1–2/wk",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = EmeraldAccent
-                                )
-                                Text(
-                                    text = "Target: ${campaign.targetSegment}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "COST: \$${campaign.costMillions}M • +${campaign.fanGrowthPct}% Fanbase • +3 Loyalty Now & +1–2/wk",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldAccent
+                            )
+                            Text(
+                                text = "Target: ${campaign.targetSegment} • ${campaign.durationWeeks} weeks",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
 
                             if (!campaign.isActive) {
                                 Button(
                                     onClick = { viewModel.launchCampaign(campaign.id) },
                                     enabled = uiState.cashReservesMillions >= campaign.costMillions,
                                     shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                     modifier = Modifier
+                                        .fillMaxWidth()
                                         .testTag("btn_launch_${campaign.id}")
                                         .minimumInteractiveComponentSize()
                                 ) {
-                                    Text("Launch (\$${campaign.costMillions}M)", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Launch Campaign (\$${campaign.costMillions}M)",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }
@@ -1935,9 +1975,10 @@ fun FranchiseRevenueCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${franchise.conference.shortCode} • %,d Seats • Val \$${statement.franchiseValuationMillions}M".format(franchise.stadiumCapacity),
+                            text = "${franchise.conference.shortCode} • ${franchise.marketTierLabel} (${statement.marketRevenueMultiplier}x Local/RSN) • %,d Seats • Val \$${statement.franchiseValuationMillions}M".format(franchise.stadiumCapacity),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("badge_finance_market_tier_${franchise.id}")
                         )
                     }
                 }

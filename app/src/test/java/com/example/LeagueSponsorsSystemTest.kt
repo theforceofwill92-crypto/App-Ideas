@@ -254,7 +254,11 @@ class LeagueSponsorsSystemTest {
 
         // Verify summary + all 4 category slot cards exist
         composeTestRule.onNodeWithTag("league_sponsors_summary_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("league_sponsors_slot_list")
+            .performScrollToNode(hasTestTag("sponsor_slot_card_apparel"))
         composeTestRule.onNodeWithTag("sponsor_slot_card_apparel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("league_sponsors_slot_list")
+            .performScrollToNode(hasTestTag("sponsor_slot_card_beverage"))
         composeTestRule.onNodeWithTag("sponsor_slot_card_beverage").assertIsDisplayed()
 
         // Scroll to Tech & Betting cards and tap Betting to open 6-offer modal
@@ -380,8 +384,15 @@ class LeagueSponsorsSystemTest {
             unionAgreement = vm.uiState.value.unionAgreement,
             leagueSponsors = vm.uiState.value.leagueSponsors
         )
+        val postPassZeroSponsorRev = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
+            franchises = vm.uiState.value.franchises,
+            activeBroadcast = vm.uiState.value.activeBroadcast,
+            unionAgreement = vm.uiState.value.unionAgreement,
+            leagueSponsors = LeagueSponsorsState()
+        )
+        assertEquals(highOffer.payout + demand.bonusPayout, postPassRevProjection.totalLeagueSponsorsRevenueMillions)
         assertEquals(
-            baselineRevProjection.annualLeagueRevenueMillions + highOffer.payout + demand.bonusPayout,
+            postPassZeroSponsorRev.annualLeagueRevenueMillions + highOffer.payout + demand.bonusPayout,
             postPassRevProjection.annualLeagueRevenueMillions
         )
 
@@ -437,7 +448,11 @@ class LeagueSponsorsSystemTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("offseason_summit_content")
+            .performScrollToNode(hasTestTag("panel_offseason_rules_committee"))
         composeTestRule.onNodeWithTag("panel_offseason_rules_committee").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("offseason_summit_content")
+            .performScrollToNode(hasTestTag("offseason_sponsor_vote_card_${demand.ruleId}"))
         composeTestRule.onNodeWithTag("offseason_sponsor_vote_card_${demand.ruleId}").assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_offseason_reject_rule_${demand.ruleId}").performClick()
         composeTestRule.waitForIdle()
@@ -448,6 +463,8 @@ class LeagueSponsorsSystemTest {
         assertTrue(afterVoteDown.ruleDemand!!.isBreached)
         assertNotNull(vm.uiState.value.leagueSponsors.activeBreachWarning)
 
+        composeTestRule.onNodeWithTag("offseason_summit_content")
+            .performScrollToNode(hasTestTag("card_sponsor_breach_warning"))
         composeTestRule.onNodeWithTag("card_sponsor_breach_warning").assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_dismiss_sponsor_breach_warning").performClick()
         composeTestRule.waitForIdle()

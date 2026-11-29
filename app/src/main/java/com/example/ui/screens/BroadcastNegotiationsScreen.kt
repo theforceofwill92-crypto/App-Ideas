@@ -1111,6 +1111,17 @@ fun BroadcastNegotiationsScreen(
                     }
                 }
             }
+
+            item(key = "broadcast_deals_3slots_war_room") {
+                Spacer(modifier = Modifier.height(16.dp))
+                com.example.ui.components.BroadcastDealsOverviewSection(
+                    broadcastDeals = uiState.broadcastDeals,
+                    onOpenAuctionForSlot = { slotType -> viewModel.openMediaRightsAuctionForSlot(slotType) },
+                    onExpireSlotForAuction = { slotType -> viewModel.expireBroadcastDealSlotForAuction(slotType) },
+                    onResolveStreamCrash = { choice -> viewModel.resolvePlayoffStreamCrash(choice) },
+                    cashReservesMillions = uiState.cashReservesMillions
+                )
+            }
         }
     }
 }

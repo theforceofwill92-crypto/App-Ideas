@@ -897,8 +897,23 @@ data class Franchise(
     val reputationScore: Int = 78,
     val lastReputationNote: String = "Balanced ownership investment and market stability.",
     val teamMorale: Int = 78,
-    val initialValuationMillions: Long? = null
+    val initialValuationMillions: Long? = null,
+    val marketTier: Int = TravelFatigueMarketEngine.MARKET_TIER_MID, // 1 = Small, 2 = Mid, 3 = Big
+    val region: String = TravelFatigueMarketEngine.REGION_EAST, // 'East', 'Central', 'West', 'International'
+    val fatigue: Int = 0 // 0-100 travel/schedule fatigue
 ) {
+    val normalizedMarketTier: Int
+        get() = TravelFatigueMarketEngine.normalizeMarketTier(marketTier)
+
+    val marketTierLabel: String
+        get() = TravelFatigueMarketEngine.marketTierLabel(marketTier)
+
+    val marketRevenueMultiplier: Double
+        get() = TravelFatigueMarketEngine.localRevenueMultiplierForTier(marketTier)
+
+    val isHighFatigue: Boolean
+        get() = fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD
+
     val winPct: Double
         get() = if (wins + losses == 0) 0.500 else wins.toDouble() / (wins + losses)
 
@@ -1709,8 +1724,15 @@ data class GameMatch(
     val internationalVenueLabel: String? = null,
     val isInternationalShowcase: Boolean = false,
     val scheduleBroadcastBonusMillions: Double = 0.0,
-    val scheduleGlobalReachGainMillions: Double = 0.0
-)
+    val scheduleGlobalReachGainMillions: Double = 0.0,
+    val broadcastSlot: GameBroadcastSlot = GameBroadcastSlot.REGIONAL,
+    val hypeScore: Int = 55,
+    val isFlexedGame: Boolean = false,
+    val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
+) {
+    val broadcastSlotKey: String
+        get() = broadcastSlot.key
+}
 
 fun calculatePlayoffSeeds(franchises: List<Franchise>, rules: PlayoffRules): List<PlayoffSeedInfo> {
     if (franchises.isEmpty()) return emptyList()
@@ -1945,41 +1967,45 @@ data class FranchiseFinancialStatement(
     val luxurySuiteRevenueMillions: Double = 0.0,
     val namingRightsRevenueMillions: Double = 0.0,
     val franchiseValuationMillions: Long = 0L,
-    val stadiumRevenueCapMultiplier: Double = 1.0
+    val stadiumRevenueCapMultiplier: Double = 1.0,
+    val marketTier: Int = TravelFatigueMarketEngine.MARKET_TIER_MID,
+    val marketRevenueMultiplier: Double = 1.0
 )
 
 fun Franchise.calculateFinancialStatement(
     activeBroadcast: BroadcastContract,
     totalTeams: Int,
-    ticketConcessionCapActive: Boolean = false
+    ticketConcessionCapActive: Boolean = false,
+    merchBoostPct: Int = 0
 ): FranchiseFinancialStatement {
+    val marketMult = TravelFatigueMarketEngine.localRevenueMultiplierForTier(marketTier)
     val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
     val attendanceRate = FanLoyaltyEngine.computeAttendanceRate(this)
     val avgAttendance = (stadiumCapacity * attendanceRate).toInt()
     val homeGames = 8
     val baseTicketRevenue = (avgAttendance * ticketPrice * homeGames) / 1_000_000.0
-    val ticketRevenue = (baseTicketRevenue + rivalryTicketBonusMillions) * stadiumCapMult
+    val ticketRevenue = (baseTicketRevenue + rivalryTicketBonusMillions) * stadiumCapMult * marketMult
 
-    val merchMultiplier = if (championships > 0) 1.25 else 1.0
+    val merchMultiplier = (if (championships > 0) 1.25 else 1.0) * (1.0 + (merchBoostPct.coerceAtLeast(0) / 100.0))
     val loyaltyMerchMult = FanLoyaltyEngine.merchandiseLoyaltyMultiplier(fanLoyalty)
     val merchandiseRevenue = (fanBaseMillions * 8.5 * (fanMorale / 100.0) * (rosterRating / 75.0) * merchMultiplier * loyaltyMerchMult)
         .coerceAtLeast(4.0)
 
     val nationalBroadcastCut = (activeBroadcast.annualPayoutMillions.toDouble() / totalTeams.coerceAtLeast(1))
-    val rsnCut = (localSponsorRevenueMillions * 0.55).coerceAtLeast(8.0)
+    val rsnCut = (localSponsorRevenueMillions * 0.55).coerceAtLeast(8.0) * marketMult
     val broadcastRevenue = nationalBroadcastCut + rsnCut
 
     val loyaltySponsorMult = FanLoyaltyEngine.sponsorLoyaltyMultiplier(fanLoyalty)
-    val suitePremium = facilities.annualSuitePremiumMillions * stadiumCapMult
-    val namingRightsRev = stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble() * stadiumCapMult
-    val localSponsor = (localSponsorRevenueMillions.toDouble() + suitePremium) * loyaltySponsorMult + namingRightsRev
+    val suitePremium = facilities.annualSuitePremiumMillions * stadiumCapMult * marketMult
+    val namingRightsRev = stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble() * stadiumCapMult * marketMult
+    val localSponsor = ((localSponsorRevenueMillions.toDouble() * marketMult) + suitePremium) * loyaltySponsorMult + namingRightsRev
     val totalRevenue = ticketRevenue + merchandiseRevenue + broadcastRevenue + localSponsor
 
     // Baseline comparison against neutral 65 loyalty so UI & analytics quantify loyalty revenue impact
     val baseAttRate65 = FanLoyaltyEngine.computeAttendanceRate(this, loyaltyOverride = 65)
-    val baseTicket65 = (((stadiumCapacity * baseAttRate65).toInt() * ticketPrice * homeGames) / 1_000_000.0 + rivalryTicketBonusMillions) * stadiumCapMult
+    val baseTicket65 = (((stadiumCapacity * baseAttRate65).toInt() * ticketPrice * homeGames) / 1_000_000.0 + rivalryTicketBonusMillions) * stadiumCapMult * marketMult
     val baseMerch65 = (fanBaseMillions * 8.5 * (fanMorale / 100.0) * (rosterRating / 75.0) * merchMultiplier * FanLoyaltyEngine.merchandiseLoyaltyMultiplier(65)).coerceAtLeast(4.0)
-    val baseSponsor65 = (localSponsorRevenueMillions.toDouble() + suitePremium) * FanLoyaltyEngine.sponsorLoyaltyMultiplier(65) + namingRightsRev
+    val baseSponsor65 = ((localSponsorRevenueMillions.toDouble() * marketMult) + suitePremium) * FanLoyaltyEngine.sponsorLoyaltyMultiplier(65) + namingRightsRev
     val baselineTotalRevenue = baseTicket65 + baseMerch65 + broadcastRevenue + baseSponsor65
     val loyaltyImpact = totalRevenue - baselineTotalRevenue
 
@@ -2019,7 +2045,9 @@ fun Franchise.calculateFinancialStatement(
         luxurySuiteRevenueMillions = Math.round((suitePremium * loyaltySponsorMult) * 10.0) / 10.0,
         namingRightsRevenueMillions = Math.round(namingRightsRev * 10.0) / 10.0,
         franchiseValuationMillions = valuationBreakdown.totalValuationMillions,
-        stadiumRevenueCapMultiplier = stadiumCapMult
+        stadiumRevenueCapMultiplier = stadiumCapMult,
+        marketTier = normalizedMarketTier,
+        marketRevenueMultiplier = marketMult
     )
 }
 

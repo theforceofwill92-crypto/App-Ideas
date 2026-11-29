@@ -430,6 +430,9 @@ fun OffSeasonSummitScreen(
                         OffSeasonSponsorRulesCommitteePanel(
                             pendingVotes = uiState.leagueSponsors.pendingOffseasonRuleVotes,
                             sponsorContracts = uiState.leagueSponsors.allActiveContracts(),
+                            sponsorRulesBlockedUntilYear = if (uiState.prDamageControlState.isSponsorRulePassingBlocked(uiState.currentYear)) {
+                                uiState.prDamageControlState.sponsorRulesBlockedUntilYear
+                            } else 0,
                             isReviewMode = isReviewMode,
                             onVoteRule = { ruleId, approve -> viewModel.voteOnSponsorRuleDemand(ruleId, approve) },
                             onOpenFullCommittee = { viewModel.openRuleCommitteeScreen(true) },
@@ -2634,6 +2637,7 @@ private fun SummaryParityPanel(
 private fun OffSeasonSponsorRulesCommitteePanel(
     pendingVotes: List<OffseasonSponsorRuleVoteItem>,
     sponsorContracts: List<LeagueSponsorContract>,
+    sponsorRulesBlockedUntilYear: Int = 0,
     isReviewMode: Boolean,
     onVoteRule: (ruleId: String, approve: Boolean) -> Unit,
     onOpenFullCommittee: () -> Unit,
@@ -2678,6 +2682,25 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                         .testTag("btn_offseason_open_full_committee")
                 ) {
                     Text("Full Docket", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+
+            if (sponsorRulesBlockedUntilYear > 0) {
+                Surface(
+                    color = CrimsonAlert.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.2.dp, CrimsonAlert.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("banner_offseason_sponsor_rules_blocked")
+                ) {
+                    Text(
+                        text = "RULE FREEZE ACTIVE: Emergency Apology Press Conference blocks passing new sponsor rules until $sponsorRulesBlockedUntilYear.",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = CrimsonAlert,
+                        modifier = Modifier.padding(10.dp)
+                    )
                 }
             }
 
@@ -2745,7 +2768,6 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                             ) {
                                 OutlinedButton(
                                     onClick = { onVoteRule(vote.ruleId, false) },
-                                    enabled = !isReviewMode,
                                     border = androidx.compose.foundation.BorderStroke(1.2.dp, CrimsonAlert),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonAlert),
                                     shape = RoundedCornerShape(10.dp),
@@ -2758,7 +2780,6 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                                 }
                                 Button(
                                     onClick = { onVoteRule(vote.ruleId, true) },
-                                    enabled = !isReviewMode,
                                     colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier

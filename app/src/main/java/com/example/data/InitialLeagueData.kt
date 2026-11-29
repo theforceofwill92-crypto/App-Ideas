@@ -976,7 +976,10 @@ object InitialLeagueData {
                 sponsorTier = 2,
                 sponsorYearsLeft = 2,
                 namingRightsRevenue = 13L
-            )
+            ),
+            marketTier = TravelFatigueMarketEngine.MARKET_TIER_BIG,
+            region = TravelFatigueMarketEngine.REGION_EAST,
+            fatigue = 0
         ),
         Franchise(
             id = "team_la",
@@ -1009,7 +1012,10 @@ object InitialLeagueData {
                 sponsorTier = 2,
                 sponsorYearsLeft = 1,
                 namingRightsRevenue = 12L
-            )
+            ),
+            marketTier = TravelFatigueMarketEngine.MARKET_TIER_BIG,
+            region = TravelFatigueMarketEngine.REGION_WEST,
+            fatigue = 0
         ),
         Franchise(
             id = "team_chicago",
@@ -1042,7 +1048,10 @@ object InitialLeagueData {
                 sponsorTier = 1,
                 sponsorYearsLeft = 2,
                 namingRightsRevenue = 6L
-            )
+            ),
+            marketTier = TravelFatigueMarketEngine.MARKET_TIER_MID,
+            region = TravelFatigueMarketEngine.REGION_CENTRAL,
+            fatigue = 0
         ),
         Franchise(
             id = "team_austin",
@@ -1075,7 +1084,10 @@ object InitialLeagueData {
                 sponsorTier = 1,
                 sponsorYearsLeft = 1,
                 namingRightsRevenue = 5L
-            )
+            ),
+            marketTier = TravelFatigueMarketEngine.MARKET_TIER_SMALL,
+            region = TravelFatigueMarketEngine.REGION_CENTRAL,
+            fatigue = 0
         ),
         Franchise(
             id = "team_vegas",
@@ -1108,7 +1120,10 @@ object InitialLeagueData {
                 sponsorTier = 3,
                 sponsorYearsLeft = 3,
                 namingRightsRevenue = 24L
-            )
+            ),
+            marketTier = TravelFatigueMarketEngine.MARKET_TIER_SMALL,
+            region = TravelFatigueMarketEngine.REGION_WEST,
+            fatigue = 0
         ),
         Franchise(
             id = "team_seattle",
@@ -1141,7 +1156,10 @@ object InitialLeagueData {
                 sponsorTier = 2,
                 sponsorYearsLeft = 3,
                 namingRightsRevenue = 14L
-            )
+            ),
+            marketTier = TravelFatigueMarketEngine.MARKET_TIER_MID,
+            region = TravelFatigueMarketEngine.REGION_WEST,
+            fatigue = 0
         )
     ).map { f ->
         f.copy(

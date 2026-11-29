@@ -552,40 +552,103 @@ fun ScheduleCalendarEditorContent(
                             )
                         }
 
-                        if (slot.isHolidayGame || slot.isInternationalGame) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                        val dynamicHype = remember(slot.homeTeamId, slot.awayTeamId, franchises) {
+                            ScheduleCalendarEngine.computeDynamicHypeScore(slot.homeTeamId, slot.awayTeamId, franchises)
+                        }
+                        val slotAccent = Color(slot.broadcastSlot.accentHex)
+                        val hypeAccent = when {
+                            dynamicHype > 75 -> EmeraldAccent
+                            dynamicHype < 45 -> CrimsonAlert
+                            else -> CyanAccent
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                color = slotAccent.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("badge_slot_broadcast_${slot.id}")
                             ) {
-                                if (slot.isHolidayGame) {
-                                    Surface(
-                                        color = GoldPrimary.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier.testTag("badge_slot_holiday_${slot.id}")
-                                    ) {
-                                        Text(
-                                            text = "${slot.holidayTentpole.displayName} • Marquee Rivalry",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = GoldPrimary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
+                                Text(
+                                    text = "${slot.broadcastSlot.shortBadge} (${slot.broadcastSlot.key})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = slotAccent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Surface(
+                                color = hypeAccent.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("badge_slot_hype_${slot.id}")
+                            ) {
+                                Text(
+                                    text = "Hype $dynamicHype",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = hypeAccent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            val isShortRest = slot.restDays < TravelFatigueMarketEngine.SHORT_REST_DAYS_THRESHOLD
+                            val restColor = if (isShortRest) CrimsonAlert else CyanAccent
+                            Surface(
+                                color = restColor.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("badge_slot_rest_${slot.id}")
+                            ) {
+                                Text(
+                                    text = if (isShortRest) "Short Rest ${slot.restDays}d (+15 Fat)" else "Rest ${slot.restDays}d",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = restColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            if (!away.region.equals(home.region, ignoreCase = true)) {
+                                Surface(
+                                    color = AmberWarning.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("badge_slot_travel_${slot.id}")
+                                ) {
+                                    Text(
+                                        text = "${away.region}→${home.region} (+10 Fat)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AmberWarning,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
                                 }
-                                if (slot.isInternationalGame) {
-                                    Surface(
-                                        color = EmeraldAccent.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(6.dp),
-                                        modifier = Modifier.testTag("badge_slot_intl_${slot.id}")
-                                    ) {
-                                        Text(
-                                            text = "Global Showcase: ${slot.internationalVenueLabel ?: "Neutral Site"}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = EmeraldAccent,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
+                            }
+                            if (slot.isHolidayGame) {
+                                Surface(
+                                    color = GoldPrimary.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("badge_slot_holiday_${slot.id}")
+                                ) {
+                                    Text(
+                                        text = "${slot.holidayTentpole.displayName} • Marquee Rivalry",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            if (slot.isInternationalGame) {
+                                Surface(
+                                    color = EmeraldAccent.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.testTag("badge_slot_intl_${slot.id}")
+                                ) {
+                                    Text(
+                                        text = "Global Showcase: ${slot.internationalVenueLabel ?: "Neutral Site"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldAccent,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
                                 }
                             }
                         }

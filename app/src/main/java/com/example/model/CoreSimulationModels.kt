@@ -44,6 +44,7 @@ data class WeeklyRevenueBreakdown(
     val luxuryTaxCollectedMillions: Long,
     val allStarShowcaseRevenueMillions: Long = 0L,
     val strikeRevenuePenaltyMillions: Double = 0.0,
+    val tvPayoutDeductionMillions: Double = 0.0,
     val grossLeagueRevenueMillions: Long,
     val playerRevenueSharePct: Int,
     val playerRevenueShareCostMillions: Double,

@@ -237,6 +237,7 @@ fun MainDashboardMetricsPanel(
     onOpenCrisisHub: (() -> Unit)? = null,
     onOpenRivalWatch: (() -> Unit)? = null,
     onOpenLeagueSponsors: (() -> Unit)? = null,
+    onOpenPrDamageControl: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val avgMorale = if (uiState.franchises.isNotEmpty()) {
@@ -332,6 +333,7 @@ fun MainDashboardMetricsPanel(
                         casualScore = uiState.fanSentimentState.casualSentimentScore,
                         dieHardScore = uiState.fanSentimentState.dieHardSentimentScore,
                         onClick = onFanSentimentClick,
+                        onOpenPrDamageControl = onOpenPrDamageControl,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -362,6 +364,7 @@ fun MainDashboardMetricsPanel(
                         casualScore = uiState.fanSentimentState.casualSentimentScore,
                         dieHardScore = uiState.fanSentimentState.dieHardSentimentScore,
                         onClick = onFanSentimentClick,
+                        onOpenPrDamageControl = onOpenPrDamageControl,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -410,13 +413,21 @@ fun MainDashboardMetricsPanel(
                 uiState.franchises,
                 uiState.activeBroadcast,
                 uiState.unionAgreement,
-                uiState.leagueSponsors
+                uiState.leagueSponsors,
+                uiState.broadcastDeals,
+                uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
+                uiState.endorsementCrisis.merchRevenueBoostPct,
+                uiState.rsnCrisis.annualRevenueAdjustmentMillions
             ) {
                 LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
                     franchises = uiState.franchises,
                     activeBroadcast = uiState.activeBroadcast,
                     unionAgreement = uiState.unionAgreement,
-                    leagueSponsors = uiState.leagueSponsors
+                    leagueSponsors = uiState.leagueSponsors,
+                    ticketConcessionCapActive = uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
+                    broadcastDeals = uiState.broadcastDeals,
+                    merchRevenueBoostPct = uiState.endorsementCrisis.merchRevenueBoostPct,
+                    rsnRevenueAdjustmentMillions = uiState.rsnCrisis.annualRevenueAdjustmentMillions
                 )
             }
             val totalRevenueM = persistedLeagueState?.totalRevenueMillions
@@ -424,7 +435,7 @@ fun MainDashboardMetricsPanel(
             val namingRevM = persistedLeagueState?.annualNamingRightsRevenueMillions
                 ?: liveRevenueProjection.totalNamingRightsRevenueMillions
             val broadcastRevM = persistedLeagueState?.annualBroadcastRevenueMillions
-                ?: uiState.activeBroadcast.annualPayoutMillions
+                ?: (uiState.activeBroadcast.annualPayoutMillions + uiState.broadcastDeals.totalAnnualPayoutMillions)
             val franchiseCount = persistedLeagueState?.franchiseCount ?: uiState.franchises.size
             val eastCount = uiState.franchises.count { it.conference == com.example.model.Conference.EASTERN }
             val westCount = uiState.franchises.count { it.conference == com.example.model.Conference.WESTERN }
@@ -600,6 +611,45 @@ private fun UpcomingKeyDecisionsCard(
                     accent = CrimsonAlert,
                     actionLabel = "Resolve",
                     onClick = onOpenLeagueSponsors
+                )
+            )
+        }
+        uiState.leagueSponsors.activeLeagueScandal?.let { scandal ->
+            add(
+                UpcomingDecisionSpec(
+                    key = "league_scandal",
+                    badge = "SCANDAL",
+                    title = scandal.title,
+                    detail = "${scandal.weeksUntilPenalty}w until sponsor payout penalties — intervene or deploy PR Damage Control.",
+                    accent = CrimsonAlert,
+                    actionLabel = "Sponsors",
+                    onClick = onOpenLeagueSponsors
+                )
+            )
+        }
+        uiState.broadcastDeals.activeStreamCrashEvent?.let { crash ->
+            add(
+                UpcomingDecisionSpec(
+                    key = "stream_crash",
+                    badge = "STREAM OUTAGE",
+                    title = "${crash.title} (${crash.streamingPartnerName})",
+                    detail = "Y${crash.seasonYear} ${crash.roundName} outage (-6 Sentiment) awaits commissioner resolution.",
+                    accent = CrimsonAlert,
+                    actionLabel = "Resolve",
+                    onClick = onOpenBroadcast
+                )
+            )
+        }
+        if (uiState.broadcastDeals.activeAuctionSession != null || uiState.broadcastDeals.expiredSlotQueue.isNotEmpty()) {
+            add(
+                UpcomingDecisionSpec(
+                    key = "media_auction_3slot",
+                    badge = "MEDIA AUCTION",
+                    title = "Media Rights Auction Open",
+                    detail = "Select new multi-year partner across Over-the-Air, Cable, Streamer or League App.",
+                    accent = GoldPrimary,
+                    actionLabel = "Auction",
+                    onClick = onOpenBroadcast
                 )
             )
         }
@@ -1031,6 +1081,7 @@ private fun FanSentimentMetricCard(
     casualScore: Int,
     dieHardScore: Int,
     onClick: () -> Unit,
+    onOpenPrDamageControl: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val animatedSentiment by animateFloatAsState(
@@ -1123,6 +1174,28 @@ private fun FanSentimentMetricCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("metric_global_fanbase")
             )
+
+            if (onOpenPrDamageControl != null) {
+                OutlinedButton(
+                    onClick = onOpenPrDamageControl,
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_open_pr_damage_control")
+                ) {
+                    Text(
+                        text = "PR Control",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        color = CyanAccent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
     }
 }

@@ -24,8 +24,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.model.BoardVoteResult
+import com.example.model.Franchise
 import com.example.model.OwnerArchetype
 import com.example.model.OwnerBallot
+import com.example.model.TravelFatigueMarketEngine
 import com.example.model.VoteChoice
 import com.example.ui.theme.*
 
@@ -183,7 +185,8 @@ fun BoardVotePreviewStrip(
 fun BoardOfGovernorsVoteDialog(
     voteResult: BoardVoteResult,
     onDismiss: () -> Unit,
-    onExecutiveOverride: (() -> Unit)? = null
+    onExecutiveOverride: (() -> Unit)? = null,
+    franchises: List<Franchise> = emptyList()
 ) {
     val accent = when {
         voteResult.enactedViaCommissionerOverride -> GoldPrimary
@@ -305,7 +308,8 @@ fun BoardOfGovernorsVoteDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 voteResult.ballots.forEach { ballot ->
-                    OwnerBallotCard(ballot = ballot)
+                    val teamMarketTier = franchises.find { it.id == ballot.franchiseId }?.normalizedMarketTier
+                    OwnerBallotCard(ballot = ballot, marketTier = teamMarketTier)
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
@@ -357,7 +361,10 @@ fun BoardOfGovernorsVoteDialog(
 }
 
 @Composable
-private fun OwnerBallotCard(ballot: OwnerBallot) {
+private fun OwnerBallotCard(
+    ballot: OwnerBallot,
+    marketTier: Int? = null
+) {
     val voteColor = when (ballot.choice) {
         VoteChoice.APPROVE -> EmeraldAccent
         VoteChoice.OPPOSE -> CrimsonAlert
@@ -390,8 +397,9 @@ private fun OwnerBallotCard(ballot: OwnerBallot) {
                         )
                         OwnerArchetypeBadge(archetype = ballot.owner.archetype)
                     }
+                    val marketTag = marketTier?.let { " • ${TravelFatigueMarketEngine.marketTierLabel(it)}" }.orEmpty()
                     Text(
-                        text = "${ballot.teamName} • ${ballot.ownershipGroupName}",
+                        text = "${ballot.teamName}$marketTag • ${ballot.ownershipGroupName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

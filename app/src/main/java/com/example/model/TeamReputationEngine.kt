@@ -279,6 +279,10 @@ object TeamReputationEngine {
             .toInt()
             .coerceAtMost(12)
         val depthToleranceBonus = if (isUrgentDepthNeed && freeAgent.overallRating <= 75) 14 else 0
+        val marketAttractivenessDelta = TravelFatigueMarketEngine.freeAgentAttractivenessDelta(
+            marketTier = franchise.marketTier,
+            playerOverallRating = freeAgent.overallRating
+        )
 
         val rawOdds = 74 +
             ((rep.score - 65) * 1.10).roundToInt() -
@@ -287,7 +291,8 @@ object TeamReputationEngine {
             frugalPenalty +
             contenderBonus +
             overpayBonus +
-            depthToleranceBonus
+            depthToleranceBonus +
+            marketAttractivenessDelta
 
         val likelihoodPct = rawOdds.coerceIn(8, 98)
         val extraStarTax = if (rep.score < 64 && freeAgent.overallRating >= 83) 1L else 0L
@@ -295,6 +300,7 @@ object TeamReputationEngine {
 
         val driverSummary = buildString {
             append("${rep.tier.label} (${rep.score}/100)")
+            append(" • ${franchise.marketTierLabel}")
             if (rep.relocationCount > 0) append(" • ${rep.relocationCount} Reloc")
             append(" • ${rep.payrollPctOfCap}% Cap Spend")
             if (demandedPremium > 0L) append(" • +\$${demandedPremium}M Rep Tax")
@@ -302,6 +308,9 @@ object TeamReputationEngine {
 
         val refusalReason = if (likelihoodPct < 60) {
             val causes = buildList {
+                if (franchise.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL && marketAttractivenessDelta < 0) {
+                    add("limited small-market spotlight")
+                }
                 if (rep.relocationCount > 0) add("${rep.relocationCount} franchise relocation(s)")
                 if (rep.payrollPctOfCap < LOW_SPENDING_CAP_THRESHOLD_PCT) {
                     add("low salary spending (${rep.payrollPctOfCap}% of \$${salaryCapMillions}M cap)")
