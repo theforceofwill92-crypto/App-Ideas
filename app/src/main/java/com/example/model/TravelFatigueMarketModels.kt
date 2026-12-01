@@ -162,7 +162,8 @@ object TravelFatigueMarketEngine {
     fun computeMatchFatigueDelta(
         team: Franchise,
         match: GameMatch,
-        opponent: Franchise?
+        opponent: Franchise?,
+        isGeographicallyMismatched: Boolean = false
     ): Pair<Int, String> {
         val reasons = mutableListOf<String>()
         var delta = 0
@@ -192,12 +193,18 @@ object TravelFatigueMarketEngine {
             reasons.add("International game: +$INTERNATIONAL_GAME_FATIGUE_DELTA")
         }
 
+        if (isGeographicallyMismatched) {
+            delta += RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY
+            reasons.add("Division geo mismatch: +${RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY}")
+        }
+
         return delta to reasons.joinToString(" • ")
     }
 
     fun applyWeeklyFatigueUpdates(
         franchises: List<Franchise>,
-        playedMatches: List<GameMatch>
+        playedMatches: List<GameMatch>,
+        mismatchedTeamIds: Set<String> = emptySet()
     ): WeeklyFatigueSimulationResult {
         if (franchises.isEmpty()) {
             return WeeklyFatigueSimulationResult(emptyList(), emptyList(), emptyList())
@@ -213,12 +220,19 @@ object TravelFatigueMarketEngine {
         val headlines = mutableListOf<String>()
 
         val updated = franchises.map { team ->
+            val isMismatched = team.id in mismatchedTeamIds
             val match = matchByTeamId[team.id]
             val (delta, reason) = if (match == null) {
-                BYE_WEEK_FATIGUE_DELTA to "Bye week recovery: $BYE_WEEK_FATIGUE_DELTA"
+                val baseDelta = BYE_WEEK_FATIGUE_DELTA + if (isMismatched) RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY else 0
+                val baseReason = if (isMismatched) {
+                    "Bye week recovery: $BYE_WEEK_FATIGUE_DELTA • Division geo mismatch: +${RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY}"
+                } else {
+                    "Bye week recovery: $BYE_WEEK_FATIGUE_DELTA"
+                }
+                baseDelta to baseReason
             } else {
                 val oppId = if (match.homeTeamId == team.id) match.awayTeamId else match.homeTeamId
-                computeMatchFatigueDelta(team, match, byId[oppId])
+                computeMatchFatigueDelta(team, match, byId[oppId], isGeographicallyMismatched = isMismatched)
             }
             val prev = team.fatigue.coerceIn(0, 100)
             val next = (prev + delta).coerceIn(0, 100)

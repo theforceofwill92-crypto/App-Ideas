@@ -1031,7 +1031,11 @@ class ExampleRobolectricTest {
     flow.value = vm.uiState.value.copy(
       currentWeek = 15,
       seasonPhase = com.example.model.SeasonPhase.PLAYOFFS,
-      playoffMatches = playoffMatches
+      playoffMatches = playoffMatches,
+      activeDilemma = null,
+      seasonScheduleState = vm.uiState.value.seasonScheduleState.copy(activeFlexDemand = null),
+      endorsementCrisis = com.example.model.EndorsementCrisisState(),
+      rsnCrisis = com.example.model.RsnCrisisState()
     )
 
     vm.advanceWeek()
@@ -1498,10 +1502,7 @@ class ExampleRobolectricTest {
 
     // Simulate 3 regular season weeks -> 3-week MCL sprain should tick down and clear back to healthy
     repeat(3) {
-      if (vm.uiState.value.activeDilemma != null) {
-        vm.resolveDilemma(0)
-      }
-      vm.advanceWeek()
+      clearBlockingModalsAndAdvanceWeek(vm)
     }
     val afterRecoveryStar = vm.uiState.value.franchises
       .first { it.id == injuredTeam.id }
@@ -1768,10 +1769,7 @@ class ExampleRobolectricTest {
     // Simulate full regular season + 10-team multi-round global playoffs through to Off-Season cleanly
     var guard = 0
     while (vm.uiState.value.seasonPhase != com.example.model.SeasonPhase.OFF_SEASON && guard < 40) {
-      if (vm.uiState.value.activeDilemma != null) {
-        vm.resolveDilemma(0)
-      }
-      vm.advanceWeek()
+      clearBlockingModalsAndAdvanceWeek(vm)
       guard++
     }
     assertEquals(com.example.model.SeasonPhase.OFF_SEASON, vm.uiState.value.seasonPhase)
@@ -2366,17 +2364,15 @@ class ExampleRobolectricTest {
     vm.toggleShotClockPaceSetting(true)
     vm.updateGameLength(com.example.model.GameLengthRule.SHORTENED_36)
     assertEquals(com.example.model.GameLengthRule.SHORTENED_36, vm.uiState.value.ruleBook.gameLength)
-    if (vm.uiState.value.activeDilemma != null) vm.resolveDilemma(0)
     val shortWeekBefore = vm.uiState.value.franchises.sumOf { it.pointsFor }
-    vm.advanceWeek()
+    clearBlockingModalsAndAdvanceWeek(vm)
     val shortWeekAvgScore = (vm.uiState.value.franchises.sumOf { it.pointsFor } - shortWeekBefore) /
       vm.uiState.value.franchises.size.toDouble()
 
     vm.updateGameLength(com.example.model.GameLengthRule.MARATHON_60)
     assertEquals(com.example.model.GameLengthRule.MARATHON_60, vm.uiState.value.ruleBook.gameLength)
-    if (vm.uiState.value.activeDilemma != null) vm.resolveDilemma(0)
     val longWeekBefore = vm.uiState.value.franchises.sumOf { it.pointsFor }
-    vm.advanceWeek()
+    clearBlockingModalsAndAdvanceWeek(vm)
     val longWeekAvgScore = (vm.uiState.value.franchises.sumOf { it.pointsFor } - longWeekBefore) /
       vm.uiState.value.franchises.size.toDouble()
 
@@ -3194,10 +3190,21 @@ class ExampleRobolectricTest {
 
     // 2. Standalone Season Progression across Regular Season -> All-Star -> Playoffs -> Off-Season -> New Season
     simVm.seedStandaloneLeagueState(baseState)
-    for (step in 1..20) {
+    for (step in 1..30) {
       val cur = simVm.standaloneLeagueState.value
-      if (cur.activeDilemma != null) {
-        simVm.seedStandaloneLeagueState(cur.copy(activeDilemma = null))
+      if (cur.activeDilemma != null ||
+        cur.seasonScheduleState.activeFlexDemand != null ||
+        cur.endorsementCrisis.isModalActive ||
+        cur.rsnCrisis.isModalActive
+      ) {
+        simVm.seedStandaloneLeagueState(
+          cur.copy(
+            activeDilemma = null,
+            seasonScheduleState = cur.seasonScheduleState.copy(activeFlexDemand = null),
+            endorsementCrisis = cur.endorsementCrisis.copy(activeStage = null),
+            rsnCrisis = cur.rsnCrisis.copy(activeStage = null)
+          )
+        )
       }
       if (simVm.standaloneLeagueState.value.seasonPhase == com.example.model.SeasonPhase.OFF_SEASON) break
       simVm.simulateStandaloneWeek()
@@ -3265,6 +3272,43 @@ class ExampleRobolectricTest {
     assertEquals(5, vm.uiState.value.unionAgreement.cbaYearsRemaining)
     org.junit.Assert.assertNull("Ratifying a strong CBA should clear resolved labor triggers", vm.uiState.value.activeLaborTrigger)
     org.robolectric.shadows.ShadowLooper.idleMainLooper()
+  }
+
+  private fun clearBlockingModalsAndAdvanceWeek(vm: com.example.viewmodel.LeagueViewModel) {
+    repeat(3) {
+      val cur = vm.uiState.value
+      if (cur.activeDilemma != null) {
+        vm.resolveDilemma(0)
+      }
+      if (cur.seasonScheduleState.activeFlexDemand != null) {
+        vm.resolveNetworkFlexDemand(approve = false, simulateWeekAfter = false)
+      }
+      if (cur.endorsementCrisis.isModalActive) {
+        val choice = when (cur.endorsementCrisis.activeStage) {
+          1 -> com.example.model.EndorsementCrisisPath.FINE_AND_WARN
+          2 -> com.example.model.EndorsementCrisisPath.CARVE_OUT_COMPROMISE
+          else -> com.example.model.EndorsementCrisisPath.SUPERSTAR_ROYALTY_POOL
+        }
+        vm.resolveEndorsementCrisisChoice(choice)
+      }
+      if (cur.rsnCrisis.isModalActive) {
+        val choice = when (cur.rsnCrisis.activeStage) {
+          1 -> com.example.model.RsnCrisisPath.BRIDGE_LOAN
+          2 -> com.example.model.RsnCrisisPath.SELL_TO_TECH_STREAMER
+          else -> com.example.model.RsnCrisisPath.FORCE_BIG_MARKET_REVENUE_SHARING
+        }
+        vm.resolveRsnCrisisChoice(choice)
+      }
+    }
+    val weekBefore = vm.uiState.value.currentWeek
+    val phaseBefore = vm.uiState.value.seasonPhase
+    vm.advanceWeek()
+    if (vm.uiState.value.currentWeek == weekBefore &&
+      vm.uiState.value.seasonPhase == phaseBefore &&
+      vm.uiState.value.seasonScheduleState.activeFlexDemand != null
+    ) {
+      vm.resolveNetworkFlexDemand(approve = false, simulateWeekAfter = true)
+    }
   }
 }
 

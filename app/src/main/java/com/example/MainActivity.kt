@@ -39,6 +39,7 @@ import com.example.ui.components.NewLeagueDialog
 import com.example.ui.components.PrDamageControlModal
 import com.example.ui.components.RelocationVoteModal
 import com.example.ui.components.RivalAbsorptionNegotiationModal
+import com.example.ui.components.RivalMergerNegotiationModal
 import com.example.ui.components.RivalWatchModal
 import com.example.ui.components.RsnCrisisModal
 import com.example.ui.components.SponsorBankruptcyScandalModal
@@ -233,6 +234,16 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 )
             }
         }
+
+        uiState.selectedBoxScoreMatch?.let { boxMatch ->
+            boxMatch.boxScore?.let { box ->
+                com.example.ui.components.BoxScoreModal(
+                    match = boxMatch,
+                    boxScore = box,
+                    onDismiss = { viewModel.openBoxScoreModal(null) }
+                )
+            }
+        }
     }
 }
 
@@ -244,6 +255,11 @@ private fun ActiveScreenContent(
     snackbarHostState: SnackbarHostState,
     activeSnackbarAlert: DashboardSnackbarEvent?
 ) {
+    if (uiState.showRealignmentPlayoffsScreen) {
+        RealignmentPlayoffsScreen(uiState = uiState, viewModel = viewModel)
+        return
+    }
+
     if (uiState.showBroadcastNegotiationsScreen) {
         BroadcastNegotiationsScreen(uiState = uiState, viewModel = viewModel)
         return
@@ -301,6 +317,11 @@ private fun ActiveScreenContent(
 
     if (uiState.showLaborUnionScreen) {
         LaborUnionNegotiationsScreen(uiState = uiState, viewModel = viewModel)
+        return
+    }
+
+    if (uiState.activeMultiTeamExpansionDraft != null) {
+        MultiTeamExpansionDraftScreen(uiState = uiState, viewModel = viewModel)
         return
     }
 
@@ -541,7 +562,17 @@ private fun ActiveScreenContent(
                     unionHappinessPct = uiState.unionAgreement.unionSatisfaction,
                     freeAgentPoolSize = uiState.freeAgentPool.size,
                     onExecuteAction = { action -> viewModel.performRivalWatchAction(action) },
+                    onOpenMergerNegotiation = { viewModel.openMergerNegotiationModal(true) },
                     onDismiss = { viewModel.openRivalWatchModal(false) }
+                )
+            }
+
+            if (uiState.showMergerNegotiationModal) {
+                RivalMergerNegotiationModal(
+                    rivalLeague = uiState.rivalLeague,
+                    rejectionFeedback = uiState.lastMergerRejectionFeedback,
+                    onSubmitProposal = { proposal -> viewModel.submitHistoricalMergerProposal(proposal) },
+                    onDismiss = { viewModel.openMergerNegotiationModal(false) }
                 )
             }
         }

@@ -339,14 +339,25 @@ fun LeagueRulesScreen(
                                 fontWeight = FontWeight.Black
                             )
                         }
-                        OutlinedButton(
-                            onClick = { viewModel.openScheduleCalendarScreen(true) },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("btn_rules_open_schedule")
-                        ) {
-                            Text("Schedule", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { viewModel.openRealignmentPlayoffsScreen(true) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_rules_open_realignment_playoffs")
+                            ) {
+                                Text("Realign & Playoffs", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.openScheduleCalendarScreen(true) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_rules_open_schedule")
+                            ) {
+                                Text("Schedule", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
                         }
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

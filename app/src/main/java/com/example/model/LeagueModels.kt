@@ -867,6 +867,7 @@ data class Franchise(
     val ownership: OwnershipGroup,
     val conference: Conference = Conference.EASTERN,
     val division: Division = Division.ATLANTIC,
+    val divisionId: String = division.name,
     val rosterRating: Int = 75, // 50-99 (Team recruitment strength)
     val fanBaseMillions: Double = 1.2,
     val fanMorale: Int = 75, // 0-100
@@ -1104,7 +1105,7 @@ enum class PlayoffSeedingMethod(val displayName: String, val description: String
 }
 
 data class PlayoffRules(
-    val fieldSize: Int = 4, // 2, 4, 6, 8, 10, or 12 teams
+    val fieldSize: Int = 4, // 2, 4, 6, 8, 10, 12, or 14 teams
     val qualificationMode: PlayoffQualificationMode = PlayoffQualificationMode.CONFERENCE_SPLIT,
     val divisionWinnersAutoBerth: Boolean = true,
     val seedingMethod: PlayoffSeedingMethod = PlayoffSeedingMethod.DIVISION_WINNERS_FIRST,
@@ -1116,7 +1117,7 @@ data class PlayoffRules(
 
     fun effectiveWildCardsCount(franchises: List<Franchise>): Int {
         if (franchises.isEmpty()) return wildCardsCount
-        val activeDivs = franchises.map { it.division }.distinct().size
+        val activeDivs = franchises.map { it.divisionId.ifBlank { it.division.name } }.distinct().size
         val activeConfs = franchises.map { it.conference }.distinct().size
         val autoBerths = when (qualificationMode) {
             PlayoffQualificationMode.CONFERENCE_CHAMPIONS_WILD_CARD -> activeConfs
@@ -1728,7 +1729,8 @@ data class GameMatch(
     val broadcastSlot: GameBroadcastSlot = GameBroadcastSlot.REGIONAL,
     val hypeScore: Int = 55,
     val isFlexedGame: Boolean = false,
-    val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
+    val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS,
+    val boxScore: GameBoxScore? = null
 ) {
     val broadcastSlotKey: String
         get() = broadcastSlot.key
@@ -1743,7 +1745,7 @@ fun calculatePlayoffSeeds(franchises: List<Franchise>, rules: PlayoffRules): Lis
         .thenByDescending { it.rosterRating }
 
     val divisionLeaders = franchises
-        .groupBy { it.division }
+        .groupBy { it.divisionId.ifBlank { it.division.name } }
         .mapNotNull { (_, teams) -> teams.maxWithOrNull(recordComparator) }
         .sortedWith(recordComparator)
     val divisionLeaderIds = divisionLeaders.map { it.id }.toSet()

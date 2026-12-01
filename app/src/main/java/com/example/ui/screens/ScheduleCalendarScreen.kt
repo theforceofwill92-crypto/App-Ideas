@@ -522,6 +522,11 @@ fun ScheduleCalendarEditorContent(
                             )
                         }
 
+                        val playedMatch = remember(slot, uiState.currentSeasonPlayedMatches, uiState.currentWeekMatches) {
+                            (uiState.currentSeasonPlayedMatches + uiState.currentWeekMatches).firstOrNull { m ->
+                                m.isPlayed && m.week == slot.week && m.homeTeamId == slot.homeTeamId && m.awayTeamId == slot.awayTeamId
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -535,13 +540,34 @@ fun ScheduleCalendarEditorContent(
                                 subtitle = "HOME",
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = "VS",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp)
-                            )
+                            if (playedMatch != null) {
+                                Surface(
+                                    color = GoldPrimary.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { viewModel.openBoxScoreModal(playedMatch) }
+                                        .testTag("btn_schedule_box_score_${slot.id}")
+                                ) {
+                                    Text(
+                                        text = "${playedMatch.homeScore}-${playedMatch.awayScore} ›",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = GoldPrimary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "VS",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
                             TeamBadge(
                                 cityName = away.cityName,
                                 nickname = away.nickname,

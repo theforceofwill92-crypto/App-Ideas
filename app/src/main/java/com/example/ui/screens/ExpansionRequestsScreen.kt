@@ -53,6 +53,7 @@ fun ExpansionRequestsScreen(
 
     var selectedFilter by remember { mutableStateOf(ExpansionFilterTab.PENDING) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
+    var showMultiTeamSetupDialog by remember { mutableStateOf(false) }
 
     val pendingRequests = uiState.pendingExpansionRequests
     val reviewedRequests = uiState.reviewedExpansionRequests
@@ -268,10 +269,30 @@ fun ExpansionRequestsScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Combined Pending Upside: +${formatOneDecimal(totalPendingReachGain)}M Reach • +\$${totalPendingRevGain}M/yr Revenue • +\$${totalPendingFees}M Fees",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = EmeraldAccent
+                                         text = "Combined Pending Upside: +${formatOneDecimal(totalPendingReachGain)}M Reach • +\$${totalPendingRevGain}M/yr Revenue • +\$${totalPendingFees}M Fees",
+                                         style = MaterialTheme.typography.labelSmall,
+                                         fontWeight = FontWeight.SemiBold,
+                                         color = EmeraldAccent
+                                     )
+                                 }
+                            }
+                            if (pendingRequests.size >= 2) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = { showMultiTeamSetupDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_requests_multi_team_expansion")
+                                ) {
+                                    Icon(Icons.Default.Groups, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Host 2–4 Team Simultaneous Expansion Draft",
+                                        color = Color.Black,
+                                        fontWeight = FontWeight.Black
                                     )
                                 }
                             }
@@ -464,6 +485,15 @@ fun ExpansionRequestsScreen(
                 }
             }
         }
+    }
+
+    if (showMultiTeamSetupDialog) {
+        MultiTeamExpansionSetupDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            initialSelectedCityIds = pendingRequests.take(4).map { it.city.id }.toSet(),
+            onDismiss = { showMultiTeamSetupDialog = false }
+        )
     }
 }
 

@@ -370,7 +370,13 @@ fun StandingsScheduleScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 4.dp)
+                            .then(
+                                if (match.isPlayed) {
+                                    Modifier.clickable { viewModel.openBoxScoreModal(match) }
+                                } else Modifier
+                            )
+                            .testTag("playoff_match_card_${match.id}"),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -390,14 +396,35 @@ fun StandingsScheduleScreen(
                                 Text(
                                     text = "${home.teamFullName} vs ${away.teamFullName}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = if (match.isPlayed) "${match.homeScore} - ${match.awayScore}" else "PENDING",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Black,
-                                    color = if (match.isPlayed) EmeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (match.isPlayed) {
+                                    Surface(
+                                        color = EmeraldAccent.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { viewModel.openBoxScoreModal(match) }
+                                            .testTag("btn_playoff_box_score_${match.id}")
+                                    ) {
+                                        Text(
+                                            text = "${match.homeScore} - ${match.awayScore} • Box ›",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Black,
+                                            color = EmeraldAccent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "PENDING",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             if (match.rivalryTitle != null) {
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -591,6 +618,82 @@ fun StandingsScheduleScreen(
                             showConferenceTag = false,
                             isDivisionLeader = isLeader
                         )
+                    }
+                }
+            }
+        }
+
+        // Current Season Box Scores Archive
+        val completedSeasonGames = uiState.currentSeasonPlayedMatches
+            .filter { it.isPlayed }
+            .sortedWith(compareByDescending<com.example.model.GameMatch> { it.week }.thenBy { it.id })
+        if (completedSeasonGames.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "${uiState.currentYear} Completed Games & Box Scores (${completedSeasonGames.size})",
+                    modifier = Modifier.padding(top = 14.dp)
+                )
+            }
+            itemsIndexed(completedSeasonGames.take(18), key = { _, m -> "archive_${m.id}" }) { _, match ->
+                val home = uiState.franchises.find { it.id == match.homeTeamId }
+                val away = uiState.franchises.find { it.id == match.awayTeamId }
+                if (home != null && away != null) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clickable { viewModel.openBoxScoreModal(match) }
+                            .testTag("archive_match_card_${match.id}"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (match.roundName.isNotBlank()) "Wk ${match.week} • ${match.roundName}" else "Week ${match.week}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = CyanAccent
+                                )
+                                Text(
+                                    text = "${away.nickname} @ ${home.nickname}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                match.boxScore?.let { box ->
+                                    Text(
+                                        text = "MVP: ${box.gameMvpPlayerName} • ${box.attendance} att.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = GoldPrimary.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { viewModel.openBoxScoreModal(match) }
+                                    .testTag("btn_archive_box_score_${match.id}")
+                            ) {
+                                Text(
+                                    text = "${match.awayScore} - ${match.homeScore} ›",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = GoldPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

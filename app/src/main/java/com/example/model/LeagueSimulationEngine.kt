@@ -306,7 +306,8 @@ object LeagueSimulationEngine {
         activeBroadcast: BroadcastContract,
         unionAgreement: LaborUnionAgreement,
         rivalryTicketBonusMillions: Double,
-        facilityValuationGainMillions: Long
+        facilityValuationGainMillions: Long,
+        playoffTvMultiplier: Double = 1.0
     ): WeeklyRevenueBreakdown {
         val playoffRivalryCut = (rivalryTicketBonusMillions * 0.25).roundToLong()
         val exclusivityMultiplier = if (activeBroadcast.hasExclusivity) {
@@ -314,10 +315,13 @@ object LeagueSimulationEngine {
         } else {
             ((100 - activeBroadcast.exclusivityLostPenaltyPct.coerceIn(0, 50)) / 100.0)
         }
-        val broadcastShare = (activeBroadcast.annualPayoutMillions / 16.0) * exclusivityMultiplier
+        val baseBroadcastShare = (activeBroadcast.annualPayoutMillions / 16.0) * exclusivityMultiplier
+        val broadcastShare = baseBroadcastShare * playoffTvMultiplier.coerceIn(0.4, 2.0)
+        val playoffTvCashDelta = kotlin.math.round((broadcastShare - baseBroadcastShare) * 0.5).toLong()
         val namingRightsShare = franchises.sumOf { it.stadium.namingRightsRevenue.coerceAtLeast(0L) } / 16.0
         val sponsorShare = (franchises.sumOf { it.localSponsorRevenueMillions } / 16.0) + namingRightsShare
-        val grossRevenue = playoffRivalryCut.coerceAtLeast(1L)
+        val grossRevenue = (playoffRivalryCut + playoffTvCashDelta).coerceAtLeast(1L)
+        val netPlayoffCash = playoffRivalryCut + playoffTvCashDelta
         val playerShareCost = (broadcastShare + sponsorShare) * (unionAgreement.playerRevenueSharePct / 100.0)
         val welfareCost = (unionAgreement.playerHealthWelfareMillions / 16.0).coerceAtLeast(0.9)
 
@@ -333,7 +337,7 @@ object LeagueSimulationEngine {
             marketingExpense = 1.2f,
             welfareAndGrantsExpense = welfareCost.toFloat(),
             totalExpenses = (3.7 + welfareCost).toFloat(),
-            netCashFlow = playoffRivalryCut.toFloat(),
+            netCashFlow = netPlayoffCash.toFloat(),
             cashReserves = 0f,
             valuation = 0f
         )
@@ -356,7 +360,7 @@ object LeagueSimulationEngine {
             operationsCostMillions = 2L,
             marketingCostMillions = 1.2,
             welfareAndGrantsCostMillions = welfareCost,
-            netCashFlowMillions = playoffRivalryCut,
+            netCashFlowMillions = netPlayoffCash,
             valuationDeltaMillions = facilityValuationGainMillions,
             snapshot = snapshot
         )
@@ -456,7 +460,8 @@ object LeagueSimulationEngine {
         updatedFranchises: MutableList<Franchise>,
         rivalries: List<TeamRivalry>,
         cities: List<MarketCity>,
-        committeeModifiers: RuleCommitteeModifierSummary = RuleCommitteeModifierSummary.NONE
+        committeeModifiers: RuleCommitteeModifierSummary = RuleCommitteeModifierSummary.NONE,
+        seasonYear: Int = 2026
     ): List<GameMatch> {
         val baseScore = sport.baseScoreScale
         val isSalaryCapEnacted = ruleBook.isRuleEnacted("rule_salary_cap")
@@ -625,13 +630,25 @@ object LeagueSimulationEngine {
                 else -> "$winnerName edge out $loserName in thrilling Week $week finish ($homeScore - $awayScore)!"
             }
 
-            match.copy(
+            val draftPlayedMatch = match.copy(
                 homeScore = homeScore,
                 awayScore = awayScore,
                 isPlayed = true,
                 highlightStory = storyPrefix,
                 ruleImpactNote = ruleBadgeNote
             )
+            val generatedBoxScore = BoxScoreEngine.generateGameBoxScore(
+                match = draftPlayedMatch,
+                home = home,
+                away = away,
+                sportType = sport,
+                ruleBook = ruleBook,
+                committeeModifiers = committeeModifiers,
+                seasonYear = seasonYear,
+                isPlayoffs = false,
+                overtimeTriggered = shootoutDecided
+            )
+            draftPlayedMatch.copy(boxScore = generatedBoxScore)
         }
     }
 

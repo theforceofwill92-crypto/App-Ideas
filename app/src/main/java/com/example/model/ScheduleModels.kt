@@ -460,10 +460,11 @@ object ScheduleCalendarEngine {
             )
         }
 
-        val allSlots = mutableListOf<ScheduledGameSlot>()
-        for (week in 1..weeks) {
-            allSlots.addAll(generateBalancedSlotsForWeek(week, targetYear, franchises, weekOffset = week))
-        }
+        val allSlots = generatePrioritizedSeasonSlots(
+            targetYear = targetYear,
+            weeks = weeks,
+            franchises = franchises
+        )
 
         // Seed 2 automatic Holiday Marquee Rivalry games + 1 International Showcase game
         val seededSlots = seedSignatureMarqueeSlates(
@@ -480,66 +481,190 @@ object ScheduleCalendarEngine {
                 regularSeasonWeeks = weeks,
                 slots = seededSlots,
                 approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS,
-                lastVoteSummary = "Draft generated ($weeks weeks). Customize matchups & submit for Board vote."
+                lastVoteSummary = "Draft generated ($weeks weeks): 2x same-division matchups prioritized, then conference & interleague."
             ),
             franchises = franchises,
             unionAgreement = LaborUnionAgreement()
         )
     }
 
-    private fun generateBalancedSlotsForWeek(
-        week: Int,
+    private fun generatePrioritizedSeasonSlots(
         targetYear: Int,
+        weeks: Int,
         franchises: List<Franchise>,
-        weekOffset: Int
+        startWeek: Int = 1,
+        existingSlots: List<ScheduledGameSlot> = emptyList()
     ): List<ScheduledGameSlot> {
         val ids = franchises.map { it.id }.toMutableList()
         if (ids.size < 2) return emptyList()
 
-        // Circle-method round robin permutation so each week pairs fresh opponents
+        val teamById = franchises.associateBy { it.id }
         val hasBye = ids.size % 2 != 0
         if (hasBye) ids.add("BYE")
         val n = ids.size
-        val round = ((weekOffset - 1 + (targetYear % n)) % (n - 1))
-        val rotated = mutableListOf(ids.first())
-        val tail = ids.drop(1)
-        for (i in tail.indices) {
-            rotated.add(tail[(i + round) % tail.size])
+
+        val pairPlayCount = mutableMapOf<Pair<String, String>, Int>()
+        val lastPlayedWeek = mutableMapOf<Pair<String, String>, Int>()
+        val lastHomeByPair = mutableMapOf<Pair<String, String>, String>()
+        val homeCount = mutableMapOf<String, Int>().withDefault { 0 }
+        val awayCount = mutableMapOf<String, Int>().withDefault { 0 }
+        val byeCount = mutableMapOf<String, Int>().withDefault { 0 }
+        val lastByeWeek = mutableMapOf<String, Int>()
+
+        fun pairKey(a: String, b: String): Pair<String, String> = if (a < b) a to b else b to a
+
+        existingSlots.sortedBy { it.week }.forEach { slot ->
+            val key = pairKey(slot.homeTeamId, slot.awayTeamId)
+            pairPlayCount[key] = (pairPlayCount[key] ?: 0) + 1
+            lastPlayedWeek[key] = maxOf(lastPlayedWeek[key] ?: 0, slot.week)
+            lastHomeByPair[key] = slot.homeTeamId
+            homeCount[slot.homeTeamId] = homeCount.getValue(slot.homeTeamId) + 1
+            awayCount[slot.awayTeamId] = awayCount.getValue(slot.awayTeamId) + 1
         }
 
-        val weekSlots = mutableListOf<ScheduledGameSlot>()
-        val totalGames = n / 2
-        var gameIndex = 0
-        for (i in 0 until totalGames) {
-            val a = rotated[i]
-            val b = rotated[n - 1 - i]
-            if (a == "BYE" || b == "BYE") continue
-            val flipHome = (week + i) % 2 == 1
-            val homeId = if (flipHome) b else a
-            val awayId = if (flipHome) a else b
-            val assignedSlot = when {
-                gameIndex == 0 -> GameBroadcastSlot.PRIME_TIME
-                gameIndex == 1 && franchises.size >= 6 -> GameBroadcastSlot.STREAMING
-                else -> GameBroadcastSlot.REGIONAL
+        fun scoreEdge(u: String, v: String, week: Int): Long {
+            if (u == "BYE" || v == "BYE") {
+                val real = if (u == "BYE") v else u
+                val byes = byeCount.getValue(real)
+                val backToBackBye = if (lastByeWeek[real] == week - 1) 40_000L else 0L
+                return -20_000L - (byes * 50_000L) - backToBackBye
             }
-            val assignedRestDays = if (week > 1 && week % 2 == 0 && gameIndex == (week % totalGames.coerceAtLeast(1))) {
-                4
-            } else {
-                TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
+            val tA = teamById[u] ?: return -100_000L
+            val tB = teamById[v] ?: return -100_000L
+            val divA = tA.divisionId.ifBlank { tA.division.name }
+            val divB = tB.divisionId.ifBlank { tB.division.name }
+            val sameDiv = divA == divB
+            val sameConf = tA.conference == tB.conference
+            val key = pairKey(u, v)
+            val count = pairPlayCount[key] ?: 0
+            val tierScore = when {
+                sameDiv && count == 0 -> 120_000L
+                sameDiv && count == 1 -> 95_000L
+                sameConf && count == 0 -> 45_000L
+                sameConf && count == 1 -> 28_000L
+                !sameConf && count == 0 -> 14_000L
+                sameDiv -> 7_000L - (count * 2_200L)
+                sameConf -> 3_500L - (count * 2_200L)
+                else -> 1_200L - (count * 2_200L)
             }
-            weekSlots.add(
-                ScheduledGameSlot(
-                    id = "slot_y${targetYear}_w${week}_$i",
-                    week = week,
-                    homeTeamId = homeId,
-                    awayTeamId = awayId,
-                    broadcastSlot = assignedSlot,
-                    restDays = assignedRestDays
-                )
-            )
-            gameIndex++
+            val backToBackPenalty = if (lastPlayedWeek[key] == week - 1) -10_000L else 0L
+            val jitter = (((u.hashCode() * 31 + v.hashCode() + week * 17 + targetYear) and 0x7FFFFFFF) % 37).toLong()
+            return tierScore + backToBackPenalty + jitter
         }
-        return weekSlots
+
+        val allSlots = mutableListOf<ScheduledGameSlot>()
+        for (week in startWeek..weeks) {
+            // Build candidate pairs sorted by priority score
+            val candidatePairs = mutableListOf<Triple<String, String, Long>>()
+            for (i in 0 until n) {
+                for (j in i + 1 until n) {
+                    candidatePairs.add(Triple(ids[i], ids[j], scoreEdge(ids[i], ids[j], week)))
+                }
+            }
+            candidatePairs.sortByDescending { it.third }
+
+            val used = mutableSetOf<String>()
+            val matching = mutableListOf<Pair<String, String>>()
+            for ((u, v, _) in candidatePairs) {
+                if (u !in used && v !in used) {
+                    used.add(u)
+                    used.add(v)
+                    matching.add(u to v)
+                }
+            }
+
+            // 2-opt local optimization to maximize weekly matching priority score
+            var improved = true
+            var pass = 0
+            while (improved && pass < 40) {
+                improved = false
+                pass++
+                outer@ for (i in 0 until matching.size) {
+                    for (j in i + 1 until matching.size) {
+                        val (a, b) = matching[i]
+                        val (c, d) = matching[j]
+                        val currScore = scoreEdge(a, b, week) + scoreEdge(c, d, week)
+                        val opt1Score = scoreEdge(a, c, week) + scoreEdge(b, d, week)
+                        val opt2Score = scoreEdge(a, d, week) + scoreEdge(b, c, week)
+                        if (opt1Score > currScore && opt1Score >= opt2Score) {
+                            matching[i] = a to c
+                            matching[j] = b to d
+                            improved = true
+                            break@outer
+                        } else if (opt2Score > currScore) {
+                            matching[i] = a to d
+                            matching[j] = b to c
+                            improved = true
+                            break@outer
+                        }
+                    }
+                }
+            }
+
+            val weekPairs = matching.filter { it.first != "BYE" && it.second != "BYE" }
+            matching.firstOrNull { it.first == "BYE" || it.second == "BYE" }?.let { byePair ->
+                val byeTeam = if (byePair.first == "BYE") byePair.second else byePair.first
+                byeCount[byeTeam] = byeCount.getValue(byeTeam) + 1
+                lastByeWeek[byeTeam] = week
+            }
+
+            // Order marquee games first for broadcast assignment (same division/conference highlight -> Prime Time)
+            val orderedPairs = weekPairs.sortedByDescending { (a, b) -> scoreEdge(a, b, week) }
+            val totalGames = orderedPairs.size
+            orderedPairs.forEachIndexed { gameIndex, (a, b) ->
+                val key = pairKey(a, b)
+                val prevHome = lastHomeByPair[key]
+                val aHomeBias = homeCount.getValue(a) - awayCount.getValue(a)
+                val bHomeBias = homeCount.getValue(b) - awayCount.getValue(b)
+                val homeId: String
+                val awayId: String
+                when {
+                    prevHome == a -> {
+                        homeId = b
+                        awayId = a
+                    }
+                    prevHome == b -> {
+                        homeId = a
+                        awayId = b
+                    }
+                    aHomeBias <= bHomeBias -> {
+                        homeId = a
+                        awayId = b
+                    }
+                    else -> {
+                        homeId = b
+                        awayId = a
+                    }
+                }
+                pairPlayCount[key] = (pairPlayCount[key] ?: 0) + 1
+                lastPlayedWeek[key] = week
+                lastHomeByPair[key] = homeId
+                homeCount[homeId] = homeCount.getValue(homeId) + 1
+                awayCount[awayId] = awayCount.getValue(awayId) + 1
+
+                val assignedSlot = when {
+                    gameIndex == 0 -> GameBroadcastSlot.PRIME_TIME
+                    gameIndex == 1 && franchises.size >= 6 -> GameBroadcastSlot.STREAMING
+                    else -> GameBroadcastSlot.REGIONAL
+                }
+                val assignedRestDays = if (week > 1 && week % 2 == 0 && gameIndex == (week % totalGames.coerceAtLeast(1))) {
+                    4
+                } else {
+                    TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
+                }
+                allSlots.add(
+                    ScheduledGameSlot(
+                        id = "slot_y${targetYear}_w${week}_$gameIndex",
+                        week = week,
+                        homeTeamId = homeId,
+                        awayTeamId = awayId,
+                        broadcastSlot = assignedSlot,
+                        restDays = assignedRestDays
+                    )
+                )
+            }
+        }
+        return allSlots
     }
 
     private fun seedSignatureMarqueeSlates(
@@ -639,9 +764,15 @@ object ScheduleCalendarEngine {
 
         val kept = plan.slots.filter { it.week <= targetWeeks }.toMutableList()
         if (targetWeeks > plan.regularSeasonWeeks) {
-            for (week in (plan.regularSeasonWeeks + 1)..targetWeeks) {
-                kept.addAll(generateBalancedSlotsForWeek(week, plan.targetYear, franchises, weekOffset = week))
-            }
+            kept.addAll(
+                generatePrioritizedSeasonSlots(
+                    targetYear = plan.targetYear,
+                    weeks = targetWeeks,
+                    franchises = franchises,
+                    startWeek = plan.regularSeasonWeeks + 1,
+                    existingSlots = kept
+                )
+            )
         }
 
         // Migrate any RIVALRY_FINALE game previously on old final week to the new final week

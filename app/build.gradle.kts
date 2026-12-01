@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.apexleague.mvptyn"
     minSdk = 24
     targetSdk = 36
-    versionCode = 23
-    versionName = "23.0"
+    versionCode = 25
+    versionName = "25.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

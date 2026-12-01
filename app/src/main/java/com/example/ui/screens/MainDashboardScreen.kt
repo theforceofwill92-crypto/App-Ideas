@@ -122,7 +122,8 @@ fun MainDashboardScreen(
                     onOpenOffSeason = { viewModel.openOffSeasonSummit(true) },
                     onOpenCrisisHub = { viewModel.openCrisisEventsScreen(true) },
                     onOpenRivalWatch = { viewModel.openRivalWatchModal(true) },
-                    onOpenLeagueSponsors = { viewModel.openLeagueSponsorsScreen(true) }
+                    onOpenLeagueSponsors = { viewModel.openLeagueSponsorsScreen(true) },
+                    onOpenSalaryCapDashboard = { viewModel.openSalaryCapDashboard() }
                 )
             }
         }
@@ -238,6 +239,7 @@ fun MainDashboardMetricsPanel(
     onOpenRivalWatch: (() -> Unit)? = null,
     onOpenLeagueSponsors: (() -> Unit)? = null,
     onOpenPrDamageControl: (() -> Unit)? = null,
+    onOpenSalaryCapDashboard: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val avgMorale = if (uiState.franchises.isNotEmpty()) {
@@ -507,6 +509,65 @@ fun MainDashboardMetricsPanel(
                 uiState = uiState,
                 onClick = { (onJobSecurityClick ?: onIntegrityClick)?.invoke() }
             )
+
+            // Live Salary Cap Watch Card -> jumps directly to Visual Salary Cap Dashboard
+            val capSnapshot = remember(uiState.franchises, uiState.unionAgreement, uiState.ruleBook) {
+                com.example.model.SalaryCapDashboardEngine.buildSnapshot(
+                    franchises = uiState.franchises,
+                    unionAgreement = uiState.unionAgreement,
+                    ruleBook = uiState.ruleBook
+                )
+            }
+            val watchAccent = when {
+                capSnapshot.exceedingCount > 0 -> CrimsonAlert
+                capSnapshot.approachingCount > 0 -> AmberWarning
+                else -> EmeraldAccent
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable { (onOpenSalaryCapDashboard ?: onBankBalanceClick).invoke() }
+                    .border(1.dp, watchAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .testTag("card_dashboard_salary_cap_watch"),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SALARY CAP COMPLIANCE WATCH",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = watchAccent
+                        )
+                        Text(
+                            text = "${capSnapshot.exceedingCount} Exceeding • ${capSnapshot.approachingCount} Approaching • Cap \$${capSnapshot.salaryCapMillions}M",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Surface(
+                        color = watchAccent.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = "Cap Desk ›",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = watchAccent,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
 
             // 5-Year Room Database League Revenue Growth Line Chart
             RechartsFiveYearRevenueChart(

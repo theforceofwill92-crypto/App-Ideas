@@ -48,6 +48,7 @@ fun RivalWatchModal(
     unionHappinessPct: Int,
     freeAgentPoolSize: Int,
     onExecuteAction: (RivalWatchAction) -> Unit,
+    onOpenMergerNegotiation: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val threatAccent = Color(rivalLeague.threatColorHex)
@@ -241,6 +242,11 @@ fun RivalWatchModal(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 TradeOffBadge(
+                                    text = "Leverage: ${rivalLeague.rivalLeverage}/100",
+                                    color = if (rivalLeague.rivalLeverage > 40) GoldPrimary else EmeraldAccent,
+                                    tag = "text_rival_watch_leverage"
+                                )
+                                TradeOffBadge(
                                     text = "Survived: ${rivalLeague.seasonsSurvived}Y",
                                     color = if (rivalLeague.seasonsSurvived >= 3) CrimsonAlert else CyanAccent
                                 )
@@ -248,11 +254,6 @@ fun RivalWatchModal(
                                     TradeOffBadge(
                                         text = "+\$${rivalLeague.permanentTvRevenueBoostMillions}M/yr TV Locked",
                                         color = EmeraldAccent
-                                    )
-                                } else if (rivalLeague.isActive && !rivalLeague.hasResolvedAbsorptionEvent) {
-                                    TradeOffBadge(
-                                        text = "Summit at 3–4Y & 70+ Hype",
-                                        color = GoldPrimary
                                     )
                                 }
                                 if (rivalLeague.absorbedTeamNames.isNotEmpty()) {
@@ -444,12 +445,17 @@ fun RivalWatchModal(
                     )
 
                     RivalWatchAction.entries.forEach { action ->
+                        val isMergerAction = action == RivalWatchAction.PROPOSE_MERGER
                         RivalWatchActionCard(
                             action = action,
                             isRivalActive = rivalLeague.isActive,
                             rivalCapital = rivalLeague.capital,
-                            hasEnoughCash = cashReservesMillions >= action.cashCostMillions,
-                            onClick = { onExecuteAction(action) }
+                            rivalLeverage = rivalLeague.rivalLeverage,
+                            hasEnoughCash = isMergerAction || cashReservesMillions >= action.cashCostMillions,
+                            onClick = {
+                                if (isMergerAction) onOpenMergerNegotiation()
+                                else onExecuteAction(action)
+                            }
                         )
                     }
 
@@ -541,6 +547,7 @@ private fun RivalWatchActionCard(
     action: RivalWatchAction,
     isRivalActive: Boolean,
     rivalCapital: Long,
+    rivalLeverage: Int,
     hasEnoughCash: Boolean,
     onClick: () -> Unit
 ) {
@@ -561,8 +568,9 @@ private fun RivalWatchActionCard(
         }
     }
 
+    val isMergerAction = action == RivalWatchAction.PROPOSE_MERGER
     val enabled = isRivalActive && hasEnoughCash
-    val effectiveDrain = if (action == RivalWatchAction.PROPOSE_MERGER && rivalCapital in 1L..50L) {
+    val effectiveDrain = if (isMergerAction && rivalCapital in 1L..50L) {
         rivalCapital
     } else {
         action.capitalDrainMillions
@@ -621,27 +629,46 @@ private fun RivalWatchActionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Trade-off Chips
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TradeOffBadge(
-                    text = if (action.cashCostMillions == 0L) "\$0M Cash" else "-\$${action.cashCostMillions}M Cash",
-                    color = if (action.cashCostMillions == 0L) EmeraldAccent else GoldPrimary
-                )
-                TradeOffBadge(
-                    text = "${formatSigned(action.ownerApprovalDelta)} Owner",
-                    color = if (action.ownerApprovalDelta >= 0) EmeraldAccent else CrimsonAlert
-                )
-                TradeOffBadge(
-                    text = "${formatSigned(action.unionSatisfactionDelta)} Union",
-                    color = if (action.unionSatisfactionDelta >= 0) RoyalBlueAccent else CrimsonAlert
-                )
-                TradeOffBadge(
-                    text = "-\$$effectiveDrain M Rival",
-                    color = actionAccent
-                )
+            if (isMergerAction) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TradeOffBadge(
+                        text = "4 Historical Outcomes",
+                        color = GoldPrimary
+                    )
+                    TradeOffBadge(
+                        text = "Leverage: $rivalLeverage/100",
+                        color = if (rivalLeverage > 40) CrimsonAlert else EmeraldAccent
+                    )
+                    TradeOffBadge(
+                        text = "Custom Scope & Terms",
+                        color = CyanAccent
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TradeOffBadge(
+                        text = if (action.cashCostMillions == 0L) "\$0M Cash" else "-\$${action.cashCostMillions}M Cash",
+                        color = if (action.cashCostMillions == 0L) EmeraldAccent else GoldPrimary
+                    )
+                    TradeOffBadge(
+                        text = "${formatSigned(action.ownerApprovalDelta)} Owner",
+                        color = if (action.ownerApprovalDelta >= 0) EmeraldAccent else CrimsonAlert
+                    )
+                    TradeOffBadge(
+                        text = "${formatSigned(action.unionSatisfactionDelta)} Union",
+                        color = if (action.unionSatisfactionDelta >= 0) RoyalBlueAccent else CrimsonAlert
+                    )
+                    TradeOffBadge(
+                        text = "-\$$effectiveDrain M Rival",
+                        color = actionAccent
+                    )
+                }
             }
 
             Button(
@@ -660,6 +687,7 @@ private fun RivalWatchActionCard(
                 Text(
                     text = when {
                         !isRivalActive -> "Rival Folded"
+                        isMergerAction -> "Open Merger Negotiation"
                         !hasEnoughCash -> "Insufficient Cash (Need \$${action.cashCostMillions}M)"
                         else -> "Execute ${action.title}"
                     },
@@ -673,11 +701,13 @@ private fun RivalWatchActionCard(
 @Composable
 private fun TradeOffBadge(
     text: String,
-    color: Color
+    color: Color,
+    tag: String? = null
 ) {
     Surface(
         color = color.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(6.dp)
+        shape = RoundedCornerShape(6.dp),
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier
     ) {
         Text(
             text = text,

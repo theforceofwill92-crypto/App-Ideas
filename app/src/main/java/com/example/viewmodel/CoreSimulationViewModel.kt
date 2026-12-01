@@ -1283,7 +1283,8 @@ class CoreSimulationViewModel : ViewModel() {
             updatedFranchises = updatedFranchises,
             rivalries = state.rivalries,
             cities = state.cities,
-            committeeModifiers = committeeModifiers
+            committeeModifiers = committeeModifiers,
+            seasonYear = state.currentYear
         )
 
         val weekPlayerStats = mutableListOf<PlayerGameStatLine>()
@@ -1292,15 +1293,15 @@ class CoreSimulationViewModel : ViewModel() {
                 val home = updatedFranchises.find { it.id == m.homeTeamId }
                 val away = updatedFranchises.find { it.id == m.awayTeamId }
                 if (home != null && away != null) {
-                    weekPlayerStats.addAll(
-                        RecordBookEngine.generateMatchPlayerStats(
+                    val lines = m.boxScore?.toPlayerGameStatLines(home = home, away = away)
+                        ?: RecordBookEngine.generateMatchPlayerStats(
                             match = m, home = home, away = away,
                             homeScore = m.homeScore, awayScore = m.awayScore,
                             sportType = sport, seasonYear = state.currentYear, isPlayoffs = false,
                             defenseStatMultiplier = committeeModifiers.defenseStatMultiplier,
                             reboundStatMultiplier = committeeModifiers.reboundStatMultiplier
                         )
-                    )
+                    weekPlayerStats.addAll(lines)
                 }
             }
         }
@@ -1340,7 +1341,8 @@ class CoreSimulationViewModel : ViewModel() {
 
         val fatigueUpdate = TravelFatigueMarketEngine.applyWeeklyFatigueUpdates(
             franchises = postRivalryFranchises,
-            playedMatches = annotatedPlayedMatches
+            playedMatches = annotatedPlayedMatches,
+            mismatchedTeamIds = state.realignmentPlayoffState.mismatchedTeamIds
         )
         val loyaltyResult = FanLoyaltyEngine.processWeeklyLoyaltyUpdates(
             franchises = fatigueUpdate.updatedFranchises,
@@ -1536,6 +1538,7 @@ class CoreSimulationViewModel : ViewModel() {
             competitiveParityScore = newParity,
             campaigns = updatedCampaigns,
             currentWeekMatches = annotatedPlayedMatches,
+            currentSeasonPlayedMatches = mergePlayedSeasonMatches(state.currentSeasonPlayedMatches, annotatedPlayedMatches),
             financialSnapshots = updatedSnapshots,
             lastRevenueBreakdown = revenueBreakdown,
             pendingTrades = updatedPendingTrades,
@@ -2198,13 +2201,25 @@ class CoreSimulationViewModel : ViewModel() {
             val note = if (committeeModifiers.activeRuleCount > 0) {
                 "Playoff Rule Active: ${committeeModifiers.activeRuleTitles.firstOrNull() ?: "Rule Committee"}"
             } else ""
-            match.copy(
+            val playedDraft = match.copy(
                 homeScore = finalHome,
                 awayScore = awayScore,
                 isPlayed = true,
                 highlightStory = "${winner.teamFullName} victorious in ${match.roundName} ($finalHome - $awayScore)!",
                 ruleImpactNote = note
             )
+            val generatedBox = BoxScoreEngine.generateGameBoxScore(
+                match = playedDraft,
+                home = home,
+                away = away,
+                sportType = sport,
+                ruleBook = state.ruleBook,
+                committeeModifiers = committeeModifiers,
+                seasonYear = state.currentYear,
+                isPlayoffs = true,
+                overtimeTriggered = (kotlin.math.abs(finalHome - awayScore) == 1)
+            )
+            playedDraft.copy(boxScore = generatedBox)
         }
 
         val allMatchesSoFar = state.playoffMatches.map { m -> playedCurrentRound.find { it.id == m.id } ?: m }
@@ -2213,15 +2228,15 @@ class CoreSimulationViewModel : ViewModel() {
             val home = recoveredFranchises.find { it.id == m.homeTeamId }
             val away = recoveredFranchises.find { it.id == m.awayTeamId }
             if (home != null && away != null) {
-                playoffRoundStats.addAll(
-                    RecordBookEngine.generateMatchPlayerStats(
+                val lines = m.boxScore?.toPlayerGameStatLines(home = home, away = away)
+                    ?: RecordBookEngine.generateMatchPlayerStats(
                         match = m, home = home, away = away,
                         homeScore = m.homeScore, awayScore = m.awayScore,
                         sportType = sport, seasonYear = state.currentYear, isPlayoffs = true,
                         defenseStatMultiplier = committeeModifiers.defenseStatMultiplier,
                         reboundStatMultiplier = committeeModifiers.reboundStatMultiplier
                     )
-                )
+                playoffRoundStats.addAll(lines)
             }
         }
 
@@ -2250,7 +2265,8 @@ class CoreSimulationViewModel : ViewModel() {
         )
         val playoffFatigueUpdate = TravelFatigueMarketEngine.applyWeeklyFatigueUpdates(
             franchises = postRivalryPlayoffFranchises,
-            playedMatches = playedCurrentRound
+            playedMatches = playedCurrentRound,
+            mismatchedTeamIds = state.realignmentPlayoffState.mismatchedTeamIds
         )
         val playoffLoyaltyResult = FanLoyaltyEngine.processWeeklyLoyaltyUpdates(
             franchises = playoffFatigueUpdate.updatedFranchises,
@@ -2334,7 +2350,11 @@ class CoreSimulationViewModel : ViewModel() {
             activeBroadcast = state.activeBroadcast,
             unionAgreement = state.unionAgreement,
             rivalryTicketBonusMillions = playoffRivalryResult.totalRivalryTicketBonusMillions,
-            facilityValuationGainMillions = playoffFacilityTick.totalLeagueValuationGainMillions
+            facilityValuationGainMillions = playoffFacilityTick.totalLeagueValuationGainMillions,
+            playoffTvMultiplier = RealignmentPlayoffEngine.resolvePlayoffTvMultiplier(
+                playoffRules = state.ruleBook.playoffRules,
+                selectedPreset = state.realignmentPlayoffState.selectedPlayoffPreset
+            )
         )
         val playoffRivalryCashCut = playoffRevenue.netCashFlowMillions
 
@@ -2531,6 +2551,10 @@ class CoreSimulationViewModel : ViewModel() {
                 leagueIntegrityScore = (state.leagueIntegrityScore - stadiumCheck.totalLeaguePrDrain).coerceIn(20, 100),
                 lastRevenueBreakdown = playoffRevenue,
                 playoffMatches = annotatedAllMatchesSoFar,
+                currentSeasonPlayedMatches = mergePlayedSeasonMatches(
+                    state.currentSeasonPlayedMatches,
+                    annotatedAllMatchesSoFar.filter { it.isPlayed }
+                ),
                 valuationHistory = listOf(newHistory) + state.valuationHistory,
                 activeOffSeasonSession = offSeasonSession,
                 showOffSeasonScreen = true,
@@ -2690,6 +2714,10 @@ class CoreSimulationViewModel : ViewModel() {
                 leagueValuationMillions = state.leagueValuationMillions + playoffFacilityTick.totalLeagueValuationGainMillions,
                 lastRevenueBreakdown = playoffRevenue,
                 playoffMatches = annotatedAllMatchesSoFar + nextMatches,
+                currentSeasonPlayedMatches = mergePlayedSeasonMatches(
+                    state.currentSeasonPlayedMatches,
+                    annotatedAllMatchesSoFar.filter { it.isPlayed }
+                ),
                 recordBook = statsResult.recordBook,
                 weeklyAwards = updatedWeeklyAwards,
                 currentWeekPlayerStats = playoffRoundStats,
@@ -3091,6 +3119,8 @@ class CoreSimulationViewModel : ViewModel() {
             activeBroadcast = newBroadcastDeal,
             currentWeekMatches = initialMatches,
             playoffMatches = emptyList(),
+            currentSeasonPlayedMatches = emptyList(),
+            selectedBoxScoreMatch = null,
             seasonChampion = null,
             seasonRunnerUp = null,
             showOffSeasonScreen = false,
@@ -3190,7 +3220,7 @@ class CoreSimulationViewModel : ViewModel() {
             activeLaborNegotiationOverlay = triggerEval.negotiationOverlay ?: postReviewRolloverState.activeLaborNegotiationOverlay,
             laborTriggerHistory = _simulationState.value.laborTriggerHistory,
             fanSentimentState = rolloverSentiment,
-            recentNews = (triggerEval.headlines + broadcastOffseasonOutcome.headlines + sponsorExpiryNews + listOf(headline) + stadiumRolloverCheck.headlines + listOfNotNull(offseasonRivalCheck.headline) + minorRollover.headlines + offSeasonFacilityTick.headlines + postReviewRolloverState.recentNews).take(20)
+            recentNews = (listOf(headline) + triggerEval.headlines + broadcastOffseasonOutcome.headlines + sponsorExpiryNews + stadiumRolloverCheck.headlines + listOfNotNull(offseasonRivalCheck.headline) + minorRollover.headlines + offSeasonFacilityTick.headlines + postReviewRolloverState.recentNews).take(20)
         ).let { s ->
             val beforeUnlockedIds = s.jobSecurityLegacyState.milestones
                 .filter { it.isUnlocked }
@@ -3232,5 +3262,21 @@ class CoreSimulationViewModel : ViewModel() {
         syncFromLeagueState(finalState)
         _seasonProgressionEvents.tryEmit(SeasonProgressionEvent.NewSeasonInaugurated(nextYear, finalState.unionAgreement.cbaYearsRemaining))
         return finalState
+    }
+
+    private fun mergePlayedSeasonMatches(
+        existing: List<GameMatch>,
+        newlyPlayed: List<GameMatch>
+    ): List<GameMatch> {
+        val playedNew = newlyPlayed.filter { it.isPlayed }
+        if (playedNew.isEmpty()) return existing
+        val map = LinkedHashMap<String, GameMatch>()
+        existing.filter { it.isPlayed }.forEach { map[it.id] = it }
+        playedNew.forEach { map[it.id] = it }
+        return map.values.sortedWith(
+            compareBy<GameMatch> { it.roundName.isNotBlank() }
+                .thenBy { it.week }
+                .thenBy { it.id }
+        )
     }
 }

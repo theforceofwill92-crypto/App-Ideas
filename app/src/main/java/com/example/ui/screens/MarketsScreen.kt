@@ -60,6 +60,7 @@ fun MarketsScreen(
     var showComparatorMode by remember { mutableStateOf(false) }
     var showScoutingDialog by remember { mutableStateOf(false) }
     var candidateToWithdraw by remember { mutableStateOf<MarketCity?>(null) }
+    var showMultiTeamSetupDialog by remember { mutableStateOf(false) }
 
     var filterCategory by remember { mutableStateOf(0) } // 0: All, 1: Open Bids Only, 2: International, 3: Sunbelt, 4: National (USA), 5: Prime (A+), 6: Emerging (B/C)
     var sortCriteria by remember { mutableStateOf(0) } // 0: Viability, 1: Market Size (Pop), 2: Fan Interest, 3: Growth %, 4: Expansion Fee
@@ -162,17 +163,38 @@ fun MarketsScreen(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     val firstOpenCity = allCities.firstOrNull { !it.hasFranchise }
-                    Button(
-                        onClick = {
-                            if (firstOpenCity != null) {
-                                selectedCityForExpansion = firstOpenCity
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("btn_open_expansion_draft_hub")
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.End
                     ) {
-                        Text("Host Draft", color = Color.Black, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium)
+                        Button(
+                            onClick = {
+                                if (firstOpenCity != null) {
+                                    selectedCityForExpansion = firstOpenCity
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_open_expansion_draft_hub")
+                        ) {
+                            Text("Host Draft", color = Color.Black, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        if (openBidsCount >= 2) {
+                            OutlinedButton(
+                                onClick = { showMultiTeamSetupDialog = true },
+                                border = BorderStroke(1.dp, GoldPrimary),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_open_multi_team_expansion_setup")
+                            ) {
+                                Text("2–4 Team Draft", color = GoldPrimary, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
@@ -1654,6 +1676,14 @@ fun MarketsScreen(
                     Text("Keep Active")
                 }
             }
+        )
+    }
+
+    if (showMultiTeamSetupDialog) {
+        MultiTeamExpansionSetupDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { showMultiTeamSetupDialog = false }
         )
     }
 

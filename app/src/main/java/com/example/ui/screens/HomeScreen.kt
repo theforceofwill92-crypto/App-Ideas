@@ -978,6 +978,11 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .then(
+                                if (match.isPlayed) {
+                                    Modifier.clickable { viewModel.openBoxScoreModal(match) }
+                                } else Modifier
+                            )
                             .testTag("match_card_${match.id}"),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         shape = RoundedCornerShape(12.dp)
@@ -996,13 +1001,45 @@ fun HomeScreen(
                                     subtitle = "${home.wins}-${home.losses}",
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = if (match.isPlayed) "${match.homeScore} - ${match.awayScore}" else "VS",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Black,
-                                    color = if (match.isPlayed) GoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                )
+                                if (match.isPlayed) {
+                                    Surface(
+                                        color = GoldPrimary.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .padding(horizontal = 6.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { viewModel.openBoxScoreModal(match) }
+                                            .testTag("btn_match_box_score_${match.id}")
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = "${match.homeScore} - ${match.awayScore}",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Black,
+                                                color = GoldPrimary
+                                            )
+                                            Text(
+                                                text = "Box Score ›",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = CyanAccent
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = "VS",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    )
+                                }
                                 TeamBadge(
                                     cityName = away.cityName,
                                     nickname = away.nickname,

@@ -1659,6 +1659,7 @@ class LeagueRepository(
                 put("championships", f.championships)
                 put("conference", f.conference.name)
                 put("division", f.division.name)
+                put("divisionId", f.divisionId.ifBlank { f.division.name })
                 put("ownerGroupId", f.ownership.id)
                 put("ownerName", f.ownership.name)
                 put("ownerType", f.ownership.type.name)
@@ -1875,6 +1876,7 @@ class LeagueRepository(
                     ownership = owner,
                     conference = conf,
                     division = div,
+                    divisionId = obj.optString("divisionId", div.name).ifBlank { div.name },
                     rosterRating = obj.getInt("rosterRating"),
                     fanBaseMillions = obj.getDouble("fanBaseMillions"),
                     fanMorale = obj.getInt("fanMorale"),
@@ -3156,6 +3158,8 @@ class LeagueRepository(
             put("permanentTvRevenueBoostMillions", rivalLeague.permanentTvRevenueBoostMillions)
             put("hasResolvedAbsorptionEvent", rivalLeague.hasResolvedAbsorptionEvent)
             put("absorbedTeamNames", JSONArray(rivalLeague.absorbedTeamNames))
+            rivalLeague.lastMergerOutcomeType?.let { put("lastMergerOutcomeType", it.name) }
+            put("dualCircuitTruceActive", rivalLeague.dualCircuitTruceActive)
             rivalLeague.activeAbsorptionNegotiation?.let { ev ->
                 val candArr = JSONArray()
                 ev.candidateTeams.forEach { c ->
@@ -3276,6 +3280,10 @@ class LeagueRepository(
                 hasResolvedAbsorptionEvent = root.optBoolean("hasResolvedAbsorptionEvent", false),
                 absorbedTeamNames = absorbedTeamNames,
                 activeAbsorptionNegotiation = activeNegotiation,
+                lastMergerOutcomeType = root.optString("lastMergerOutcomeType", "").takeIf { it.isNotBlank() }?.let { rawType ->
+                    runCatching { HistoricalMergerOutcomeType.valueOf(rawType) }.getOrNull()
+                },
+                dualCircuitTruceActive = root.optBoolean("dualCircuitTruceActive", false),
                 lastOffseasonPoachSummary = root.optString("lastOffseasonPoachSummary", ""),
                 lastActionFeedback = root.optString("lastActionFeedback", ""),
                 historyLog = historyLog
@@ -4689,6 +4697,417 @@ class LeagueRepository(
                 history = history,
                 lastSummary = root.optString("lastSummary", "Early-season random event window (Weeks 1–4) armed.")
             )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveSeasonBoxScoreMatches(
+        seasonYear: Int,
+        currentWeekMatches: List<GameMatch>,
+        playoffMatches: List<GameMatch>,
+        seasonPlayedMatches: List<GameMatch>
+    ) {
+        val root = JSONObject().apply {
+            put("seasonYear", seasonYear)
+            put("currentWeekMatches", serializeGameMatches(currentWeekMatches))
+            put("playoffMatches", serializeGameMatches(playoffMatches))
+            put("seasonPlayedMatches", serializeGameMatches(seasonPlayedMatches))
+        }
+        settingsPrefs.edit().putString("season_box_scores_json", root.toString()).apply()
+    }
+
+    fun loadSeasonBoxScoreMatches(expectedSeasonYear: Int): Triple<List<GameMatch>, List<GameMatch>, List<GameMatch>>? {
+        val raw = settingsPrefs.getString("season_box_scores_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            if (root.optInt("seasonYear", -1) != expectedSeasonYear) return null
+            val currentWeek = parseGameMatches(root.optJSONArray("currentWeekMatches"))
+            val playoffs = parseGameMatches(root.optJSONArray("playoffMatches"))
+            val archive = parseGameMatches(root.optJSONArray("seasonPlayedMatches"))
+            Triple(currentWeek, playoffs, archive)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun serializeGameMatches(matches: List<GameMatch>): JSONArray {
+        val arr = JSONArray()
+        matches.forEach { m ->
+            arr.put(JSONObject().apply {
+                put("id", m.id)
+                put("week", m.week)
+                put("homeTeamId", m.homeTeamId)
+                put("awayTeamId", m.awayTeamId)
+                put("homeScore", m.homeScore)
+                put("awayScore", m.awayScore)
+                put("isPlayed", m.isPlayed)
+                put("highlightStory", m.highlightStory)
+                put("roundName", m.roundName)
+                put("rivalryId", m.rivalryId ?: "")
+                put("rivalryTitle", m.rivalryTitle ?: "")
+                put("rivalryIntensity", m.rivalryIntensity)
+                put("ticketRevenueMultiplier", m.ticketRevenueMultiplier)
+                put("moraleMultiplier", m.moraleMultiplier)
+                put("rivalryBonusTicketMillions", m.rivalryBonusTicketMillions)
+                put("ruleImpactNote", m.ruleImpactNote)
+                put("holidayTentpoleLabel", m.holidayTentpoleLabel ?: "")
+                put("isHolidayMarquee", m.isHolidayMarquee)
+                put("internationalVenueLabel", m.internationalVenueLabel ?: "")
+                put("isInternationalShowcase", m.isInternationalShowcase)
+                put("scheduleBroadcastBonusMillions", m.scheduleBroadcastBonusMillions)
+                put("scheduleGlobalReachGainMillions", m.scheduleGlobalReachGainMillions)
+                put("broadcastSlot", m.broadcastSlot.key)
+                put("hypeScore", m.hypeScore)
+                put("isFlexedGame", m.isFlexedGame)
+                put("restDays", m.restDays)
+                m.boxScore?.let { put("boxScore", serializeGameBoxScore(it)) }
+            })
+        }
+        return arr
+    }
+
+    private fun parseGameMatches(arr: JSONArray?): List<GameMatch> {
+        if (arr == null) return emptyList()
+        val list = mutableListOf<GameMatch>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            list.add(
+                GameMatch(
+                    id = o.optString("id"),
+                    week = o.optInt("week", 1),
+                    homeTeamId = o.optString("homeTeamId"),
+                    awayTeamId = o.optString("awayTeamId"),
+                    homeScore = o.optInt("homeScore", 0),
+                    awayScore = o.optInt("awayScore", 0),
+                    isPlayed = o.optBoolean("isPlayed", false),
+                    highlightStory = o.optString("highlightStory", ""),
+                    roundName = o.optString("roundName", ""),
+                    rivalryId = o.optString("rivalryId").takeIf { it.isNotBlank() },
+                    rivalryTitle = o.optString("rivalryTitle").takeIf { it.isNotBlank() },
+                    rivalryIntensity = o.optInt("rivalryIntensity", 0),
+                    ticketRevenueMultiplier = o.optDouble("ticketRevenueMultiplier", 1.0),
+                    moraleMultiplier = o.optDouble("moraleMultiplier", 1.0),
+                    rivalryBonusTicketMillions = o.optDouble("rivalryBonusTicketMillions", 0.0),
+                    ruleImpactNote = o.optString("ruleImpactNote", ""),
+                    holidayTentpoleLabel = o.optString("holidayTentpoleLabel").takeIf { it.isNotBlank() },
+                    isHolidayMarquee = o.optBoolean("isHolidayMarquee", false),
+                    internationalVenueLabel = o.optString("internationalVenueLabel").takeIf { it.isNotBlank() },
+                    isInternationalShowcase = o.optBoolean("isInternationalShowcase", false),
+                    scheduleBroadcastBonusMillions = o.optDouble("scheduleBroadcastBonusMillions", 0.0),
+                    scheduleGlobalReachGainMillions = o.optDouble("scheduleGlobalReachGainMillions", 0.0),
+                    broadcastSlot = GameBroadcastSlot.fromKey(o.optString("broadcastSlot")),
+                    hypeScore = o.optInt("hypeScore", 55),
+                    isFlexedGame = o.optBoolean("isFlexedGame", false),
+                    restDays = o.optInt("restDays", TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS),
+                    boxScore = parseGameBoxScore(o.optJSONObject("boxScore"))
+                )
+            )
+        }
+        return list
+    }
+
+    private fun serializeGameBoxScore(box: GameBoxScore): JSONObject = JSONObject().apply {
+        put("matchId", box.matchId)
+        put("sportType", box.sportType.name)
+        put("seasonYear", box.seasonYear)
+        put("week", box.week)
+        put("isPlayoffs", box.isPlayoffs)
+        put("roundName", box.roundName)
+        put("awayTeamId", box.awayTeamId)
+        put("awayTeamName", box.awayTeamName)
+        put("awayScore", box.awayScore)
+        put("homeTeamId", box.homeTeamId)
+        put("homeTeamName", box.homeTeamName)
+        put("homeScore", box.homeScore)
+        put("attendance", box.attendance)
+        put("venueLabel", box.venueLabel)
+        put("gameMvpPlayerId", box.gameMvpPlayerId)
+        put("gameMvpPlayerName", box.gameMvpPlayerName)
+        put("gameMvpTeamId", box.gameMvpTeamId)
+        put("gameMvpTeamName", box.gameMvpTeamName)
+        put("gameMvpStatSummary", box.gameMvpStatSummary)
+        put("offensiveModifierNote", box.offensiveModifierNote)
+        put("homeFatigueApplied", box.homeFatigueApplied)
+        put("awayFatigueApplied", box.awayFatigueApplied)
+
+        val periodsArr = JSONArray()
+        box.periods.forEach { p ->
+            periodsArr.put(JSONObject().apply {
+                put("label", p.label)
+                put("awayScore", p.awayScore)
+                put("homeScore", p.homeScore)
+                put("isOvertime", p.isOvertime)
+            })
+        }
+        put("periods", periodsArr)
+        put("awayPlayers", serializeBoxPlayers(box.awayPlayers))
+        put("homePlayers", serializeBoxPlayers(box.homePlayers))
+    }
+
+    private fun serializeBoxPlayers(players: List<BoxScorePlayerStat>): JSONArray {
+        val arr = JSONArray()
+        players.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("playerId", p.playerId)
+                put("playerName", p.playerName)
+                put("position", p.position)
+                put("overallRating", p.overallRating)
+                put("isStarter", p.isStarter)
+                put("usageRatePct", p.usageRatePct)
+                put("minutesOrToi", p.minutesOrToi)
+                put("points", p.points)
+                put("rebounds", p.rebounds)
+                put("assists", p.assists)
+                put("steals", p.steals)
+                put("blocks", p.blocks)
+                put("turnovers", p.turnovers)
+                put("fgMade", p.fgMade)
+                put("fgAttempted", p.fgAttempted)
+                put("threeMade", p.threeMade)
+                put("threeAttempted", p.threeAttempted)
+                put("ftMade", p.ftMade)
+                put("ftAttempted", p.ftAttempted)
+                put("plusMinus", p.plusMinus)
+                put("passingYards", p.passingYards)
+                put("rushingYards", p.rushingYards)
+                put("receivingYards", p.receivingYards)
+                put("receptions", p.receptions)
+                put("touchdowns", p.touchdowns)
+                put("tackles", p.tackles)
+                put("sacks", p.sacks)
+                put("interceptions", p.interceptions)
+                put("fieldGoalsMade", p.fieldGoalsMade)
+                put("extraPointsMade", p.extraPointsMade)
+                put("goals", p.goals)
+                put("shots", p.shots)
+                put("shotsOnTarget", p.shotsOnTarget)
+                put("keyPasses", p.keyPasses)
+                put("saves", p.saves)
+                put("hits", p.hits)
+                put("penaltyMinutes", p.penaltyMinutes)
+                put("statSummary", p.statSummary)
+            })
+        }
+        return arr
+    }
+
+    private fun parseGameBoxScore(o: JSONObject?): GameBoxScore? {
+        if (o == null) return null
+        val sport = runCatching { SportType.valueOf(o.optString("sportType")) }.getOrDefault(SportType.BASKETBALL)
+        val periodsArr = o.optJSONArray("periods") ?: JSONArray()
+        val periods = (0 until periodsArr.length()).mapNotNull { idx ->
+            val p = periodsArr.optJSONObject(idx) ?: return@mapNotNull null
+            PeriodLineScore(
+                label = p.optString("label", "P${idx + 1}"),
+                awayScore = p.optInt("awayScore", 0),
+                homeScore = p.optInt("homeScore", 0),
+                isOvertime = p.optBoolean("isOvertime", false)
+            )
+        }
+        return GameBoxScore(
+            matchId = o.optString("matchId"),
+            sportType = sport,
+            seasonYear = o.optInt("seasonYear", 2026),
+            week = o.optInt("week", 1),
+            isPlayoffs = o.optBoolean("isPlayoffs", false),
+            roundName = o.optString("roundName", ""),
+            awayTeamId = o.optString("awayTeamId"),
+            awayTeamName = o.optString("awayTeamName"),
+            awayScore = o.optInt("awayScore", 0),
+            homeTeamId = o.optString("homeTeamId"),
+            homeTeamName = o.optString("homeTeamName"),
+            homeScore = o.optInt("homeScore", 0),
+            periods = periods,
+            attendance = o.optInt("attendance", 18000),
+            venueLabel = o.optString("venueLabel", "Arena"),
+            gameMvpPlayerId = o.optString("gameMvpPlayerId"),
+            gameMvpPlayerName = o.optString("gameMvpPlayerName"),
+            gameMvpTeamId = o.optString("gameMvpTeamId"),
+            gameMvpTeamName = o.optString("gameMvpTeamName"),
+            gameMvpStatSummary = o.optString("gameMvpStatSummary"),
+            offensiveModifierNote = o.optString("offensiveModifierNote", ""),
+            homeFatigueApplied = o.optInt("homeFatigueApplied", 0),
+            awayFatigueApplied = o.optInt("awayFatigueApplied", 0),
+            awayPlayers = parseBoxPlayers(o.optJSONArray("awayPlayers")),
+            homePlayers = parseBoxPlayers(o.optJSONArray("homePlayers"))
+        )
+    }
+
+    private fun parseBoxPlayers(arr: JSONArray?): List<BoxScorePlayerStat> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { idx ->
+            val p = arr.optJSONObject(idx) ?: return@mapNotNull null
+            BoxScorePlayerStat(
+                playerId = p.optString("playerId"),
+                playerName = p.optString("playerName"),
+                position = p.optString("position"),
+                overallRating = p.optInt("overallRating", 75),
+                isStarter = p.optBoolean("isStarter", false),
+                usageRatePct = p.optDouble("usageRatePct", 10.0),
+                minutesOrToi = p.optInt("minutesOrToi", 20),
+                points = p.optInt("points", 0),
+                rebounds = p.optInt("rebounds", 0),
+                assists = p.optInt("assists", 0),
+                steals = p.optInt("steals", 0),
+                blocks = p.optInt("blocks", 0),
+                turnovers = p.optInt("turnovers", 0),
+                fgMade = p.optInt("fgMade", 0),
+                fgAttempted = p.optInt("fgAttempted", 0),
+                threeMade = p.optInt("threeMade", 0),
+                threeAttempted = p.optInt("threeAttempted", 0),
+                ftMade = p.optInt("ftMade", 0),
+                ftAttempted = p.optInt("ftAttempted", 0),
+                plusMinus = p.optInt("plusMinus", 0),
+                passingYards = p.optInt("passingYards", 0),
+                rushingYards = p.optInt("rushingYards", 0),
+                receivingYards = p.optInt("receivingYards", 0),
+                receptions = p.optInt("receptions", 0),
+                touchdowns = p.optInt("touchdowns", 0),
+                tackles = p.optInt("tackles", 0),
+                sacks = p.optInt("sacks", 0),
+                interceptions = p.optInt("interceptions", 0),
+                fieldGoalsMade = p.optInt("fieldGoalsMade", 0),
+                extraPointsMade = p.optInt("extraPointsMade", 0),
+                goals = p.optInt("goals", 0),
+                shots = p.optInt("shots", 0),
+                shotsOnTarget = p.optInt("shotsOnTarget", 0),
+                keyPasses = p.optInt("keyPasses", 0),
+                saves = p.optInt("saves", 0),
+                hits = p.optInt("hits", 0),
+                penaltyMinutes = p.optInt("penaltyMinutes", 0),
+                statSummary = p.optString("statSummary", "")
+            )
+        }
+    }
+
+    fun saveRealignmentPlayoffState(
+        state: RealignmentPlayoffState,
+        playoffRules: PlayoffRules
+    ) {
+        val obj = JSONObject().apply {
+            put("targetDivisionCount", RealignmentPlayoffEngine.normalizeTargetDivisionCount(state.targetDivisionCount))
+            put("selectedPlayoffPreset", state.selectedPlayoffPreset.name)
+            put("appliedPlayoffPreset", state.appliedPlayoffPreset.name)
+            put("enabledConferences", JSONArray(state.enabledConferences.map { it.name }))
+            put("geoMismatchPenalizedTeamIds", JSONArray(state.geoMismatchPenalizedTeamIds.toList()))
+            put("separatedRivalryPenalizedIds", JSONArray(state.separatedRivalryPenalizedIds.toList()))
+            put(
+                "divisions",
+                JSONArray().apply {
+                    state.divisions.forEach { d ->
+                        put(
+                            JSONObject().apply {
+                                put("id", d.id)
+                                put("name", d.name)
+                                put("shortCode", d.shortCode)
+                                put("conference", d.conference.name)
+                                put("expectedRegions", JSONArray(d.expectedRegions.toList()))
+                                put("legacyDivision", d.legacyDivision.name)
+                            }
+                        )
+                    }
+                }
+            )
+            put(
+                "playoffRules",
+                JSONObject().apply {
+                    put("fieldSize", playoffRules.fieldSize)
+                    put("qualificationMode", playoffRules.qualificationMode.name)
+                    put("divisionWinnersAutoBerth", playoffRules.divisionWinnersAutoBerth)
+                    put("seedingMethod", playoffRules.seedingMethod.name)
+                    put("firstRoundByesCount", playoffRules.firstRoundByesCount)
+                    put("playInTournamentEnabled", playoffRules.playInTournamentEnabled)
+                }
+            )
+        }
+        settingsPrefs.edit()
+            .putString("realignment_playoff_state_json", obj.toString())
+            .apply()
+    }
+
+    fun loadRealignmentPlayoffState(): Pair<RealignmentPlayoffState, PlayoffRules>? {
+        val raw = settingsPrefs.getString("realignment_playoff_state_json", null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val divCount = RealignmentPlayoffEngine.normalizeTargetDivisionCount(obj.optInt("targetDivisionCount", 6))
+            val selectedPreset = runCatching {
+                PlayoffFormatPreset.valueOf(obj.optString("selectedPlayoffPreset", PlayoffFormatPreset.STANDARD_WILD_CARD.name))
+            }.getOrDefault(PlayoffFormatPreset.STANDARD_WILD_CARD)
+            val appliedPreset = runCatching {
+                PlayoffFormatPreset.valueOf(obj.optString("appliedPlayoffPreset", selectedPreset.name))
+            }.getOrDefault(selectedPreset)
+
+            val confsArr = obj.optJSONArray("enabledConferences")
+            val confs = if (confsArr != null && confsArr.length() > 0) {
+                (0 until confsArr.length()).mapNotNull { idx ->
+                    runCatching { Conference.valueOf(confsArr.optString(idx)) }.getOrNull()
+                }.toSet() + Conference.EASTERN + Conference.WESTERN
+            } else {
+                setOf(Conference.EASTERN, Conference.WESTERN)
+            }
+
+            val geoIdsArr = obj.optJSONArray("geoMismatchPenalizedTeamIds")
+            val geoIds = if (geoIdsArr != null) {
+                (0 until geoIdsArr.length()).mapNotNull { idx -> geoIdsArr.optString(idx).takeIf { it.isNotBlank() } }.toSet()
+            } else emptySet()
+
+            val rivIdsArr = obj.optJSONArray("separatedRivalryPenalizedIds")
+            val rivIds = if (rivIdsArr != null) {
+                (0 until rivIdsArr.length()).mapNotNull { idx -> rivIdsArr.optString(idx).takeIf { it.isNotBlank() } }.toSet()
+            } else emptySet()
+
+            val divsArr = obj.optJSONArray("divisions")
+            val parsedDivisions = if (divsArr != null && divsArr.length() > 0) {
+                (0 until divsArr.length()).mapNotNull { idx ->
+                    val dObj = divsArr.optJSONObject(idx) ?: return@mapNotNull null
+                    val conf = runCatching { Conference.valueOf(dObj.optString("conference")) }.getOrNull() ?: return@mapNotNull null
+                    val leg = runCatching { Division.valueOf(dObj.optString("legacyDivision")) }.getOrDefault(Division.ATLANTIC)
+                    val regArr = dObj.optJSONArray("expectedRegions")
+                    val regs = if (regArr != null) {
+                        (0 until regArr.length()).mapNotNull { rIdx -> regArr.optString(rIdx).takeIf { it.isNotBlank() } }.toSet()
+                    } else emptySet()
+                    LeagueDivision(
+                        id = dObj.optString("id", leg.name),
+                        name = dObj.optString("name", leg.displayName),
+                        shortCode = dObj.optString("shortCode", leg.shortCode),
+                        conference = conf,
+                        expectedRegions = regs.ifEmpty { setOf(TravelFatigueMarketEngine.REGION_EAST) },
+                        legacyDivision = leg
+                    )
+                }
+            } else {
+                RealignmentPlayoffEngine.buildDivisionsFor(divCount, confs)
+            }
+
+            val prObj = obj.optJSONObject("playoffRules")
+            val parsedRules = if (prObj != null) {
+                PlayoffRules(
+                    fieldSize = prObj.optInt("fieldSize", 6).coerceIn(2, 14),
+                    qualificationMode = runCatching {
+                        PlayoffQualificationMode.valueOf(prObj.optString("qualificationMode"))
+                    }.getOrDefault(PlayoffQualificationMode.CONFERENCE_SPLIT),
+                    divisionWinnersAutoBerth = prObj.optBoolean("divisionWinnersAutoBerth", true),
+                    seedingMethod = runCatching {
+                        PlayoffSeedingMethod.valueOf(prObj.optString("seedingMethod"))
+                    }.getOrDefault(PlayoffSeedingMethod.DIVISION_WINNERS_FIRST),
+                    firstRoundByesCount = prObj.optInt("firstRoundByesCount", 2).coerceIn(0, 6),
+                    playInTournamentEnabled = prObj.optBoolean("playInTournamentEnabled", false)
+                )
+            } else {
+                selectedPreset.toPlayoffRules(parsedDivisions.size, 6)
+            }
+
+            val state = RealignmentPlayoffState(
+                enabledConferences = confs,
+                targetDivisionCount = divCount,
+                divisions = parsedDivisions,
+                selectedPlayoffPreset = selectedPreset,
+                geoMismatchPenalizedTeamIds = geoIds,
+                separatedRivalryPenalizedIds = rivIds,
+                appliedPlayoffPreset = appliedPreset
+            )
+            state to parsedRules
         } catch (_: Exception) {
             null
         }

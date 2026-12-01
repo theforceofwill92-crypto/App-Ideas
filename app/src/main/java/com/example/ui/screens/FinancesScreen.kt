@@ -28,12 +28,16 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.InitialLeagueData
 import com.example.model.BroadcastBidStatus
 import com.example.model.BroadcastContract
+import com.example.model.CapComplianceStatus
+import com.example.model.CapDashboardFilter
 import com.example.model.Conference
 import com.example.model.FanLoyaltyEngine
 import com.example.model.FinancialSnapshot
 import com.example.model.Franchise
 import com.example.model.FranchiseFinancialStatement
+import com.example.model.SalaryCapDashboardEngine
 import com.example.model.SalaryCapStrictness
+import com.example.model.TeamCapUtilization
 import com.example.model.calculateFinancialStatement
 import com.example.ui.components.*
 import com.example.ui.theme.*
@@ -57,6 +61,8 @@ fun FinancesScreen(
     var editingTicketPriceFranchise by remember { mutableStateOf<Franchise?>(null) }
     var viewingStatementFranchise by remember { mutableStateOf<FranchiseFinancialStatement?>(null) }
     var capActionFeedback by remember { mutableStateOf<String?>(null) }
+    var selectedCapFilter by remember { mutableStateOf(CapDashboardFilter.ALL) }
+    var focusedCapTeamId by remember { mutableStateOf<String?>(null) }
 
     val salaryCapMillions = uiState.unionAgreement.salaryCapMillions
     val capStrictness = uiState.ruleBook.salaryCapStrictness
@@ -71,6 +77,26 @@ fun FinancesScreen(
                 val over = (f.annualPayrollMillions - salaryCapMillions).coerceAtLeast(0L)
                 if (over > 0L) kotlin.math.round(over * rate).toLong().coerceAtLeast(1L) else 0L
             }
+        }
+    }
+
+    val capDashboardSnapshot = remember(uiState.franchises, uiState.unionAgreement, uiState.ruleBook) {
+        SalaryCapDashboardEngine.buildSnapshot(
+            franchises = uiState.franchises,
+            unionAgreement = uiState.unionAgreement,
+            ruleBook = uiState.ruleBook
+        )
+    }
+    val filteredCapTeams = remember(capDashboardSnapshot, selectedCapFilter, focusedCapTeamId) {
+        capDashboardSnapshot.teams.filter { entry ->
+            val matchesFilter = when (selectedCapFilter) {
+                CapDashboardFilter.ALL -> true
+                CapDashboardFilter.EXCEEDING -> entry.status.isExceedingLimit
+                CapDashboardFilter.APPROACHING -> entry.status == CapComplianceStatus.APPROACHING_LIMIT
+                CapDashboardFilter.COMPLIANT -> entry.status == CapComplianceStatus.UNDER_CAP
+            }
+            val matchesFocus = focusedCapTeamId == null || entry.franchise.id == focusedCapTeamId
+            matchesFilter && matchesFocus
         }
     }
 
@@ -1594,16 +1620,42 @@ fun FinancesScreen(
             }
 
             item {
-                SectionHeader(title = "Team Payroll & Cap Space Ledger")
+                VisualSalaryCapDashboardCard(
+                    snapshot = capDashboardSnapshot,
+                    selectedFilter = selectedCapFilter,
+                    onSelectFilter = { filter ->
+                        selectedCapFilter = filter
+                        focusedCapTeamId = null
+                    },
+                    onSelectTeam = { teamId ->
+                        focusedCapTeamId = if (focusedCapTeamId == teamId) null else teamId
+                    }
+                )
             }
 
-            items(uiState.franchises, key = { "cap_${it.id}" }) { team ->
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeader(title = "Team Payroll & Cap Space Ledger")
+                    if (focusedCapTeamId != null) {
+                        TextButton(
+                            onClick = { focusedCapTeamId = null },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Show All", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            items(filteredCapTeams, key = { "cap_${it.franchise.id}" }) { capEntry ->
                 TeamSalaryCapCard(
-                    franchise = team,
-                    salaryCapMillions = salaryCapMillions,
-                    strictness = capStrictness,
+                    capEntry = capEntry,
                     onAdjustPayroll = { delta ->
-                        val (_, msg) = viewModel.adjustFranchisePayrollDirective(team.id, delta)
+                        val (_, msg) = viewModel.adjustFranchisePayrollDirective(capEntry.franchise.id, delta)
                         capActionFeedback = msg
                     }
                 )
@@ -2285,23 +2337,16 @@ private fun FinancialOverviewPillarTile(
 
 @Composable
 private fun TeamSalaryCapCard(
-    franchise: Franchise,
-    salaryCapMillions: Long,
-    strictness: SalaryCapStrictness,
+    capEntry: TeamCapUtilization,
     onAdjustPayroll: (Long) -> Unit
 ) {
-    val diff = franchise.annualPayrollMillions - salaryCapMillions
-    val isOver = diff > 0L
-    val utilization = (franchise.annualPayrollMillions.toFloat() / salaryCapMillions.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1.3f)
-    val barColor = when {
-        isOver -> CrimsonAlert
-        utilization >= 0.88f -> GoldPrimary
-        else -> EmeraldAccent
-    }
-    val estTax = if (isOver && strictness != SalaryCapStrictness.UNRESTRICTED_MARKET) {
-        val rate = if (strictness == SalaryCapStrictness.STRICT_HARD_CAP) 1.0 else strictness.penaltyRatePct / 100.0
-        kotlin.math.round(diff * rate).toLong().coerceAtLeast(1L)
-    } else 0L
+    val franchise = capEntry.franchise
+    val salaryCapMillions = capEntry.salaryCapMillions
+    val strictness = capEntry.strictness
+    val isOver = capEntry.overageMillions > 0L
+    val barColor = capStatusColor(capEntry.status)
+    val utilization = (capEntry.utilizationPct / 100f).coerceIn(0f, 1.3f)
+    val estTax = capEntry.estimatedTaxMillions
 
     Card(
         modifier = Modifier
@@ -2346,22 +2391,32 @@ private fun TeamSalaryCapCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Payroll: \$${franchise.annualPayrollMillions}M / \$${salaryCapMillions}M Cap",
+                            text = "Spend: \$${franchise.annualPayrollMillions}M / \$${salaryCapMillions}M Cap (${capEntry.utilizationPct}%)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                Surface(
-                    color = barColor.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Surface(
+                        color = barColor.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("badge_cap_status_${franchise.id}")
+                    ) {
+                        Text(
+                            text = capEntry.status.badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                            color = barColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
                     Text(
-                        text = if (isOver) "OVER +\$${diff}M" else "\$${-diff}M Space",
+                        text = if (isOver) "+\$${capEntry.overageMillions}M Over" else "\$${capEntry.capSpaceMillions}M Space",
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Black,
-                        color = barColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        fontWeight = FontWeight.Bold,
+                        color = barColor
                     )
                 }
             }
@@ -2381,10 +2436,18 @@ private fun TeamSalaryCapCard(
             if (estTax > 0L) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Luxury Tax Liability: \$${estTax}M (${strictness.shortLabel})",
+                    text = "Luxury Tax Liability: \$${estTax}M (${strictness.shortLabel} • Tax Line \$${capEntry.luxuryTaxThresholdMillions}M)",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = CrimsonAlert
+                )
+            } else if (capEntry.status == CapComplianceStatus.APPROACHING_LIMIT) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Approaching Cap Ceiling — only \$${capEntry.capSpaceMillions}M room left before penalty zone",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AmberWarning
                 )
             }
 

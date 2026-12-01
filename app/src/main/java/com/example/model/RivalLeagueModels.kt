@@ -108,6 +108,87 @@ data class RivalAbsorptionNegotiationEvent(
         get() = ((selectedTeams.sumOf { it.fanBaseMillions }) * 10.0).roundToInt() / 10.0
 }
 
+enum class MergerScope(val title: String, val subtitle: String) {
+    ALL_TEAMS("All Teams", "Integrate every active rival market into the league"),
+    TWO_SEPARATE_CIRCUITS("Two Separate Circuits", "Preserve rival circuit identity alongside incumbents"),
+    TOP_4_TEAMS("Top 4 Teams", "Vet and select premier rival clubs only")
+}
+
+enum class MergerStructure(val title: String, val subtitle: String) {
+    UNIFIED_LEAGUE("Unified League", "Shared rulebook, blended standings & single playoff ladder"),
+    SEPARATE_CONFERENCES_TITLE_GAME("Separate Conferences + Title Game", "Keep separate conferences & rules with a joint championship")
+}
+
+enum class MergerTerms(val title: String, val subtitle: String, val isHarsh: Boolean) {
+    EQUAL_PARTNERS("Equal Partners", "No entry penalty; equal TV share & full voting parity", false),
+    HEAVY_EXPANSION_FEE_RECLAIM_DRAFT("Heavy Expansion Fee + Reclaim Draft", "Demand huge cash fee & reclaim poached stars to old clubs", true)
+}
+
+enum class HistoricalMergerOutcomeType(
+    val title: String,
+    val badge: String,
+    val headlineSummary: String
+) {
+    AFL_NFL_EQUAL_MERGER(
+        title = "AFL-NFL Equal Merger",
+        badge = "OUTCOME 1 • EQUAL MERGER",
+        headlineSummary = "Adds all rival teams • +40% TV Revenue • -20 Owner Approval"
+    ),
+    MLB_DUAL_CIRCUIT_TRUCE(
+        title = "MLB Dual-Circuit Truce",
+        badge = "OUTCOME 2 • DUAL CIRCUITS",
+        headlineSummary = "Separate conferences & rules + Joint Championship • +15 Fan Sentiment"
+    ),
+    NBA_SELECTIVE_ABSORPTION(
+        title = "NBA Selective Absorption",
+        badge = "OUTCOME 3 • SELECTIVE ABSORPTION",
+        headlineSummary = "Adds top 5 teams • Disperses folded rosters • +10 Owner Approval"
+    ),
+    NHL_WHA_PREDATORY_ANNEXATION(
+        title = "NHL-WHA Predatory Annexation",
+        badge = "OUTCOME 4 • PREDATORY ANNEXATION",
+        headlineSummary = "Adds top 3 teams for huge fee • Returns poached stars to old teams • -15 Union"
+    )
+}
+
+data class MergerNegotiationProposal(
+    val scope: MergerScope = MergerScope.ALL_TEAMS,
+    val structure: MergerStructure = MergerStructure.UNIFIED_LEAGUE,
+    val terms: MergerTerms = MergerTerms.EQUAL_PARTNERS
+)
+
+data class MergerAiEvaluation(
+    val rivalLeverage: Int,
+    val willAccept: Boolean,
+    val projectedOutcome: HistoricalMergerOutcomeType,
+    val rejectionReason: String? = null,
+    val stanceHeadline: String
+)
+
+data class HistoricalMergerOutcome(
+    val success: Boolean,
+    val accepted: Boolean,
+    val rivalLeverage: Int,
+    val outcomeType: HistoricalMergerOutcomeType?,
+    val message: String,
+    val headline: String,
+    val updatedRivalLeague: RivalLeague,
+    val addedFranchises: List<Franchise> = emptyList(),
+    val updatedExistingFranchises: List<Franchise> = emptyList(),
+    val returnedPoachedPlayersToOldTeams: List<String> = emptyList(),
+    val dispersedPoolPlayers: List<FreeAgentPlayer> = emptyList(),
+    val updatedCities: List<MarketCity> = emptyList(),
+    val updatedFreeAgentPool: List<FreeAgentPlayer> = emptyList(),
+    val cashDeltaMillions: Long = 0L,
+    val tvRevenueMultiplierPct: Int = 0,
+    val ownerApprovalDelta: Int = 0,
+    val fanSentimentDelta: Int = 0,
+    val unionHappinessDelta: Int = 0,
+    val strikeRiskDelta: Int = 0,
+    val fanbaseDeltaMillions: Double = 0.0,
+    val keepSeparateConferencesAndRules: Boolean = false
+)
+
 data class RivalLeague(
     val isActive: Boolean = true,
     val name: String = "Apex Rogue Association",
@@ -125,13 +206,19 @@ data class RivalLeague(
     val hasResolvedAbsorptionEvent: Boolean = false,
     val absorbedTeamNames: List<String> = emptyList(),
     val activeAbsorptionNegotiation: RivalAbsorptionNegotiationEvent? = null,
+    val lastMergerOutcomeType: HistoricalMergerOutcomeType? = null,
+    val dualCircuitTruceActive: Boolean = false,
     val lastOffseasonPoachSummary: String = "Breakaway investors scouting high-rated free agents ahead of offseason.",
     val lastActionFeedback: String = "Monitoring insurgent league capitalization and broadcast buzz.",
     val historyLog: List<String> = emptyList()
 ) {
+    val rivalLeverage: Int
+        get() = RivalLeagueEngine.calculateRivalLeverage(capital = capital, hype = hype)
+
     val threatLevelLabel: String
         get() = when {
             activeAbsorptionNegotiation != null -> "Merger Summit"
+            !isActive && lastMergerOutcomeType != null -> lastMergerOutcomeType.title
             !isActive && absorbedTeamNames.isNotEmpty() -> "Absorbed (${absorbedTeamNames.size} Clubs)"
             !isActive -> "Folded / Absorbed"
             capital >= 110L && hype >= 65 -> "Critical Threat"
@@ -817,6 +904,454 @@ object RivalLeagueEngine {
             didFoldRivalLeague = false,
             returnedPlayersCount = 0,
             headline = "RIVAL WATCH (${action.badgeTag}): $actionSummary"
+        )
+    }
+
+    fun calculateRivalLeverage(capital: Long, hype: Int): Int {
+        if (capital <= 0L && hype <= 0) return 0
+        val capScore = (capital.coerceIn(0L, 180L).toDouble() / 150.0) * 50.0
+        val hypeScore = hype.coerceIn(0, 100) * 0.50
+        return (capScore + hypeScore).roundToInt().coerceIn(0, 100)
+    }
+
+    fun resolveHistoricalOutcomeType(proposal: MergerNegotiationProposal): HistoricalMergerOutcomeType {
+        if (proposal.terms == MergerTerms.HEAVY_EXPANSION_FEE_RECLAIM_DRAFT) {
+            return HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION
+        }
+        return when (proposal.scope) {
+            MergerScope.TOP_4_TEAMS -> HistoricalMergerOutcomeType.NBA_SELECTIVE_ABSORPTION
+            MergerScope.TWO_SEPARATE_CIRCUITS -> HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE
+            MergerScope.ALL_TEAMS -> HistoricalMergerOutcomeType.AFL_NFL_EQUAL_MERGER
+        }
+    }
+
+    fun evaluateMergerProposal(
+        rivalLeague: RivalLeague,
+        proposal: MergerNegotiationProposal
+    ): MergerAiEvaluation {
+        val leverage = calculateRivalLeverage(rivalLeague.capital, rivalLeague.hype)
+        val projected = resolveHistoricalOutcomeType(proposal)
+        val harshBlocked = proposal.terms.isHarsh && leverage > 40
+        val selectiveBlocked = !proposal.terms.isHarsh &&
+            proposal.scope == MergerScope.TOP_4_TEAMS &&
+            leverage > 82
+
+        return when {
+            !rivalLeague.isActive -> MergerAiEvaluation(
+                rivalLeverage = 0,
+                willAccept = false,
+                projectedOutcome = projected,
+                rejectionReason = "${rivalLeague.name} has already folded or merged.",
+                stanceHeadline = "Rival Inactive"
+            )
+            harshBlocked -> MergerAiEvaluation(
+                rivalLeverage = leverage,
+                willAccept = false,
+                projectedOutcome = projected,
+                rejectionReason = "${rivalLeague.name} rejected harsh buyout & reclaim terms (Leverage $leverage/100 > 40 threshold). Drain their capital/hype or switch to Equal Partners.",
+                stanceHeadline = "WILL REJECT (Leverage $leverage > 40)"
+            )
+            selectiveBlocked -> MergerAiEvaluation(
+                rivalLeverage = leverage,
+                willAccept = false,
+                projectedOutcome = projected,
+                rejectionReason = "With $leverage/100 leverage (>82), ${rivalLeague.name} refuses to leave partner clubs behind. Offer All Teams or weaken them first.",
+                stanceHeadline = "WILL REJECT (Selective Cut at $leverage Lev)"
+            )
+            else -> MergerAiEvaluation(
+                rivalLeverage = leverage,
+                willAccept = true,
+                projectedOutcome = projected,
+                rejectionReason = null,
+                stanceHeadline = "WILL ACCEPT (${projected.title})"
+            )
+        }
+    }
+
+    fun executeHistoricalMergerNegotiation(
+        rivalLeague: RivalLeague,
+        proposal: MergerNegotiationProposal,
+        existingFranchises: List<Franchise>,
+        existingCities: List<MarketCity>,
+        ruleBook: LeagueRuleBook,
+        freeAgentPool: List<FreeAgentPlayer>,
+        sportType: SportType,
+        seasonYear: Int
+    ): HistoricalMergerOutcome {
+        val evaluation = evaluateMergerProposal(rivalLeague, proposal)
+        if (!rivalLeague.isActive) {
+            return HistoricalMergerOutcome(
+                success = false,
+                accepted = false,
+                rivalLeverage = 0,
+                outcomeType = null,
+                message = "${rivalLeague.name} is already inactive.",
+                headline = "${rivalLeague.name} is already inactive.",
+                updatedRivalLeague = rivalLeague,
+                updatedExistingFranchises = existingFranchises,
+                updatedCities = existingCities,
+                updatedFreeAgentPool = freeAgentPool
+            )
+        }
+
+        if (!evaluation.willAccept) {
+            val rejectMsg = evaluation.rejectionReason
+                ?: "${rivalLeague.name} walked away from the merger table."
+            val updatedRival = rivalLeague.copy(
+                hype = (rivalLeague.hype + 2).coerceAtMost(100),
+                mergerAttemptsCount = rivalLeague.mergerAttemptsCount + 1,
+                lastActionFeedback = rejectMsg,
+                historyLog = (listOf("MERGER REJECTED: $rejectMsg") + rivalLeague.historyLog).take(16)
+            )
+            return HistoricalMergerOutcome(
+                success = true,
+                accepted = false,
+                rivalLeverage = evaluation.rivalLeverage,
+                outcomeType = evaluation.projectedOutcome,
+                message = rejectMsg,
+                headline = "MERGER TALKS STALLED: $rejectMsg",
+                updatedRivalLeague = updatedRival,
+                updatedExistingFranchises = existingFranchises,
+                updatedCities = existingCities,
+                updatedFreeAgentPool = freeAgentPool
+            )
+        }
+
+        val outcomeType = evaluation.projectedOutcome
+        val teamCountToAdd = when (outcomeType) {
+            HistoricalMergerOutcomeType.AFL_NFL_EQUAL_MERGER -> 6
+            HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE -> 4
+            HistoricalMergerOutcomeType.NBA_SELECTIVE_ABSORPTION -> 5
+            HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION -> 3
+        }
+
+        val occupiedNames = existingFranchises.map { it.cityName.lowercase() }.toMutableSet()
+        val openCities = existingCities
+            .filter { !it.hasFranchise && it.name.lowercase() !in occupiedNames }
+            .sortedByDescending { it.populationMillions }
+
+        val candidates = mutableListOf<RivalFranchiseCandidate>()
+        openCities.take(teamCountToAdd).forEachIndexed { idx, city ->
+            occupiedNames.add(city.name.lowercase())
+            val colorPair = rivalColors[idx % rivalColors.size]
+            val nick = rivalNicknames[idx % rivalNicknames.size]
+            val starName = rivalLeague.poachedPlayers.getOrNull(idx)?.name
+                ?: fallbackMarketSeeds[idx % fallbackMarketSeeds.size].starName
+            candidates.add(
+                RivalFranchiseCandidate(
+                    id = "rival_merger_${city.id}_$seasonYear",
+                    cityId = city.id,
+                    cityName = city.name,
+                    nickname = nick,
+                    colorHex = colorPair.first,
+                    secondaryColorHex = colorPair.second,
+                    rosterRating = (86 - (idx % 5)).coerceIn(79, 88),
+                    fanBaseMillions = ((city.populationMillions * 0.40) * 10.0).roundToInt() / 10.0,
+                    marketPopulationMillions = city.populationMillions,
+                    stadiumCapacity = city.arenaCapacity,
+                    arenaName = "${city.name} Union Arena",
+                    localSponsorRevenueMillions = (city.populationMillions * 4.8).roundToLong().coerceIn(14L, 36L),
+                    annualBroadcastContributionMillions = (12L + (city.populationMillions * 1.4).roundToLong()).coerceIn(10L, 20L),
+                    signatureStarName = starName,
+                    isSelected = true
+                )
+            )
+        }
+
+        var seedIdx = 0
+        while (candidates.size < teamCountToAdd && seedIdx < fallbackMarketSeeds.size) {
+            val seed = fallbackMarketSeeds[seedIdx++]
+            if (seed.cityName.lowercase() in occupiedNames) continue
+            occupiedNames.add(seed.cityName.lowercase())
+            val idx = candidates.size
+            candidates.add(
+                RivalFranchiseCandidate(
+                    id = "rival_merger_${seed.cityId}_$seasonYear",
+                    cityId = seed.cityId,
+                    cityName = seed.cityName,
+                    nickname = seed.nickname,
+                    colorHex = seed.colorHex,
+                    secondaryColorHex = seed.secondaryHex,
+                    rosterRating = (85 - (idx % 5)).coerceIn(78, 87),
+                    fanBaseMillions = ((seed.populationMillions * 0.40) * 10.0).roundToInt() / 10.0,
+                    marketPopulationMillions = seed.populationMillions,
+                    stadiumCapacity = seed.stadiumCapacity,
+                    arenaName = seed.arenaName,
+                    localSponsorRevenueMillions = (seed.populationMillions * 4.8).roundToLong().coerceIn(14L, 34L),
+                    annualBroadcastContributionMillions = (11L + (seed.populationMillions * 1.4).roundToLong()).coerceIn(10L, 19L),
+                    signatureStarName = rivalLeague.poachedPlayers.getOrNull(idx)?.name ?: seed.starName,
+                    isSelected = true
+                )
+            )
+        }
+
+        // Handle poached stars and dispersal rosters per historical outcome
+        var workingExistingFranchises = existingFranchises
+        val returnedToOldTeamLogs = mutableListOf<String>()
+        val remainingPoached = rivalLeague.poachedPlayers.toMutableList()
+        val dispersedPlayers = mutableListOf<FreeAgentPlayer>()
+
+        if (outcomeType == HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION) {
+            // Return poached stars directly back to their old clubs' rosters (or FA pool if old club absent)
+            val unmatchedPool = mutableListOf<FreeAgentPlayer>()
+            remainingPoached.forEach { star ->
+                val targetIndex = workingExistingFranchises.indexOfFirst { f ->
+                    f.teamFullName.equals(star.formerFranchiseName, ignoreCase = true) ||
+                        star.formerFranchiseName.contains(f.cityName, ignoreCase = true) ||
+                        star.formerFranchiseName.contains(f.nickname, ignoreCase = true)
+                }.let { found ->
+                    if (found >= 0) found else if (workingExistingFranchises.isNotEmpty()) 0 else -1
+                }
+                if (targetIndex >= 0) {
+                    val targetTeam = workingExistingFranchises[targetIndex]
+                    val reclaimedRosterPlayer = RosterPlayer(
+                        id = "reclaim_${star.id}_$seasonYear",
+                        name = star.name,
+                        franchiseId = targetTeam.id,
+                        position = star.position,
+                        overallRating = star.overallRating,
+                        age = star.age,
+                        salaryMillions = star.askingSalaryMillions.coerceIn(5L, 42L),
+                        contractYearsRemaining = star.preferredYears.coerceIn(1, 5),
+                        archetype = star.archetype,
+                        depthOrder = 0,
+                        isStarter = true
+                    )
+                    val updatedRoster = (listOf(reclaimedRosterPlayer) + targetTeam.roster.filterNot { it.name == star.name })
+                        .mapIndexed { i, p -> p.copy(depthOrder = i, isStarter = i < 5) }
+                    val updatedTeam = targetTeam.copy(
+                        roster = updatedRoster,
+                        rosterRating = maxOf(targetTeam.rosterRating, star.overallRating.coerceAtMost(92)),
+                        annualPayrollMillions = (targetTeam.annualPayrollMillions + reclaimedRosterPlayer.salaryMillions).coerceAtLeast(50L)
+                    )
+                    workingExistingFranchises = workingExistingFranchises.toMutableList().apply {
+                        set(targetIndex, updatedTeam)
+                    }
+                    returnedToOldTeamLogs.add("${star.name} -> ${targetTeam.teamFullName}")
+                } else {
+                    unmatchedPool.add(star)
+                }
+            }
+            remainingPoached.clear()
+            remainingPoached.addAll(unmatchedPool)
+        } else if (outcomeType == HistoricalMergerOutcomeType.NBA_SELECTIVE_ABSORPTION) {
+            // Dispersal draft pool from the folded rival franchises (2-3 folded teams -> 3 dispersed veterans)
+            val dispersalSeeds = listOf(
+                Triple("Jaxon Pierce", "SF", 83),
+                Triple("Nolan Barrett", "PG", 81),
+                Triple("Devonte King", "C", 80)
+            )
+            dispersalSeeds.forEachIndexed { idx, (name, pos, ovr) ->
+                val dispersalId = "dispersal_${seasonYear}_$idx"
+                if (freeAgentPool.none { it.id == dispersalId }) {
+                    dispersedPlayers.add(
+                        FreeAgentPlayer(
+                            id = dispersalId,
+                            name = name,
+                            position = pos,
+                            overallRating = ovr,
+                            age = 26 + idx,
+                            archetype = "Dispersal Draft Veteran",
+                            experienceYears = 5 + idx,
+                            askingSalaryMillions = (12L - idx * 2L).coerceAtLeast(6L),
+                            preferredYears = 3,
+                            formerFranchiseName = "${rivalLeague.name} Dispersal",
+                            bioTag = "Folded Rival Roster Dispersal"
+                        )
+                    )
+                }
+            }
+        }
+
+        // Materialize added Franchise objects
+        var workingCities = existingCities
+        val existingCityIds = existingCities.map { it.id }.toMutableSet()
+        val existingCityNames = existingCities.associateBy { it.name.lowercase() }.toMutableMap()
+        val addedFranchises = mutableListOf<Franchise>()
+
+        candidates.forEachIndexed { idx, cand ->
+            val matchedCity = existingCityNames[cand.cityName.lowercase()]
+            val resolvedCityId = matchedCity?.id ?: cand.cityId
+            if (matchedCity != null) {
+                workingCities = workingCities.map { city ->
+                    if (city.id == matchedCity.id) city.copy(hasFranchise = true) else city
+                }
+            } else if (resolvedCityId !in existingCityIds) {
+                existingCityIds.add(resolvedCityId)
+                val isMontreal = cand.cityName.equals("Montreal", ignoreCase = true)
+                val newCity = MarketCity(
+                    id = resolvedCityId,
+                    name = cand.cityName,
+                    country = if (isMontreal) "Canada" else "USA",
+                    region = if (cand.cityName in setOf("San Diego", "Austin")) "West" else "East",
+                    populationMillions = cand.marketPopulationMillions,
+                    tier = if (cand.marketPopulationMillions >= 3.0) MarketTier.TIER_1_MEGA else MarketTier.HIGH_GROWTH_SUNBELT,
+                    annualGrowthRatePct = 2.3,
+                    sportsAppetite = 82,
+                    medianIncomeK = 74,
+                    isInternational = isMontreal,
+                    hasFranchise = true,
+                    expansionFeeMillions = 50L,
+                    arenaName = cand.arenaName,
+                    arenaCapacity = cand.stadiumCapacity
+                )
+                workingCities = workingCities + newCity
+                existingCityNames[cand.cityName.lowercase()] = newCity
+            }
+
+            val cityObj = existingCityNames[cand.cityName.lowercase()] ?: workingCities.first()
+            val owner = OwnerGovernanceEngine.buildExpansionOwnershipGroup(
+                city = cityObj,
+                ownershipType = if (idx % 2 == 0) OwnershipType.MEDIA_MOGUL else OwnershipType.TECH_BILLIONAIRE,
+                existingFranchises = workingExistingFranchises + addedFranchises
+            )
+            val defaultAlign = InitialLeagueData.getGeographicAlignment(
+                cityName = cand.cityName,
+                enabledConferences = ruleBook.enabledConferences,
+                enabledDivisions = ruleBook.enabledDivisions
+            )
+            // MLB Dual-Circuit Truce places incoming rival clubs into the separate opposing circuit (Western)
+            val (conf, div) = if (outcomeType == HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE) {
+                val westDiv = ruleBook.enabledDivisions.firstOrNull { it.conference == Conference.WESTERN }
+                    ?: Division.PACIFIC
+                Conference.WESTERN to westDiv
+            } else {
+                defaultAlign
+            }
+
+            val teamId = "team_merger_${resolvedCityId}_$seasonYear"
+            val generatedRoster = TradeEngine.generateDefaultRosterForFranchise(
+                teamId,
+                cand.cityName,
+                sportType,
+                cand.rosterRating
+            ).toMutableList()
+
+            if (outcomeType != HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION &&
+                remainingPoached.isNotEmpty() &&
+                generatedRoster.isNotEmpty()
+            ) {
+                val starFa = remainingPoached.removeAt(0)
+                generatedRoster[0] = generatedRoster[0].copy(
+                    id = "pl_merged_${starFa.id}",
+                    name = starFa.name,
+                    position = starFa.position,
+                    overallRating = starFa.overallRating.coerceAtLeast(generatedRoster[0].overallRating),
+                    age = starFa.age,
+                    salaryMillions = starFa.askingSalaryMillions.coerceIn(6L, 28L),
+                    isStarter = true,
+                    depthOrder = 0
+                )
+            }
+
+            val (inferredMarketTier, inferredRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
+                cityName = cand.cityName,
+                conference = conf,
+                division = div,
+                fanBaseMillions = cand.fanBaseMillions,
+                isInternational = cityObj.isInternational,
+                marketTierHint = cityObj.tier
+            )
+            addedFranchises.add(
+                Franchise(
+                    id = teamId,
+                    cityId = resolvedCityId,
+                    cityName = cand.cityName,
+                    nickname = cand.nickname,
+                    colorHex = cand.colorHex,
+                    secondaryColorHex = cand.secondaryColorHex,
+                    ownership = owner,
+                    conference = conf,
+                    division = div,
+                    rosterRating = cand.rosterRating,
+                    fanBaseMillions = cand.fanBaseMillions,
+                    fanMorale = 84,
+                    fanLoyalty = 80,
+                    stadiumCapacity = cand.stadiumCapacity,
+                    stadiumAge = 5,
+                    stadiumCondition = 90,
+                    ticketPrice = 80,
+                    annualPayrollMillions = generatedRoster.sumOf { it.salaryMillions }.coerceAtLeast(62L),
+                    localSponsorRevenueMillions = cand.localSponsorRevenueMillions,
+                    roster = generatedRoster,
+                    draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(
+                        teamId,
+                        cand.teamFullName,
+                        seasonYear
+                    ),
+                    marketTier = inferredMarketTier,
+                    region = inferredRegion,
+                    fatigue = 0
+                )
+            )
+        }
+
+        val existingPoolIds = freeAgentPool.map { it.id }.toSet()
+        val returningPoolAdditions = (remainingPoached + dispersedPlayers).filter { it.id !in existingPoolIds }
+        val updatedFaPool = (freeAgentPool + returningPoolAdditions).sortedByDescending { it.overallRating }
+
+        val cashDelta = if (outcomeType == HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION) 75L else 0L
+        val tvMultPct = if (outcomeType == HistoricalMergerOutcomeType.AFL_NFL_EQUAL_MERGER) 40 else 0
+        val ownerDelta = when (outcomeType) {
+            HistoricalMergerOutcomeType.AFL_NFL_EQUAL_MERGER -> -20
+            HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE -> 0
+            HistoricalMergerOutcomeType.NBA_SELECTIVE_ABSORPTION -> 10
+            HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION -> 5
+        }
+        val fanSentimentDelta = if (outcomeType == HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE) 15 else 0
+        val unionDelta = if (outcomeType == HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION) -15 else 0
+        val strikeDelta = if (outcomeType == HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION) 8 else -4
+        val fanbaseDelta = ((addedFranchises.sumOf { it.fanBaseMillions }) * 10.0).roundToInt() / 10.0
+
+        val headline = when (outcomeType) {
+            HistoricalMergerOutcomeType.AFL_NFL_EQUAL_MERGER ->
+                "AFL-NFL EQUAL MERGER: Added all ${addedFranchises.size} ${rivalLeague.name} clubs! +40% TV Revenue locked, -20% Owner Approval."
+            HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE ->
+                "MLB DUAL-CIRCUIT TRUCE: Preserved separate conferences & circuit rules with a Joint Championship (+${addedFranchises.size} circuit clubs, +15 Fan Sentiment)!"
+            HistoricalMergerOutcomeType.NBA_SELECTIVE_ABSORPTION ->
+                "NBA SELECTIVE ABSORPTION: Added top ${addedFranchises.size} rival clubs & dispersed ${dispersedPlayers.size} folded-roster stars to Free Agency (+10% Owner Approval)!"
+            HistoricalMergerOutcomeType.NHL_WHA_PREDATORY_ANNEXATION ->
+                "NHL-WHA PREDATORY ANNEXATION: Annexed top ${addedFranchises.size} clubs for +\$${cashDelta}M fee, reclaimed ${returnedToOldTeamLogs.size} star(s) to old teams (-15% Union Happiness)!"
+        }
+
+        val updatedRival = rivalLeague.copy(
+            isActive = false,
+            capital = 0L,
+            hype = 0,
+            poachedPlayers = emptyList(),
+            mergerAttemptsCount = rivalLeague.mergerAttemptsCount + 1,
+            hasResolvedAbsorptionEvent = true,
+            absorbedTeamNames = rivalLeague.absorbedTeamNames + addedFranchises.map { it.teamFullName },
+            activeAbsorptionNegotiation = null,
+            lastMergerOutcomeType = outcomeType,
+            dualCircuitTruceActive = outcomeType == HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE,
+            lastOffseasonPoachSummary = headline,
+            lastActionFeedback = headline,
+            historyLog = (listOf(headline) + rivalLeague.historyLog).take(16)
+        )
+
+        return HistoricalMergerOutcome(
+            success = true,
+            accepted = true,
+            rivalLeverage = evaluation.rivalLeverage,
+            outcomeType = outcomeType,
+            message = headline,
+            headline = headline,
+            updatedRivalLeague = updatedRival,
+            addedFranchises = addedFranchises,
+            updatedExistingFranchises = workingExistingFranchises,
+            returnedPoachedPlayersToOldTeams = returnedToOldTeamLogs,
+            dispersedPoolPlayers = dispersedPlayers,
+            updatedCities = workingCities,
+            updatedFreeAgentPool = updatedFaPool,
+            cashDeltaMillions = cashDelta,
+            tvRevenueMultiplierPct = tvMultPct,
+            ownerApprovalDelta = ownerDelta,
+            fanSentimentDelta = fanSentimentDelta,
+            unionHappinessDelta = unionDelta,
+            strikeRiskDelta = strikeDelta,
+            fanbaseDeltaMillions = fanbaseDelta,
+            keepSeparateConferencesAndRules = outcomeType == HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE
         )
     }
 

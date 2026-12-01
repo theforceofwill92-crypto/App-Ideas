@@ -56,6 +56,8 @@ fun OffSeasonSummitScreen(
 
     val isReviewMode = uiState.seasonPhase != SeasonPhase.OFF_SEASON || session.isCompleted
     val currentStep = session.currentStep
+    var showMultiTeamSetupDialog by remember { mutableStateOf(false) }
+    val openExpansionCitiesCount = remember(uiState.cities) { uiState.cities.count { !it.hasFranchise } }
 
     Scaffold(
         modifier = modifier
@@ -391,9 +393,13 @@ fun OffSeasonSummitScreen(
                             session = session,
                             upcomingPlan = uiState.seasonScheduleState.upcomingPlan,
                             jobSecurityState = uiState.jobSecurityLegacyState,
+                            realignmentState = uiState.realignmentPlayoffState,
+                            openExpansionCitiesCount = openExpansionCitiesCount,
                             isReviewMode = isReviewMode,
                             onOpenSchedule = { viewModel.setOffSeasonStep(OffSeasonStep.SCHEDULE_CALENDAR) },
                             onOpenAnnualReview = { viewModel.setOffSeasonStep(OffSeasonStep.ANNUAL_REVIEW) },
+                            onOpenRealignmentPlayoffs = { viewModel.openRealignmentPlayoffsScreen(true) },
+                            onOpenMultiTeamExpansion = { showMultiTeamSetupDialog = true },
                             onFinalize = { viewModel.finalizeAndInaugurateNewSeason() },
                             onClose = { viewModel.closeOffSeasonSummit() }
                         )
@@ -442,6 +448,14 @@ fun OffSeasonSummitScreen(
                 }
             }
         }
+    }
+
+    if (showMultiTeamSetupDialog) {
+        MultiTeamExpansionSetupDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            onDismiss = { showMultiTeamSetupDialog = false }
+        )
     }
 }
 
@@ -2327,9 +2341,13 @@ private fun SummaryParityPanel(
     session: OffSeasonSession,
     upcomingPlan: SeasonSchedulePlan?,
     jobSecurityState: JobSecurityLegacyState,
+    realignmentState: RealignmentPlayoffState,
+    openExpansionCitiesCount: Int,
     isReviewMode: Boolean,
     onOpenSchedule: () -> Unit,
     onOpenAnnualReview: () -> Unit,
+    onOpenRealignmentPlayoffs: () -> Unit,
+    onOpenMultiTeamExpansion: () -> Unit,
     onFinalize: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -2593,6 +2611,98 @@ private fun SummaryParityPanel(
                                 .testTag("btn_summary_open_annual_review")
                         ) {
                             Text(if (pendingRev != null) "Ratify" else "Review", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            run {
+                val warnCount = realignmentState.warnings.size
+                val accent = if (warnCount > 0) CrimsonAlert else CyanAccent
+                Surface(
+                    color = accent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("card_summary_realignment_playoffs")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "REALIGNMENT & PLAYOFF FORMAT",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = accent
+                            )
+                            Text(
+                                text = "${realignmentState.divisions.size} Divs • ${realignmentState.selectedPlayoffPreset.title}" +
+                                    if (warnCount > 0) " • $warnCount Warnings" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenRealignmentPlayoffs,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_open_realignment_playoffs_offseason")
+                        ) {
+                            Text("Configure", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (openExpansionCitiesCount >= 2) {
+                Surface(
+                    color = GoldPrimary.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("card_summary_multi_team_expansion")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "SIMULTANEOUS MULTI-TEAM EXPANSION",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = GoldPrimary
+                            )
+                            Text(
+                                text = "Onboard 2–4 expansion franchises via protection rules & 10-round snake draft.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onOpenMultiTeamExpansion,
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_offseason_launch_multi_expansion")
+                        ) {
+                            Text("Expand", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 12.sp)
                         }
                     }
                 }

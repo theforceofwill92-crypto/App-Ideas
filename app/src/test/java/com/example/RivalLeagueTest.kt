@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.LeagueRepository
 import com.example.model.*
+import com.example.ui.components.RivalMergerNegotiationModal
 import com.example.ui.components.RivalWatchModal
 import com.example.ui.theme.MyApplicationTheme
 import com.example.viewmodel.LeagueViewModel
@@ -215,7 +216,16 @@ class RivalLeagueTest {
                         unionHappinessPct = state.unionAgreement.unionSatisfaction,
                         freeAgentPoolSize = state.freeAgentPool.size,
                         onExecuteAction = { action -> vm.performRivalWatchAction(action) },
+                        onOpenMergerNegotiation = { vm.openMergerNegotiationModal(true) },
                         onDismiss = { vm.openRivalWatchModal(false) }
+                    )
+                }
+                if (state.showMergerNegotiationModal) {
+                    RivalMergerNegotiationModal(
+                        rivalLeague = state.rivalLeague,
+                        rejectionFeedback = state.lastMergerRejectionFeedback,
+                        onSubmitProposal = { proposal -> vm.submitHistoricalMergerProposal(proposal) },
+                        onDismiss = { vm.openMergerNegotiationModal(false) }
                     )
                 }
             }
@@ -241,27 +251,20 @@ class RivalLeagueTest {
         assertEquals(63L, vm.uiState.value.rivalLeague.capital)
         assertEquals(initialCash - 12L, vm.uiState.value.cashReservesMillions)
 
-        // Execute Propose Merger (-60M -> 3M) then Propose Merger again (<=50M -> folds to 0M)
+        // Open Historical Merger Negotiation Modal via Propose Merger button and ratify AFL-NFL Equal Merger
         composeTestRule.onNodeWithTag("btn_rival_action_PROPOSE_MERGER")
             .performScrollTo()
             .performClick()
         composeTestRule.waitForIdle()
-        assertEquals(3L, vm.uiState.value.rivalLeague.capital)
-        assertTrue(vm.uiState.value.rivalLeague.isActive)
+        composeTestRule.onNodeWithTag("rival_merger_negotiation_modal").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("btn_rival_action_PROPOSE_MERGER")
-            .performScrollTo()
-            .performClick()
+        composeTestRule.onNodeWithTag("btn_submit_merger_proposal").performClick()
         composeTestRule.waitForIdle()
 
         assertFalse(vm.uiState.value.rivalLeague.isActive)
         assertEquals(0L, vm.uiState.value.rivalLeague.capital)
-        composeTestRule.onNodeWithTag("rival_status_badge").assertTextEquals("Folded / Absorbed")
-        composeTestRule.onNodeWithTag("rival_capital_text").assertTextEquals("\$0M")
-
-        // Dismiss modal
-        composeTestRule.onNodeWithTag("btn_close_rival_watch").performClick()
-        composeTestRule.waitForIdle()
+        assertEquals(HistoricalMergerOutcomeType.AFL_NFL_EQUAL_MERGER, vm.uiState.value.rivalLeague.lastMergerOutcomeType)
+        assertFalse(vm.uiState.value.showMergerNegotiationModal)
         assertFalse(vm.uiState.value.showRivalWatchModal)
     }
 }

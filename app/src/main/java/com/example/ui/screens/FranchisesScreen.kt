@@ -132,16 +132,16 @@ fun FranchisesScreen(
                         )
                     }
                     OutlinedButton(
-                        onClick = { showConferenceSummitDialog = true },
+                        onClick = { viewModel.openRealignmentPlayoffsScreen(true) },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
-                            .testTag("btn_open_alignment_summit")
+                            .testTag("btn_open_realignment_playoffs")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = "Realignment",
+                            contentDescription = "Realignment & Playoffs",
                             tint = GoldPrimary,
                             modifier = Modifier.size(16.dp)
                         )
