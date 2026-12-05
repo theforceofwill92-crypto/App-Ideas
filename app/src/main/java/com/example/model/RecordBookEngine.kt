@@ -235,6 +235,12 @@ object RecordBookEngine {
             tertiaryShort = "AST", tertiaryFull = "Key Passes / Assists",
             defenseShort = "INT+SV", defenseFull = "Defensive Actions"
         )
+        SportType.BASEBALL -> SportStatLabels(
+            primaryShort = "R", primaryFull = "Runs",
+            secondaryShort = "H", secondaryFull = "Hits",
+            tertiaryShort = "RBI", tertiaryFull = "RBIs",
+            defenseShort = "K", defenseFull = "Strikeouts"
+        )
         SportType.HOCKEY -> SportStatLabels(
             primaryShort = "PTS", primaryFull = "Scoring Points",
             secondaryShort = "SOG", secondaryFull = "Shots / Saves",
@@ -339,6 +345,7 @@ object RecordBookEngine {
             SportType.BASKETBALL -> (teamScore * 0.92).roundToInt().coerceAtLeast(activeRoster.size * 5)
             SportType.FOOTBALL -> teamScore
             SportType.SOCCER -> teamScore
+            SportType.BASEBALL -> teamScore
             SportType.HOCKEY -> teamScore
         }
 
@@ -378,6 +385,11 @@ object RecordBookEngine {
                         val extra = if (i == 0 && !activeRoster[i].isInjured && primaryEvents >= 2 && random.nextBoolean()) 1 else 0
                         (g + extra).coerceAtMost(maxOf(1, primaryEvents))
                     }
+                    SportType.BASEBALL -> {
+                        val r = if (random.nextDouble() < (weights[i] / totalWeight) * 1.5 && primaryEvents > 0) 1 else 0
+                        val extra = if (i <= 1 && !activeRoster[i].isInjured && primaryEvents >= 3 && random.nextBoolean()) 1 else 0
+                        (r + extra).coerceAtMost(maxOf(1, primaryEvents))
+                    }
                     else -> 0
                 }
             }
@@ -392,6 +404,7 @@ object RecordBookEngine {
                 SportType.BASKETBALL -> ((24 + ovrBonus * 2 + playoffIntensity + benchMinutesPenalty + random.nextInt(0, 8)) * injScale).roundToInt().coerceIn(10, 44)
                 SportType.FOOTBALL -> ((38 + ovrBonus * 2 + benchMinutesPenalty + random.nextInt(0, 18)) * injScale).roundToInt().coerceIn(14, 60)
                 SportType.SOCCER -> ((68 + ovrBonus * 3 + (benchMinutesPenalty * 2) + random.nextInt(0, 22)) * injScale).roundToInt().coerceIn(18, 90)
+                SportType.BASEBALL -> ((6 + (ovrBonus / 2) + (benchMinutesPenalty / 4) + random.nextInt(1, 4)) * injScale).roundToInt().coerceIn(2, 9)
                 SportType.HOCKEY -> ((15 + ovrBonus + (benchMinutesPenalty / 2) + random.nextInt(0, 8)) * injScale).roundToInt().coerceIn(6, 27)
             }
 
@@ -415,6 +428,7 @@ object RecordBookEngine {
                     ((posBase + ovrBonus * 14 + random.nextInt(0, 85)) * injScale * reboundStatMultiplier).roundToInt().coerceIn(5, 520)
                 }
                 SportType.SOCCER -> ((2 + ovrBonus + random.nextInt(0, 5)) * injScale * reboundStatMultiplier).roundToInt().coerceIn(0, 18)
+                SportType.BASEBALL -> if (player.position in listOf("SP", "RP")) 0 else ((random.nextInt(0, 3) + if (ovrBonus >= 2) 1 else 0) * injScale).roundToInt().coerceIn(0, 4)
                 SportType.HOCKEY -> ((2 + ovrBonus + random.nextInt(0, 6)) * injScale * reboundStatMultiplier).roundToInt().coerceIn(0, 20)
             }
 
@@ -430,6 +444,7 @@ object RecordBookEngine {
                 }
                 SportType.FOOTBALL -> ((1 + (pts / 7) + random.nextInt(0, 3)) * injScale).roundToInt().coerceIn(0, 6)
                 SportType.SOCCER -> ((random.nextInt(0, 3) + if (player.position in listOf("CAM", "WNG", "ST")) 1 else 0) * injScale).roundToInt().coerceIn(0, 4)
+                SportType.BASEBALL -> if (player.position in listOf("SP", "RP")) 0 else ((pts + random.nextInt(0, 3)) * injScale).roundToInt().coerceIn(0, 5)
                 SportType.HOCKEY -> ((random.nextInt(0, 3) + if (ovrBonus >= 3) 1 else 0) * injScale).roundToInt().coerceIn(0, 4)
             }
 
@@ -437,12 +452,18 @@ object RecordBookEngine {
                 SportType.BASKETBALL -> ((random.nextInt(0, 4) + if (player.effectiveOverallRating >= 85) 1 else 0) * injScale * defenseStatMultiplier).roundToInt().coerceIn(0, 10)
                 SportType.FOOTBALL -> ((1 + random.nextInt(0, 4)) * injScale * defenseStatMultiplier).roundToInt().coerceIn(0, 9)
                 SportType.SOCCER -> ((1 + random.nextInt(0, 5)) * injScale * defenseStatMultiplier).roundToInt().coerceIn(0, 11)
+                SportType.BASEBALL -> if (player.position in listOf("SP", "RP")) {
+                    ((4 + ovrBonus + random.nextInt(0, 6)) * injScale * defenseStatMultiplier).roundToInt().coerceIn(1, 14)
+                } else {
+                    (random.nextInt(0, 3) * injScale * defenseStatMultiplier).roundToInt().coerceIn(0, 4)
+                }
                 SportType.HOCKEY -> ((2 + random.nextInt(0, 5)) * injScale * defenseStatMultiplier).roundToInt().coerceIn(0, 12)
             }
 
             val efficiency = when (sportType) {
                 SportType.BASKETBALL -> pts + (rebounds * 1.2).roundToInt() + (assists * 1.5).roundToInt() + (stealsBlocks * 2) + if (teamWon) 5 else 0
                 SportType.FOOTBALL -> (pts * 2) + (rebounds / 12) + (assists * 4) + (stealsBlocks * 3) + if (teamWon) 6 else 0
+                SportType.BASEBALL -> (pts * 5) + (rebounds * 4) + (assists * 4) + (stealsBlocks * 2) + if (teamWon) 5 else 0
                 else -> (pts * 10) + (assists * 7) + (rebounds * 2) + (stealsBlocks * 2) + if (teamWon) 6 else 0
             }
 
@@ -563,6 +584,7 @@ object RecordBookEngine {
             SportType.BASKETBALL -> listOf(38, 340, 4200, 128, 22)
             SportType.FOOTBALL -> listOf(24, 210, 2400, 41, 21)
             SportType.SOCCER -> listOf(3, 18, 195, 5, 4)
+            SportType.BASEBALL -> listOf(4, 24, 310, 12, 8)
             SportType.HOCKEY -> listOf(3, 21, 240, 7, 4)
         }
 
@@ -1277,6 +1299,7 @@ object RecordBookEngine {
                         SportType.BASKETBALL -> (p.overallRating - 62).coerceAtLeast(8).toDouble() + if (idx == 0) 4.0 else 0.0
                         SportType.FOOTBALL -> ((p.overallRating - 70).coerceAtLeast(4) * 0.65)
                         SportType.SOCCER -> ((p.overallRating - 70).coerceAtLeast(3) * 0.07)
+                        SportType.BASEBALL -> ((p.overallRating - 68).coerceAtLeast(3) * 0.085)
                         SportType.HOCKEY -> ((p.overallRating - 70).coerceAtLeast(3) * 0.09)
                     }
                     val totalPts = (basePpg * gp).roundToInt()
@@ -1317,6 +1340,7 @@ object RecordBookEngine {
             return when (sportType) {
                 SportType.BASKETBALL -> (s.ppg * 1.8) + (s.rpg * 1.05) + (s.apg * 1.35) + (s.spg * 2.1) + potwBonus + (winPct * 26.0)
                 SportType.FOOTBALL -> (s.ppg * 2.2) + (s.rpg * 0.08) + (s.apg * 2.4) + (s.spg * 2.5) + potwBonus + (winPct * 28.0)
+                SportType.BASEBALL -> (s.ppg * 8.0) + (s.rpg * 5.0) + (s.apg * 6.0) + (s.spg * 2.5) + potwBonus + (winPct * 26.0)
                 else -> (s.ppg * 14.0) + (s.apg * 10.0) + (s.rpg * 2.0) + (s.spg * 3.0) + potwBonus + (winPct * 26.0)
             }
         }

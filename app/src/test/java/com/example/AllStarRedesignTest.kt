@@ -68,8 +68,18 @@ class AllStarRedesignTest {
         // Advance through Week 7 (ALL_STAR_INTERNATIONAL) to execute real redesigned showcase
         var guard = 0
         while (vm.uiState.value.seasonPhase != SeasonPhase.ALL_STAR_INTERNATIONAL && guard < 12) {
-            if (vm.uiState.value.activeDilemma != null) vm.resolveDilemma(0)
-            if (vm.uiState.value.activeLaborNegotiationOverlay != null) vm.dismissLaborNegotiationOverlay()
+            val s = vm.uiState.value
+            if (s.activeDilemma != null) vm.resolveDilemma(0)
+            if (s.activeLaborNegotiationOverlay != null) vm.dismissLaborNegotiationOverlay()
+            if (s.endorsementCrisis.isModalActive) {
+                vm.resolveEndorsementCrisisChoice(com.example.model.EndorsementCrisisPath.entries.first())
+            }
+            if (s.rsnCrisis.isModalActive) {
+                vm.resolveRsnCrisisChoice(com.example.model.RsnCrisisPath.entries.first())
+            }
+            if (s.seasonScheduleState.activeFlexDemand != null) {
+                vm.resolveNetworkFlexDemand(approve = false, simulateWeekAfter = false)
+            }
             vm.advanceWeek()
             guard++
         }

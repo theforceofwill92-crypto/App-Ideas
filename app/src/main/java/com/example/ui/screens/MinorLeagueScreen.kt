@@ -1188,6 +1188,7 @@ private fun minorPrimaryStatLabel(sportType: SportType): String = when (sportTyp
     SportType.BASKETBALL -> "PPG"
     SportType.FOOTBALL -> "YPG"
     SportType.SOCCER -> "GPG"
+    SportType.BASEBALL -> "RPG"
     SportType.HOCKEY -> "PTS"
 }
 
@@ -1195,6 +1196,7 @@ private fun minorSecondaryStatLabel(sportType: SportType): String = when (sportT
     SportType.BASKETBALL -> "RPG"
     SportType.FOOTBALL -> "TD"
     SportType.SOCCER -> "APG"
+    SportType.BASEBALL -> "HR"
     SportType.HOCKEY -> "AST"
 }
 

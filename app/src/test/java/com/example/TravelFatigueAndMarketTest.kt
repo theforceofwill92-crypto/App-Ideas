@@ -74,16 +74,21 @@ class TravelFatigueAndMarketTest {
 
     @Test
     fun weeklyFatigueMathAppliesShortRestCrossRegionInternationalNormalRestAndBye() {
+        val neutralCoach = HeadCoach(
+            id = "test_neutral_coach",
+            name = "Test Coach",
+            scheme = CoachingScheme.PACE_AND_SPACE
+        )
         val homeEast = InitialLeagueData.getInitialFranchises().first { it.id == "team_nyc" }
-            .copy(region = "East", fatigue = 30)
+            .copy(region = "East", fatigue = 30, headCoach = neutralCoach)
         val awayWest = InitialLeagueData.getInitialFranchises().first { it.id == "team_la" }
-            .copy(region = "West", fatigue = 30)
+            .copy(region = "West", fatigue = 30, headCoach = neutralCoach)
         val sameRegionAway = InitialLeagueData.getInitialFranchises().first { it.id == "team_chicago" }
-            .copy(region = "East", fatigue = 30)
+            .copy(region = "East", fatigue = 30, headCoach = neutralCoach)
         val byeTeam = InitialLeagueData.getInitialFranchises().first { it.id == "team_austin" }
-            .copy(region = "Central", fatigue = 50)
+            .copy(region = "Central", fatigue = 50, headCoach = neutralCoach)
         val intlTeam = InitialLeagueData.getInitialFranchises().first { it.id == "team_vegas" }
-            .copy(region = "International", fatigue = 20)
+            .copy(region = "International", fatigue = 20, headCoach = neutralCoach)
 
         // Short rest (<5d) + Cross-region away: home gets +15 (45), away gets +15 + 10 = +25 (55)
         val shortCrossMatch = GameMatch(

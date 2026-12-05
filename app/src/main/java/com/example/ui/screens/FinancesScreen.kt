@@ -1606,7 +1606,7 @@ fun FinancesScreen(
                                     .testTag("banner_cap_tax_feedback")
                             ) {
                                 Text(
-                                    text = capActionFeedback!!,
+                                    text = capActionFeedback.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -1664,8 +1664,7 @@ fun FinancesScreen(
     }
 
     // Modal: Adjust Ticket Price Dialog
-    if (editingTicketPriceFranchise != null) {
-        val team = editingTicketPriceFranchise!!
+    editingTicketPriceFranchise?.let { team ->
         var tempPrice by remember { mutableStateOf(team.ticketPrice.toFloat()) }
         val pricePreview = remember(tempPrice, team) {
             FanLoyaltyEngine.previewTicketPriceImpact(team, tempPrice.toInt())
@@ -1834,8 +1833,7 @@ fun FinancesScreen(
     }
 
     // Modal: Comprehensive Franchise Financial Statement Dossier
-    if (viewingStatementFranchise != null) {
-        val stmt = viewingStatementFranchise!!
+    viewingStatementFranchise?.let { stmt ->
         val franchise = uiState.franchises.find { it.id == stmt.franchiseId }
 
         Dialog(onDismissRequest = { viewingStatementFranchise = null }) {

@@ -132,7 +132,9 @@ object FreeAgencyEngine {
         seasonYear: Int,
         count: Int = 24,
         excludeNames: Set<String> = emptySet(),
-        seedOffset: Int = 0
+        seedOffset: Int = 0,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED,
+        salaryScaleFactor: Double = 1.0
     ): List<FreeAgentPlayer> {
         val positions = positionsForSport(sportType)
         val usedNames = excludeNames.toMutableSet()
@@ -140,14 +142,12 @@ object FreeAgencyEngine {
         val rng = Random(seasonYear * 97 + sportType.ordinal * 31 + seedOffset * 13)
 
         for (i in 0 until count) {
-            var attempt = 0
-            var name: String
-            do {
-                val fn = firstNames[(i * 3 + seedOffset + attempt + rng.nextInt(firstNames.size)) % firstNames.size]
-                val ln = lastNames[(i * 5 + seedOffset + attempt * 2 + rng.nextInt(lastNames.size)) % lastNames.size]
-                name = "$fn $ln"
-                attempt++
-            } while (!usedNames.add(name) && attempt < 30)
+            val name = ProceduralNamePools.generateUniqueName(
+                playerMakeup = playerMakeup,
+                index = i + seedOffset,
+                random = rng,
+                usedNames = usedNames
+            )
 
             // Distribute realistic OVR tiers: a few top marquee starters, solid rotation veterans, and affordable depth
             val ovr = when {
@@ -164,7 +164,8 @@ object FreeAgencyEngine {
             }.coerceIn(21, 35)
 
             val experience = (age - 20).coerceIn(1, 14)
-            val baseAsking = computeBaseMarketSalary(ovr, age)
+            val rawBaseAsking = computeBaseMarketSalary(ovr, age)
+            val baseAsking = Math.round(rawBaseAsking * salaryScaleFactor).coerceAtLeast(1L)
             val prefYears = computePreferredContractYears(ovr, age)
             val pos = positions[i % positions.size]
             val sportArchetypes = sportType.archetypes
@@ -198,7 +199,9 @@ object FreeAgencyEngine {
         sportType: SportType,
         seasonYear: Int,
         minPoolSize: Int = 18,
-        seedOffset: Int = 1
+        seedOffset: Int = 1,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED,
+        salaryScaleFactor: Double = 1.0
     ): List<FreeAgentPlayer> {
         if (currentPool.size >= minPoolSize) return currentPool.sortedByDescending { it.overallRating }
         val needed = (minPoolSize + 4) - currentPool.size
@@ -208,7 +211,9 @@ object FreeAgencyEngine {
             seasonYear = seasonYear,
             count = needed.coerceAtLeast(4),
             excludeNames = existingNames,
-            seedOffset = seedOffset + currentPool.size + seasonYear
+            seedOffset = seedOffset + currentPool.size + seasonYear,
+            playerMakeup = playerMakeup,
+            salaryScaleFactor = salaryScaleFactor
         )
         return (currentPool + additions).sortedByDescending { it.overallRating }
     }
@@ -241,7 +246,7 @@ object FreeAgencyEngine {
         unionAgreement: LaborUnionAgreement,
         isUrgentDepthNeed: Boolean = false
     ): ContractOfferTerms {
-        val salaryCap = unionAgreement.salaryCapMillions.coerceAtLeast(80L)
+        val salaryCap = unionAgreement.salaryCapMillions.coerceAtLeast(10L)
         val capRoom = salaryCap - team.annualPayrollMillions
         val strictness = ruleBook.salaryCapStrictness
         val oddsPreview = TeamReputationEngine.evaluateFreeAgentSigningOdds(

@@ -1644,11 +1644,31 @@ class LeagueRepository(
                 f.initialValuationMillions?.let { put("initialValuationMillions", it) }
                 put("marketTier", f.normalizedMarketTier)
                 put("region", f.region)
+                put("continentBloc", f.continentBloc)
+                put("timeZoneBelt", f.timeZoneBelt)
                 put("fatigue", f.fatigue.coerceIn(0, 100))
                 put("relocationCount", f.relocationCount)
                 put("lowSpendingSeasons", f.lowSpendingSeasons)
                 put("reputationScore", f.reputationScore)
                 put("lastReputationNote", f.lastReputationNote)
+                put("permanentGenerationalHypeBonus", f.permanentGenerationalHypeBonus)
+                put("headCoach", JSONObject().apply {
+                    put("id", f.headCoach.id)
+                    put("name", f.headCoach.name)
+                    put("scheme", f.headCoach.scheme.name)
+                    put("reputation", f.headCoach.reputation)
+                    put("scandalRisk", f.headCoach.scandalRisk)
+                    put("yearsWithTeam", f.headCoach.yearsWithTeam)
+                    put("isSuspended", f.headCoach.isSuspended)
+                    put("suspendedGamesRemaining", f.headCoach.suspendedGamesRemaining)
+                })
+                put("isLeagueOwned", f.isLeagueOwned)
+                put("ownerScandalRisk", f.ownerScandalRisk)
+                put("tvHypeBonus", f.tvHypeBonus)
+                put("conflictMeter", f.conflictMeter)
+                put("weeksHeld", f.weeksHeld)
+                put("hasBlindTrust", f.hasBlindTrust)
+                put("recusedFromDraftLottery", f.recusedFromDraftLottery)
                 put("ticketPrice", f.ticketPrice)
                 put("annualPayrollMillions", f.annualPayrollMillions)
                 put("localSponsorRevenueMillions", f.localSponsorRevenueMillions)
@@ -1723,6 +1743,15 @@ class LeagueRepository(
                             put("isAssignedToMinorLeague", p.isAssignedToMinorLeague)
                             put("minorLeagueOvrProgress", p.minorLeagueOvrProgress)
                             put("suspendedGamesRemaining", p.suspendedGamesRemaining)
+                            put("draftYear", p.draftYear)
+                            put("draftPick", p.draftPick)
+                            put("isRetired", p.isRetired)
+                            p.retiredYear?.let { put("retiredYear", it) }
+                            put("isGenerational", p.isGenerational)
+                            put("mediaHype", p.mediaHype)
+                            put("isRookieContract", p.isRookieContract)
+                            put("seasonLogs", serializeSeasonLogsJsonArray(p.seasonLogs))
+                            put("milestones", serializeMilestonesJsonArray(p.milestones))
                         }
                     )
                 }
@@ -1744,6 +1773,7 @@ class LeagueRepository(
                             pk.acquiredInWeek?.let { put("acquiredInWeek", it) }
                             pk.acquiredTradeId?.let { put("acquiredTradeId", it) }
                             pk.deferredFromYear?.let { put("deferredFromYear", it) }
+                            put("isForfeited", pk.isForfeited)
                         }
                     )
                 }
@@ -1756,232 +1786,275 @@ class LeagueRepository(
 
     fun deserializeFranchises(json: String, fallbackYear: Int = 2026): List<Franchise> {
         if (json.isBlank()) return InitialLeagueData.getInitialFranchises()
-        val list = mutableListOf<Franchise>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            val ownerGroupId = obj.optString("ownerGroupId", "").ifBlank { "own_${obj.getString("id")}" }
-            val ownerGroupName = obj.getString("ownerName")
-            val ownerType = try { OwnershipType.valueOf(obj.getString("ownerType")) } catch (e: Exception) { OwnershipType.TECH_BILLIONAIRE }
-            val fallbackOwner = OwnerGovernanceEngine.defaultOwnerForGroup(ownerGroupId, ownerGroupName, ownerType)
-            val restoredPrimaryOwner = if (obj.has("primaryOwnerName") && obj.has("primaryOwnerArchetype")) {
-                val restoredArch = runCatching {
-                    OwnerArchetype.valueOf(obj.optString("primaryOwnerArchetype", fallbackOwner.archetype.name))
-                }.getOrDefault(fallbackOwner.archetype)
-                FranchiseOwner(
-                    id = obj.optString("primaryOwnerId", fallbackOwner.id),
-                    fullName = obj.optString("primaryOwnerName", fallbackOwner.fullName),
-                    roleTitle = obj.optString("primaryOwnerRole", fallbackOwner.roleTitle),
-                    backgroundBio = obj.optString("primaryOwnerBio", fallbackOwner.backgroundBio),
-                    archetype = restoredArch,
-                    seatWeight = obj.optInt("primaryOwnerSeatWeight", 1).coerceAtLeast(1)
-                )
-            } else {
-                fallbackOwner
-            }
-            val owner = OwnershipGroup(
-                id = ownerGroupId,
-                name = ownerGroupName,
-                type = ownerType,
-                netWorthBillions = obj.optDouble("ownerNetWorth", 5.0),
-                ownerApproval = obj.optInt("ownerApproval", 80),
-                primaryOwner = restoredPrimaryOwner
-            )
-            val cityName = obj.getString("cityName")
-            val defaultGeo = InitialLeagueData.getGeographicAlignment(cityName)
-            val conf = try {
-                Conference.valueOf(obj.optString("conference", defaultGeo.first.name))
-            } catch (e: Exception) {
-                defaultGeo.first
-            }
-            val div = try {
-                Division.valueOf(obj.optString("division", defaultGeo.second.name))
-            } catch (e: Exception) {
-                defaultGeo.second
-            }
-            val ongoingProjects = mutableListOf<FacilityProject>()
-            val projectsArray = obj.optJSONArray("facilityProjects")
-            if (projectsArray != null) {
-                for (pIdx in 0 until projectsArray.length()) {
-                    val pObj = projectsArray.optJSONObject(pIdx) ?: continue
-                    val fType = try {
-                        FacilityType.valueOf(pObj.optString("type", FacilityType.STADIUM_SEATING.name))
-                    } catch (_: Exception) {
-                        FacilityType.STADIUM_SEATING
-                    }
-                    ongoingProjects.add(
-                        FacilityProject(
-                            id = pObj.optString("id", "proj_${pIdx}"),
-                            franchiseId = pObj.optString("franchiseId", obj.getString("id")),
-                            type = fType,
-                            targetTier = pObj.optInt("targetTier", 2),
-                            projectName = pObj.optString("projectName", fType.title),
-                            costMillions = pObj.optLong("costMillions", 15L),
-                            totalWeeks = pObj.optInt("totalWeeks", 2),
-                            remainingWeeks = pObj.optInt("remainingWeeks", 1),
-                            seatingCapacityGain = pObj.optInt("seatingCapacityGain", 0),
-                            annualSponsorGainMillions = pObj.optLong("annualSponsorGainMillions", 0L),
-                            rosterOvrGain = pObj.optInt("rosterOvrGain", 0),
-                            valuationBoostMillions = pObj.optLong("valuationBoostMillions", 20L),
-                            loyaltyGain = pObj.optInt("loyaltyGain", 1)
-                        )
+        return try {
+            val list = mutableListOf<Franchise>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val fId = obj.optString("id", "").ifBlank { "franchise_$i" }
+                val fNickname = obj.optString("nickname", "Club $i").ifBlank { "Club $i" }
+                val cityName = obj.optString("cityName", "Metro City").ifBlank { "Metro City" }
+                val ownerGroupId = obj.optString("ownerGroupId", "").ifBlank { "own_$fId" }
+                val ownerGroupName = obj.optString("ownerName", "Ownership Group").ifBlank { "Ownership Group" }
+                val ownerType = try { OwnershipType.valueOf(obj.optString("ownerType", "")) } catch (e: Exception) { OwnershipType.TECH_BILLIONAIRE }
+                val fallbackOwner = OwnerGovernanceEngine.defaultOwnerForGroup(ownerGroupId, ownerGroupName, ownerType)
+                val restoredPrimaryOwner = if (obj.has("primaryOwnerName") && obj.has("primaryOwnerArchetype")) {
+                    val restoredArch = runCatching {
+                        OwnerArchetype.valueOf(obj.optString("primaryOwnerArchetype", fallbackOwner.archetype.name))
+                    }.getOrDefault(fallbackOwner.archetype)
+                    FranchiseOwner(
+                        id = obj.optString("primaryOwnerId", fallbackOwner.id),
+                        fullName = obj.optString("primaryOwnerName", fallbackOwner.fullName),
+                        roleTitle = obj.optString("primaryOwnerRole", fallbackOwner.roleTitle),
+                        backgroundBio = obj.optString("primaryOwnerBio", fallbackOwner.backgroundBio),
+                        archetype = restoredArch,
+                        seatWeight = obj.optInt("primaryOwnerSeatWeight", 1).coerceAtLeast(1)
                     )
+                } else {
+                    fallbackOwner
                 }
-            }
-            val restoredFacilities = FranchiseFacilities(
-                stadiumTier = obj.optInt("facilityStadiumTier", 1).coerceIn(1, 5),
-                trainingTier = obj.optInt("facilityTrainingTier", 1).coerceIn(1, 5),
-                luxurySuitesTier = obj.optInt("facilitySuitesTier", 1).coerceIn(1, 5),
-                cumulativeInvestedMillions = obj.optLong("facilityInvested", 0L),
-                accumulatedFacilityValueMillions = obj.optLong("facilityAccumulatedValue", 0L),
-                ongoingProjects = ongoingProjects,
-                completedUpgradesCount = obj.optInt("facilityCompletedCount", 0)
-            )
-            val primaryHex = obj.getLong("colorHex")
-            val secondaryHex = obj.optLong(
-                "secondaryColorHex",
-                FranchiseIdentityEngine.defaultSecondaryFor(primaryHex)
-            ).let {
-                if (it == primaryHex) FranchiseIdentityEngine.defaultSecondaryFor(primaryHex) else it
-            }
-            val fanBaseVal = obj.getDouble("fanBaseMillions")
-            val initVal = obj.optLong("initialValuationMillions", 0L).takeIf { it > 0L }
-            val (fallbackTier, fallbackRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
-                cityName = cityName,
-                conference = conf,
-                division = div,
-                fanBaseMillions = fanBaseVal,
-                isInternational = conf.isContinentalInternational,
-                initialValuationMillions = initVal
-            )
-            val restoredMarketTier = if (obj.has("marketTier")) {
-                TravelFatigueMarketEngine.normalizeMarketTier(obj.optInt("marketTier", fallbackTier))
-            } else fallbackTier
-            val restoredRegion = if (obj.has("region")) {
-                TravelFatigueMarketEngine.normalizeRegion(
-                    rawRegion = obj.optString("region", fallbackRegion),
-                    cityName = cityName,
-                    conference = conf
+                val owner = OwnershipGroup(
+                    id = ownerGroupId,
+                    name = ownerGroupName,
+                    type = ownerType,
+                    netWorthBillions = obj.optDouble("ownerNetWorth", 5.0),
+                    ownerApproval = obj.optInt("ownerApproval", 80),
+                    primaryOwner = restoredPrimaryOwner
                 )
-            } else fallbackRegion
-            val restoredFatigue = obj.optInt("fatigue", 0).coerceIn(0, 100)
-            list.add(
-                Franchise(
-                    id = obj.getString("id"),
-                    cityId = obj.getString("cityId"),
+                val defaultGeo = InitialLeagueData.getGeographicAlignment(cityName)
+                val conf = try {
+                    Conference.valueOf(obj.optString("conference", defaultGeo.first.name))
+                } catch (e: Exception) {
+                    defaultGeo.first
+                }
+                val div = try {
+                    Division.valueOf(obj.optString("division", defaultGeo.second.name))
+                } catch (e: Exception) {
+                    defaultGeo.second
+                }
+                val ongoingProjects = mutableListOf<FacilityProject>()
+                val projectsArray = obj.optJSONArray("facilityProjects")
+                if (projectsArray != null) {
+                    for (pIdx in 0 until projectsArray.length()) {
+                        val pObj = projectsArray.optJSONObject(pIdx) ?: continue
+                        val fType = try {
+                            FacilityType.valueOf(pObj.optString("type", FacilityType.STADIUM_SEATING.name))
+                        } catch (_: Exception) {
+                            FacilityType.STADIUM_SEATING
+                        }
+                        ongoingProjects.add(
+                            FacilityProject(
+                                id = pObj.optString("id", "proj_${pIdx}"),
+                                franchiseId = pObj.optString("franchiseId", fId),
+                                type = fType,
+                                targetTier = pObj.optInt("targetTier", 2),
+                                projectName = pObj.optString("projectName", fType.title),
+                                costMillions = pObj.optLong("costMillions", 15L),
+                                totalWeeks = pObj.optInt("totalWeeks", 2),
+                                remainingWeeks = pObj.optInt("remainingWeeks", 1),
+                                seatingCapacityGain = pObj.optInt("seatingCapacityGain", 0),
+                                annualSponsorGainMillions = pObj.optLong("annualSponsorGainMillions", 0L),
+                                rosterOvrGain = pObj.optInt("rosterOvrGain", 0),
+                                valuationBoostMillions = pObj.optLong("valuationBoostMillions", 20L),
+                                loyaltyGain = pObj.optInt("loyaltyGain", 1)
+                            )
+                        )
+                    }
+                }
+                val restoredFacilities = FranchiseFacilities(
+                    stadiumTier = obj.optInt("facilityStadiumTier", 1).coerceIn(1, 5),
+                    trainingTier = obj.optInt("facilityTrainingTier", 1).coerceIn(1, 5),
+                    luxurySuitesTier = obj.optInt("facilitySuitesTier", 1).coerceIn(1, 5),
+                    cumulativeInvestedMillions = obj.optLong("facilityInvested", 0L),
+                    accumulatedFacilityValueMillions = obj.optLong("facilityAccumulatedValue", 0L),
+                    ongoingProjects = ongoingProjects,
+                    completedUpgradesCount = obj.optInt("facilityCompletedCount", 0)
+                )
+                val primaryHex = obj.optLong("colorHex", 0xFF1D428AL)
+                val secondaryHex = obj.optLong(
+                    "secondaryColorHex",
+                    FranchiseIdentityEngine.defaultSecondaryFor(primaryHex)
+                ).let {
+                    if (it == primaryHex) FranchiseIdentityEngine.defaultSecondaryFor(primaryHex) else it
+                }
+                val fanBaseVal = obj.optDouble("fanBaseMillions", 4.5).let { if (it.isNaN()) 4.5 else it }
+                val fRating = obj.optInt("rosterRating", 78).coerceIn(40, 99)
+                val initVal = obj.optLong("initialValuationMillions", 0L).takeIf { it > 0L }
+                val (fallbackTier, fallbackRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
                     cityName = cityName,
-                    nickname = obj.getString("nickname"),
-                    colorHex = primaryHex,
-                    secondaryColorHex = secondaryHex,
-                    ownership = owner,
                     conference = conf,
                     division = div,
-                    divisionId = obj.optString("divisionId", div.name).ifBlank { div.name },
-                    rosterRating = obj.getInt("rosterRating"),
-                    fanBaseMillions = obj.getDouble("fanBaseMillions"),
-                    fanMorale = obj.getInt("fanMorale"),
-                    teamMorale = obj.optInt("teamMorale", 78).coerceIn(10, 99),
-                    stadiumCapacity = obj.getInt("stadiumCapacity"),
-                    stadiumAge = obj.optInt("stadiumAge", 14).coerceAtLeast(0),
-                    stadiumCondition = obj.optInt("stadiumCondition", 78).coerceIn(0, 100),
-                    stadium = TeamStadium(
-                        sponsorName = obj.optString("stadiumSponsorName", "").takeIf { it.isNotBlank() },
-                        sponsorTier = obj.optInt("stadiumSponsorTier", 0).coerceIn(0, 3),
-                        sponsorYearsLeft = obj.optInt("stadiumSponsorYearsLeft", 0).coerceAtLeast(0),
-                        namingRightsRevenue = obj.optLong("stadiumNamingRightsRevenue", 0L).coerceAtLeast(0L)
-                    ),
-                    relocationCount = obj.optInt("relocationCount", 0).coerceAtLeast(0),
-                    lowSpendingSeasons = obj.optInt("lowSpendingSeasons", 0).coerceAtLeast(0),
-                    reputationScore = obj.optInt("reputationScore", 78).coerceIn(10, 99),
-                    lastReputationNote = obj.optString(
-                        "lastReputationNote",
-                        "Balanced ownership investment and market stability."
-                    ),
-                    initialValuationMillions = initVal,
-                    marketTier = restoredMarketTier,
-                    region = restoredRegion,
-                    fatigue = restoredFatigue,
-                    ticketPrice = obj.getInt("ticketPrice"),
-                    annualPayrollMillions = obj.getLong("annualPayrollMillions"),
-                    localSponsorRevenueMillions = obj.getLong("localSponsorRevenueMillions"),
-                    wins = obj.getInt("wins"),
-                    losses = obj.getInt("losses"),
-                    pointsFor = obj.getInt("pointsFor"),
-                    pointsAgainst = obj.getInt("pointsAgainst"),
-                    championships = obj.getInt("championships"),
-                    fanLoyalty = obj.optInt("fanLoyalty", 75),
-                    activeFranchiseCampaign = obj.optString("activeCampaignType", "").takeIf { it.isNotBlank() }?.let { typeName ->
-                        try {
-                            ActiveFranchiseCampaign(
-                                type = FranchiseMarketingCampaignType.valueOf(typeName),
-                                remainingWeeks = obj.optInt("activeCampaignWeeks", 1),
-                                totalLoyaltyGained = obj.optInt("activeCampaignGained", 0)
-                            )
-                        } catch (_: Exception) { null }
-                    },
-                    facilities = restoredFacilities,
-                    roster = run {
-                        val rosterArray = obj.optJSONArray("roster")
-                        val fId = obj.getString("id")
-                        val fRating = obj.getInt("rosterRating")
-                        if (rosterArray != null && rosterArray.length() > 0) {
-                            (0 until rosterArray.length()).mapNotNull { rIdx ->
-                                val pObj = rosterArray.optJSONObject(rIdx) ?: return@mapNotNull null
-                                val ovr = pObj.optInt("overallRating", 75)
-                                RosterPlayer(
-                                    id = pObj.optString("id", "player_${fId}_$rIdx"),
-                                    name = pObj.optString("name", "Roster Player"),
-                                    franchiseId = pObj.optString("franchiseId", fId),
-                                    position = pObj.optString("position", "SG"),
-                                    overallRating = ovr,
-                                    potentialRating = pObj.optInt("potentialRating", (ovr + 6).coerceIn(ovr, 99)).coerceIn(ovr, 99),
-                                    age = pObj.optInt("age", 25),
-                                    salaryMillions = pObj.optLong("salaryMillions", 5L),
-                                    contractYearsRemaining = pObj.optInt("contractYearsRemaining", 1),
-                                    archetype = pObj.optString("archetype", "Rotation Contributor"),
-                                    depthOrder = pObj.optInt("depthOrder", rIdx),
-                                    isStarter = pObj.optBoolean("isStarter", rIdx < 5),
-                                    isAssignedToMinorLeague = pObj.optBoolean("isAssignedToMinorLeague", false),
-                                    minorLeagueOvrProgress = pObj.optInt("minorLeagueOvrProgress", 0),
-                                    suspendedGamesRemaining = pObj.optInt("suspendedGamesRemaining", 0)
-                                )
-                            }
-                        } else {
-                            TradeEngine.generateDefaultRosterForFranchise(fId, cityName, SportType.BASKETBALL, fRating)
-                        }
-                    },
-                    draftPicks = run {
-                        val picksArray = obj.optJSONArray("draftPicks")
-                        val fId = obj.getString("id")
-                        val fNickname = obj.getString("nickname")
-                        val fFullName = "$cityName $fNickname"
-                        if (picksArray != null && picksArray.length() > 0) {
-                            (0 until picksArray.length()).mapNotNull { pkIdx ->
-                                val pkObj = picksArray.optJSONObject(pkIdx) ?: return@mapNotNull null
-                                DraftPick(
-                                    id = pkObj.optString("id", "pick_${fId}_${fallbackYear}_$pkIdx"),
-                                    year = pkObj.optInt("year", fallbackYear),
-                                    round = pkObj.optInt("round", 1),
-                                    originalFranchiseId = pkObj.optString("originalFranchiseId", fId),
-                                    originalFranchiseName = pkObj.optString("originalFranchiseName", fFullName),
-                                    currentFranchiseId = pkObj.optString("currentFranchiseId", fId),
-                                    isProtected = pkObj.optBoolean("isProtected", false),
-                                    protectionDescription = pkObj.optString("protectionDescription", "Unprotected"),
-                                    acquiredFromFranchiseId = pkObj.optString("acquiredFromFranchiseId", "").ifBlank { null },
-                                    acquiredFromFranchiseName = pkObj.optString("acquiredFromFranchiseName", "").ifBlank { null },
-                                    acquiredInWeek = if (pkObj.has("acquiredInWeek")) pkObj.optInt("acquiredInWeek") else null,
-                                    acquiredTradeId = pkObj.optString("acquiredTradeId", "").ifBlank { null },
-                                    deferredFromYear = if (pkObj.has("deferredFromYear")) pkObj.optInt("deferredFromYear") else null
-                                )
-                            }
-                        } else {
-                            TradeEngine.generateDefaultDraftPicksForFranchise(fId, fFullName, fallbackYear)
-                        }
-                    }
+                    fanBaseMillions = fanBaseVal,
+                    isInternational = conf.isContinentalInternational,
+                    initialValuationMillions = initVal
                 )
-            )
+                val restoredMarketTier = if (obj.has("marketTier")) {
+                    TravelFatigueMarketEngine.normalizeMarketTier(obj.optInt("marketTier", fallbackTier))
+                } else fallbackTier
+                val restoredRegion = if (obj.has("region")) {
+                    TravelFatigueMarketEngine.normalizeRegion(
+                        rawRegion = obj.optString("region", fallbackRegion),
+                        cityName = cityName,
+                        conference = conf
+                    )
+                } else fallbackRegion
+                val restoredBloc = obj.optString(
+                    "continentBloc",
+                    TravelFatigueMarketEngine.inferContinentBloc(cityName, conference = conf)
+                ).ifBlank { TravelFatigueMarketEngine.inferContinentBloc(cityName, conference = conf) }
+                val restoredTz = obj.optString(
+                    "timeZoneBelt",
+                    TravelFatigueMarketEngine.inferTimeZoneBelt(cityName, restoredBloc)
+                ).ifBlank { TravelFatigueMarketEngine.inferTimeZoneBelt(cityName, restoredBloc) }
+                val restoredFatigue = obj.optInt("fatigue", 0).coerceIn(0, 100)
+                list.add(
+                    Franchise(
+                        id = fId,
+                        cityId = obj.optString("cityId", "city_$i"),
+                        cityName = cityName,
+                        nickname = fNickname,
+                        colorHex = primaryHex,
+                        secondaryColorHex = secondaryHex,
+                        ownership = owner,
+                        conference = conf,
+                        division = div,
+                        divisionId = obj.optString("divisionId", div.name).ifBlank { div.name },
+                        rosterRating = fRating,
+                        fanBaseMillions = fanBaseVal,
+                        fanMorale = obj.optInt("fanMorale", 75),
+                        teamMorale = obj.optInt("teamMorale", 78).coerceIn(10, 99),
+                        stadiumCapacity = obj.optInt("stadiumCapacity", 19500),
+                        stadiumAge = obj.optInt("stadiumAge", 14).coerceAtLeast(0),
+                        stadiumCondition = obj.optInt("stadiumCondition", 78).coerceIn(0, 100),
+                        stadium = TeamStadium(
+                            sponsorName = obj.optString("stadiumSponsorName", "").takeIf { it.isNotBlank() },
+                            sponsorTier = obj.optInt("stadiumSponsorTier", 0).coerceIn(0, 3),
+                            sponsorYearsLeft = obj.optInt("stadiumSponsorYearsLeft", 0).coerceAtLeast(0),
+                            namingRightsRevenue = obj.optLong("stadiumNamingRightsRevenue", 0L).coerceAtLeast(0L)
+                        ),
+                        relocationCount = obj.optInt("relocationCount", 0).coerceAtLeast(0),
+                        lowSpendingSeasons = obj.optInt("lowSpendingSeasons", 0).coerceAtLeast(0),
+                        reputationScore = obj.optInt("reputationScore", 78).coerceIn(10, 99),
+                        lastReputationNote = obj.optString(
+                            "lastReputationNote",
+                            "Balanced ownership investment and market stability."
+                        ),
+                        initialValuationMillions = initVal,
+                        marketTier = restoredMarketTier,
+                        region = restoredRegion,
+                        continentBloc = restoredBloc,
+                        timeZoneBelt = restoredTz,
+                        fatigue = restoredFatigue,
+                        permanentGenerationalHypeBonus = obj.optInt("permanentGenerationalHypeBonus", 0).coerceAtLeast(0),
+                        headCoach = obj.optJSONObject("headCoach")?.let { hc ->
+                            HeadCoach(
+                                id = hc.optString("id", "coach_$fId"),
+                                name = hc.optString("name", "Head Coach"),
+                                scheme = CoachingScheme.fromKey(hc.optString("scheme", "PACE_AND_SPACE")),
+                                reputation = hc.optInt("reputation", 75).coerceIn(15, 99),
+                                scandalRisk = hc.optInt("scandalRisk", 20).coerceIn(5, 95),
+                                yearsWithTeam = hc.optInt("yearsWithTeam", 1).coerceAtLeast(1),
+                                isSuspended = hc.optBoolean("isSuspended", false),
+                                suspendedGamesRemaining = hc.optInt("suspendedGamesRemaining", 0).coerceAtLeast(0)
+                            )
+                        } ?: HeadCoachEngine.defaultCoachFor(fId, fRating),
+                        isLeagueOwned = obj.optBoolean("isLeagueOwned", false),
+                        ownerScandalRisk = obj.optInt("ownerScandalRisk", 18).coerceIn(0, 99),
+                        tvHypeBonus = obj.optInt("tvHypeBonus", 0).coerceAtLeast(0),
+                        conflictMeter = obj.optDouble("conflictMeter", 0.0).let { if (it.isNaN()) 0.0 else it.coerceIn(0.0, 100.0) },
+                        weeksHeld = obj.optInt("weeksHeld", 0).coerceAtLeast(0),
+                        hasBlindTrust = obj.optBoolean("hasBlindTrust", false),
+                        recusedFromDraftLottery = obj.optBoolean("recusedFromDraftLottery", false),
+                        ticketPrice = obj.optInt("ticketPrice", 85),
+                        annualPayrollMillions = obj.optLong("annualPayrollMillions", 110L),
+                        localSponsorRevenueMillions = obj.optLong("localSponsorRevenueMillions", 24L),
+                        wins = obj.optInt("wins", 0),
+                        losses = obj.optInt("losses", 0),
+                        pointsFor = obj.optInt("pointsFor", 0),
+                        pointsAgainst = obj.optInt("pointsAgainst", 0),
+                        championships = obj.optInt("championships", 0),
+                        fanLoyalty = obj.optInt("fanLoyalty", 75),
+                        activeFranchiseCampaign = obj.optString("activeCampaignType", "").takeIf { it.isNotBlank() }?.let { typeName ->
+                            try {
+                                ActiveFranchiseCampaign(
+                                    type = FranchiseMarketingCampaignType.valueOf(typeName),
+                                    remainingWeeks = obj.optInt("activeCampaignWeeks", 1),
+                                    totalLoyaltyGained = obj.optInt("activeCampaignGained", 0)
+                                )
+                            } catch (_: Exception) { null }
+                        },
+                        facilities = restoredFacilities,
+                        roster = run {
+                            val rosterArray = obj.optJSONArray("roster")
+                            if (rosterArray != null && rosterArray.length() > 0) {
+                                (0 until rosterArray.length()).mapNotNull { rIdx ->
+                                    val pObj = rosterArray.optJSONObject(rIdx) ?: return@mapNotNull null
+                                    val ovr = pObj.optInt("overallRating", 75)
+                                    RosterPlayer(
+                                        id = pObj.optString("id", "player_${fId}_$rIdx"),
+                                        name = pObj.optString("name", "Roster Player"),
+                                        franchiseId = pObj.optString("franchiseId", fId),
+                                        position = pObj.optString("position", "SG"),
+                                        overallRating = ovr,
+                                        potentialRating = pObj.optInt("potentialRating", (ovr + 6).coerceIn(ovr, 99)).coerceIn(ovr, 99),
+                                        age = pObj.optInt("age", 25),
+                                        salaryMillions = pObj.optLong("salaryMillions", 5L),
+                                        contractYearsRemaining = pObj.optInt("contractYearsRemaining", 1),
+                                        archetype = pObj.optString("archetype", "Rotation Contributor"),
+                                        depthOrder = pObj.optInt("depthOrder", rIdx),
+                                        isStarter = pObj.optBoolean("isStarter", rIdx < 5),
+                                        isAssignedToMinorLeague = pObj.optBoolean("isAssignedToMinorLeague", false),
+                                        minorLeagueOvrProgress = pObj.optInt("minorLeagueOvrProgress", 0),
+                                        suspendedGamesRemaining = pObj.optInt("suspendedGamesRemaining", 0),
+                                        draftYear = pObj.optInt("draftYear", (fallbackYear - (pObj.optInt("age", 25) - 20).coerceIn(0, 14)).coerceAtLeast(2012)),
+                                        draftPick = pObj.optInt("draftPick", 0),
+                                        seasonLogs = deserializeSeasonLogsJsonArray(pObj.optJSONArray("seasonLogs")),
+                                        milestones = deserializeMilestonesJsonArray(pObj.optJSONArray("milestones")),
+                                        isRetired = pObj.optBoolean("isRetired", false),
+                                        retiredYear = if (pObj.has("retiredYear")) pObj.optInt("retiredYear") else null,
+                                        isGenerational = pObj.optBoolean("isGenerational", false),
+                                        mediaHype = pObj.optInt("mediaHype", 55),
+                                        isRookieContract = pObj.optBoolean("isRookieContract", false)
+                                    )
+                                }
+                            } else {
+                                TradeEngine.generateDefaultRosterForFranchise(fId, cityName, SportType.BASKETBALL, fRating)
+                            }
+                        },
+                        draftPicks = run {
+                            val picksArray = obj.optJSONArray("draftPicks")
+                            val fFullName = "$cityName $fNickname"
+                            if (picksArray != null && picksArray.length() > 0) {
+                                (0 until picksArray.length()).mapNotNull { pkIdx ->
+                                    val pkObj = picksArray.optJSONObject(pkIdx) ?: return@mapNotNull null
+                                    DraftPick(
+                                        id = pkObj.optString("id", "pick_${fId}_${fallbackYear}_$pkIdx"),
+                                        year = pkObj.optInt("year", fallbackYear),
+                                        round = pkObj.optInt("round", 1),
+                                        originalFranchiseId = pkObj.optString("originalFranchiseId", fId),
+                                        originalFranchiseName = pkObj.optString("originalFranchiseName", fFullName),
+                                        currentFranchiseId = pkObj.optString("currentFranchiseId", fId),
+                                        isProtected = pkObj.optBoolean("isProtected", false),
+                                        protectionDescription = pkObj.optString("protectionDescription", "Unprotected"),
+                                        acquiredFromFranchiseId = pkObj.optString("acquiredFromFranchiseId", "").ifBlank { null },
+                                        acquiredFromFranchiseName = pkObj.optString("acquiredFromFranchiseName", "").ifBlank { null },
+                                        acquiredInWeek = if (pkObj.has("acquiredInWeek")) pkObj.optInt("acquiredInWeek") else null,
+                                        acquiredTradeId = pkObj.optString("acquiredTradeId", "").ifBlank { null },
+                                        deferredFromYear = if (pkObj.has("deferredFromYear")) pkObj.optInt("deferredFromYear") else null,
+                                        isForfeited = pkObj.optBoolean("isForfeited", false)
+                                    )
+                                }
+                            } else {
+                                TradeEngine.generateDefaultDraftPicksForFranchise(fId, fFullName, fallbackYear)
+                            }
+                        }
+                    )
+                )
+            }
+            if (list.isEmpty()) InitialLeagueData.getInitialFranchises() else list
+        } catch (_: Exception) {
+            InitialLeagueData.getInitialFranchises()
         }
-        return list
     }
 
     private fun serializeCities(list: List<MarketCity>): String {
@@ -2018,38 +2091,42 @@ class LeagueRepository(
 
     fun deserializeCities(json: String): List<MarketCity> {
         if (json.isBlank()) return InitialLeagueData.getDefaultCities()
-        val list = mutableListOf<MarketCity>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            list.add(
-                MarketCity(
-                    id = obj.getString("id"),
-                    name = obj.getString("name"),
-                    country = obj.getString("country"),
-                    region = obj.getString("region"),
-                    populationMillions = obj.getDouble("populationMillions"),
-                    tier = try { MarketTier.valueOf(obj.getString("tier")) } catch (e: Exception) { MarketTier.TIER_1_MEGA },
-                    annualGrowthRatePct = obj.getDouble("annualGrowthRatePct"),
-                    sportsAppetite = obj.getInt("sportsAppetite"),
-                    medianIncomeK = obj.getInt("medianIncomeK"),
-                    isInternational = obj.getBoolean("isInternational"),
-                    hasFranchise = obj.getBoolean("hasFranchise"),
-                    expansionFeeMillions = obj.getLong("expansionFeeMillions"),
-                    digitalStreamingIndex = obj.optInt("digitalStreamingIndex", 86),
-                    localSponsorDepthMillions = obj.optLong("localSponsorDepthMillions", 38L),
-                    arenaName = obj.optString("arenaName", "Metropolitan Arena"),
-                    arenaCapacity = obj.optInt("arenaCapacity", 21000),
-                    competingMajorTeamsCount = obj.optInt("competingMajorTeamsCount", 2),
-                    arenaReadinessStatus = obj.optString("arenaReadinessStatus", "Turnkey Modern Arena"),
-                    investorGroupProfile = obj.optString("investorGroupProfile", "Regional Investment Consortium"),
-                    hasBuiltExpansionArena = obj.optBoolean("hasBuiltExpansionArena", false),
-                    arenaBuildCostSpentMillions = obj.optLong("arenaBuildCostSpentMillions", 0L),
-                    expansionArenaTierName = obj.optString("expansionArenaTierName", "")
+        return try {
+            val list = mutableListOf<MarketCity>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                list.add(
+                    MarketCity(
+                        id = obj.optString("id", "city_$i").ifBlank { "city_$i" },
+                        name = obj.optString("name", "Market $i").ifBlank { "Market $i" },
+                        country = obj.optString("country", "USA"),
+                        region = obj.optString("region", "East"),
+                        populationMillions = obj.optDouble("populationMillions", 2.5).let { if (it.isNaN()) 2.5 else it },
+                        tier = try { MarketTier.valueOf(obj.optString("tier", "")) } catch (e: Exception) { MarketTier.TIER_1_MEGA },
+                        annualGrowthRatePct = obj.optDouble("annualGrowthRatePct", 2.0).let { if (it.isNaN()) 2.0 else it },
+                        sportsAppetite = obj.optInt("sportsAppetite", 75),
+                        medianIncomeK = obj.optInt("medianIncomeK", 70),
+                        isInternational = obj.optBoolean("isInternational", false),
+                        hasFranchise = obj.optBoolean("hasFranchise", false),
+                        expansionFeeMillions = obj.optLong("expansionFeeMillions", 250L),
+                        digitalStreamingIndex = obj.optInt("digitalStreamingIndex", 86),
+                        localSponsorDepthMillions = obj.optLong("localSponsorDepthMillions", 38L),
+                        arenaName = obj.optString("arenaName", "Metropolitan Arena"),
+                        arenaCapacity = obj.optInt("arenaCapacity", 21000),
+                        competingMajorTeamsCount = obj.optInt("competingMajorTeamsCount", 2),
+                        arenaReadinessStatus = obj.optString("arenaReadinessStatus", "Turnkey Modern Arena"),
+                        investorGroupProfile = obj.optString("investorGroupProfile", "Regional Investment Consortium"),
+                        hasBuiltExpansionArena = obj.optBoolean("hasBuiltExpansionArena", false),
+                        arenaBuildCostSpentMillions = obj.optLong("arenaBuildCostSpentMillions", 0L),
+                        expansionArenaTierName = obj.optString("expansionArenaTierName", "")
+                    )
                 )
-            )
+            }
+            if (list.isEmpty()) InitialLeagueData.getDefaultCities() else list
+        } catch (_: Exception) {
+            InitialLeagueData.getDefaultCities()
         }
-        return list
     }
 
     private fun serializeCampaigns(list: List<MarketingCampaign>): String {
@@ -2074,26 +2151,30 @@ class LeagueRepository(
 
     fun deserializeCampaigns(json: String): List<MarketingCampaign> {
         if (json.isBlank()) return InitialLeagueData.getMarketingCampaignCatalog()
-        val list = mutableListOf<MarketingCampaign>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            list.add(
-                MarketingCampaign(
-                    id = obj.getString("id"),
-                    title = obj.getString("title"),
-                    description = obj.getString("description"),
-                    costMillions = obj.getLong("costMillions"),
-                    fanGrowthPct = obj.getDouble("fanGrowthPct"),
-                    durationWeeks = obj.getInt("durationWeeks"),
-                    targetSegment = obj.getString("targetSegment"),
-                    isInternational = obj.getBoolean("isInternational"),
-                    isActive = obj.getBoolean("isActive"),
-                    remainingWeeks = obj.optInt("remainingWeeks", 0)
+        return try {
+            val list = mutableListOf<MarketingCampaign>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                list.add(
+                    MarketingCampaign(
+                        id = obj.optString("id", "camp_$i").ifBlank { "camp_$i" },
+                        title = obj.optString("title", "League Campaign"),
+                        description = obj.optString("description", ""),
+                        costMillions = obj.optLong("costMillions", 10L),
+                        fanGrowthPct = obj.optDouble("fanGrowthPct", 2.0).let { if (it.isNaN()) 2.0 else it },
+                        durationWeeks = obj.optInt("durationWeeks", 4),
+                        targetSegment = obj.optString("targetSegment", "National"),
+                        isInternational = obj.optBoolean("isInternational", false),
+                        isActive = obj.optBoolean("isActive", false),
+                        remainingWeeks = obj.optInt("remainingWeeks", 0)
+                    )
                 )
-            )
+            }
+            if (list.isEmpty()) InitialLeagueData.getMarketingCampaignCatalog() else list
+        } catch (_: Exception) {
+            InitialLeagueData.getMarketingCampaignCatalog()
         }
-        return list
     }
 
     private fun serializeHistory(list: List<LeagueValuationHistory>): String {
@@ -2112,20 +2193,24 @@ class LeagueRepository(
 
     fun deserializeHistory(json: String): List<LeagueValuationHistory> {
         if (json.isBlank()) return emptyList()
-        val list = mutableListOf<LeagueValuationHistory>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            list.add(
-                LeagueValuationHistory(
-                    year = obj.getInt("year"),
-                    valuationMillions = obj.getLong("valuationMillions"),
-                    totalRevenueMillions = obj.getLong("totalRevenueMillions"),
-                    championName = obj.getString("championName")
+        return try {
+            val list = mutableListOf<LeagueValuationHistory>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                list.add(
+                    LeagueValuationHistory(
+                        year = obj.optInt("year", 2026),
+                        valuationMillions = obj.optLong("valuationMillions", 1000L),
+                        totalRevenueMillions = obj.optLong("totalRevenueMillions", 200L),
+                        championName = obj.optString("championName", "Champion")
+                    )
                 )
-            )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
         }
-        return list
     }
 
     private fun serializeStringList(list: List<String>): String {
@@ -2136,12 +2221,17 @@ class LeagueRepository(
 
     fun deserializeStringList(json: String): List<String> {
         if (json.isBlank()) return emptyList()
-        val list = mutableListOf<String>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            list.add(array.getString(i))
+        return try {
+            val list = mutableListOf<String>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val value = array.optString(i, "")
+                if (value.isNotBlank()) list.add(value)
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
         }
-        return list
     }
 
     fun serializeFreeAgents(list: List<FreeAgentPlayer>): String {
@@ -2168,27 +2258,31 @@ class LeagueRepository(
 
     fun deserializeFreeAgents(json: String): List<FreeAgentPlayer> {
         if (json.isBlank()) return emptyList()
-        val list = mutableListOf<FreeAgentPlayer>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            list.add(
-                FreeAgentPlayer(
-                    id = obj.optString("id", "fa_$i"),
-                    name = obj.optString("name", "Free Agent"),
-                    position = obj.optString("position", "PG"),
-                    overallRating = obj.optInt("overallRating", 75),
-                    age = obj.optInt("age", 26),
-                    archetype = obj.optString("archetype", "Rotation Contributor"),
-                    experienceYears = obj.optInt("experienceYears", 4),
-                    askingSalaryMillions = obj.optLong("askingSalaryMillions", 5L),
-                    preferredYears = obj.optInt("preferredYears", 2),
-                    formerFranchiseName = obj.optString("formerFranchiseName", "Free Agent Pool"),
-                    bioTag = obj.optString("bioTag", "Depth Specialist")
+        return try {
+            val list = mutableListOf<FreeAgentPlayer>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                list.add(
+                    FreeAgentPlayer(
+                        id = obj.optString("id", "fa_$i"),
+                        name = obj.optString("name", "Free Agent"),
+                        position = obj.optString("position", "PG"),
+                        overallRating = obj.optInt("overallRating", 75),
+                        age = obj.optInt("age", 26),
+                        archetype = obj.optString("archetype", "Rotation Contributor"),
+                        experienceYears = obj.optInt("experienceYears", 4),
+                        askingSalaryMillions = obj.optLong("askingSalaryMillions", 5L),
+                        preferredYears = obj.optInt("preferredYears", 2),
+                        formerFranchiseName = obj.optString("formerFranchiseName", "Free Agent Pool"),
+                        bioTag = obj.optString("bioTag", "Depth Specialist")
+                    )
                 )
-            )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
         }
-        return list
     }
 
     fun serializeFreeAgentTransactions(list: List<FreeAgentSigningTransaction>): String {
@@ -2220,32 +2314,36 @@ class LeagueRepository(
 
     fun deserializeFreeAgentTransactions(json: String): List<FreeAgentSigningTransaction> {
         if (json.isBlank()) return emptyList()
-        val list = mutableListOf<FreeAgentSigningTransaction>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            list.add(
-                FreeAgentSigningTransaction(
-                    id = obj.optString("id", "tx_$i"),
-                    playerId = obj.optString("playerId", ""),
-                    playerName = obj.optString("playerName", ""),
-                    position = obj.optString("position", "PG"),
-                    overallRating = obj.optInt("overallRating", 75),
-                    age = obj.optInt("age", 26),
-                    archetype = obj.optString("archetype", ""),
-                    franchiseId = obj.optString("franchiseId", ""),
-                    franchiseName = obj.optString("franchiseName", ""),
-                    salaryMillions = obj.optLong("salaryMillions", 4L),
-                    contractYears = obj.optInt("contractYears", 1),
-                    contractTypeLabel = obj.optString("contractTypeLabel", "Standard Contract"),
-                    reason = obj.optString("reason", "Depth chart fill"),
-                    week = obj.optInt("week", 1),
-                    seasonYear = obj.optInt("seasonYear", 2026),
-                    isAutoSigned = obj.optBoolean("isAutoSigned", true)
+        return try {
+            val list = mutableListOf<FreeAgentSigningTransaction>()
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                list.add(
+                    FreeAgentSigningTransaction(
+                        id = obj.optString("id", "tx_$i"),
+                        playerId = obj.optString("playerId", ""),
+                        playerName = obj.optString("playerName", ""),
+                        position = obj.optString("position", "PG"),
+                        overallRating = obj.optInt("overallRating", 75),
+                        age = obj.optInt("age", 26),
+                        archetype = obj.optString("archetype", ""),
+                        franchiseId = obj.optString("franchiseId", ""),
+                        franchiseName = obj.optString("franchiseName", ""),
+                        salaryMillions = obj.optLong("salaryMillions", 4L),
+                        contractYears = obj.optInt("contractYears", 1),
+                        contractTypeLabel = obj.optString("contractTypeLabel", "Standard Contract"),
+                        reason = obj.optString("reason", "Depth chart fill"),
+                        week = obj.optInt("week", 1),
+                        seasonYear = obj.optInt("seasonYear", 2026),
+                        isAutoSigned = obj.optBoolean("isAutoSigned", true)
+                    )
                 )
-            )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
         }
-        return list
     }
 
     fun saveMinorLeagueState(state: MinorLeagueState) {
@@ -3196,6 +3294,27 @@ class LeagueRepository(
                     put("candidateTeams", candArr)
                 })
             }
+            rivalLeague.activeGenerationalPoachAttempt?.let { gp ->
+                put("activeGenerationalPoachAttempt", JSONObject().apply {
+                    put("id", gp.id)
+                    put("prospectOrPlayerId", gp.prospectOrPlayerId)
+                    put("playerName", gp.playerName)
+                    put("position", gp.position)
+                    put("archetype", gp.archetype)
+                    put("overallRating", gp.overallRating)
+                    put("age", gp.age)
+                    put("mediaHype", gp.mediaHype)
+                    put("window", gp.window.name)
+                    put("seasonYear", gp.seasonYear)
+                    gp.incumbentFranchiseId?.let { put("incumbentFranchiseId", it) }
+                    gp.incumbentFranchiseName?.let { put("incumbentFranchiseName", it) }
+                    put("rivalOfferMillions", gp.rivalOfferMillions)
+                    put("counterCostMillions", gp.counterCostMillions)
+                    put("headline", gp.headline)
+                    put("description", gp.description)
+                })
+            }
+            put("resolvedGenerationalPoachIds", JSONArray(rivalLeague.resolvedGenerationalPoachIds.toList()))
             put("lastOffseasonPoachSummary", rivalLeague.lastOffseasonPoachSummary)
             put("lastActionFeedback", rivalLeague.lastActionFeedback)
             put("historyLog", JSONArray(rivalLeague.historyLog.take(16)))
@@ -3284,6 +3403,32 @@ class LeagueRepository(
                     runCatching { HistoricalMergerOutcomeType.valueOf(rawType) }.getOrNull()
                 },
                 dualCircuitTruceActive = root.optBoolean("dualCircuitTruceActive", false),
+                activeGenerationalPoachAttempt = root.optJSONObject("activeGenerationalPoachAttempt")?.let { gpObj ->
+                    val win = runCatching {
+                        GenerationalPoachWindow.valueOf(gpObj.optString("window"))
+                    }.getOrDefault(GenerationalPoachWindow.PRE_ROOKIE_CONTRACT)
+                    GenerationalRivalPoachAttempt(
+                        id = gpObj.optString("id"),
+                        prospectOrPlayerId = gpObj.optString("prospectOrPlayerId"),
+                        playerName = gpObj.optString("playerName"),
+                        position = gpObj.optString("position", "PG"),
+                        archetype = gpObj.optString("archetype", "The Chosen One"),
+                        overallRating = gpObj.optInt("overallRating", 88),
+                        age = gpObj.optInt("age", 20),
+                        mediaHype = gpObj.optInt("mediaHype", 90),
+                        window = win,
+                        seasonYear = gpObj.optInt("seasonYear", 2026),
+                        incumbentFranchiseId = gpObj.optString("incumbentFranchiseId", "").takeIf { it.isNotBlank() },
+                        incumbentFranchiseName = gpObj.optString("incumbentFranchiseName", "").takeIf { it.isNotBlank() },
+                        rivalOfferMillions = gpObj.optLong("rivalOfferMillions", 34L),
+                        counterCostMillions = gpObj.optLong("counterCostMillions", 16L),
+                        headline = gpObj.optString("headline"),
+                        description = gpObj.optString("description")
+                    )
+                },
+                resolvedGenerationalPoachIds = (root.optJSONArray("resolvedGenerationalPoachIds") ?: JSONArray()).let { arr ->
+                    (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }.toSet()
+                },
                 lastOffseasonPoachSummary = root.optString("lastOffseasonPoachSummary", ""),
                 lastActionFeedback = root.optString("lastActionFeedback", ""),
                 historyLog = historyLog
@@ -4761,6 +4906,10 @@ class LeagueRepository(
                 put("hypeScore", m.hypeScore)
                 put("isFlexedGame", m.isFlexedGame)
                 put("restDays", m.restDays)
+                m.seriesId?.let { put("seriesId", it) }
+                m.seriesGameNumber?.let { put("seriesGameNumber", it) }
+                m.weatherCondition?.let { put("weatherCondition", it) }
+                m.conferenceRuleNote?.let { put("conferenceRuleNote", it) }
                 m.boxScore?.let { put("boxScore", serializeGameBoxScore(it)) }
             })
         }
@@ -4800,6 +4949,10 @@ class LeagueRepository(
                     hypeScore = o.optInt("hypeScore", 55),
                     isFlexedGame = o.optBoolean("isFlexedGame", false),
                     restDays = o.optInt("restDays", TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS),
+                    seriesId = o.optString("seriesId", "").takeIf { it.isNotBlank() },
+                    seriesGameNumber = o.optInt("seriesGameNumber", -1).takeIf { it > 0 },
+                    weatherCondition = o.optString("weatherCondition", "").takeIf { it.isNotBlank() },
+                    conferenceRuleNote = o.optString("conferenceRuleNote", "").takeIf { it.isNotBlank() },
                     boxScore = parseGameBoxScore(o.optJSONObject("boxScore"))
                 )
             )
@@ -5018,6 +5171,7 @@ class LeagueRepository(
                     put("seedingMethod", playoffRules.seedingMethod.name)
                     put("firstRoundByesCount", playoffRules.firstRoundByesCount)
                     put("playInTournamentEnabled", playoffRules.playInTournamentEnabled)
+                    put("seriesFormat", playoffRules.seriesFormat.name)
                 }
             )
         }
@@ -5092,7 +5246,12 @@ class LeagueRepository(
                         PlayoffSeedingMethod.valueOf(prObj.optString("seedingMethod"))
                     }.getOrDefault(PlayoffSeedingMethod.DIVISION_WINNERS_FIRST),
                     firstRoundByesCount = prObj.optInt("firstRoundByesCount", 2).coerceIn(0, 6),
-                    playInTournamentEnabled = prObj.optBoolean("playInTournamentEnabled", false)
+                    playInTournamentEnabled = prObj.optBoolean("playInTournamentEnabled", false),
+                    seriesFormat = runCatching {
+                        PlayoffSeriesFormat.valueOf(
+                            prObj.optString("seriesFormat", PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL.name)
+                        )
+                    }.getOrDefault(PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL)
                 )
             } else {
                 selectedPreset.toPlayoffRules(parsedDivisions.size, 6)
@@ -5112,5 +5271,1026 @@ class LeagueRepository(
             null
         }
     }
+
+    data class PersistedCareerArchive(
+        val playerCareers: Map<String, PlayerCareerProfile>,
+        val hallOfFame: List<HallOfFameInductee>,
+        val recordBook: LeagueRecordBook?,
+        val countRivalLeagueSeasonsInHof: Boolean
+    )
+
+    private fun serializeSeasonLogsJsonArray(logs: List<PlayerSeasonLogEntry>): JSONArray =
+        JSONArray().apply {
+            logs.forEach { log ->
+                put(
+                    JSONObject().apply {
+                        put("year", log.year)
+                        put("teamName", log.teamName)
+                        put("leagueName", log.leagueName)
+                        put("gamesPlayed", log.gamesPlayed)
+                        put("isRivalLeague", log.isRivalLeague)
+                        put("awards", JSONArray(log.awards))
+                        put(
+                            "stats",
+                            JSONObject().apply {
+                                put("points", log.stats.points)
+                                put("rebounds", log.stats.rebounds)
+                                put("assists", log.stats.assists)
+                                put("stealsBlocks", log.stats.stealsBlocks)
+                                put("bestGamePoints", log.stats.bestGamePoints)
+                            }
+                        )
+                    }
+                )
+            }
+        }
+
+    private fun deserializeSeasonLogsJsonArray(arr: JSONArray?): List<PlayerSeasonLogEntry> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { idx ->
+            val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val statsObj = o.optJSONObject("stats")
+            val awardsArr = o.optJSONArray("awards")
+            val awards = if (awardsArr != null) {
+                (0 until awardsArr.length()).mapNotNull { aIdx -> awardsArr.optString(aIdx).takeIf { it.isNotBlank() } }
+            } else emptyList()
+            PlayerSeasonLogEntry(
+                year = o.optInt("year", 2026),
+                teamName = o.optString("teamName", ""),
+                leagueName = o.optString("leagueName", "Apex Premier League"),
+                gamesPlayed = o.optInt("gamesPlayed", 14),
+                stats = PlayerSeasonStatsSnapshot(
+                    points = statsObj?.optInt("points", 0) ?: 0,
+                    rebounds = statsObj?.optInt("rebounds", 0) ?: 0,
+                    assists = statsObj?.optInt("assists", 0) ?: 0,
+                    stealsBlocks = statsObj?.optInt("stealsBlocks", 0) ?: 0,
+                    bestGamePoints = statsObj?.optInt("bestGamePoints", 0) ?: 0
+                ),
+                awards = awards,
+                isRivalLeague = o.optBoolean("isRivalLeague", false)
+            )
+        }
+    }
+
+    private fun serializeMilestonesJsonArray(milestones: List<PlayerCareerMilestone>): JSONArray =
+        JSONArray().apply {
+            milestones.forEach { ms ->
+                put(
+                    JSONObject().apply {
+                        put("id", ms.id)
+                        put("year", ms.year)
+                        ms.week?.let { put("week", it) }
+                        put("type", ms.type.name)
+                        put("title", ms.title)
+                        put("detail", ms.detail)
+                        put("teamName", ms.teamName)
+                        put("leagueName", ms.leagueName)
+                    }
+                )
+            }
+        }
+
+    private fun deserializeMilestonesJsonArray(arr: JSONArray?): List<PlayerCareerMilestone> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { idx ->
+            val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val msType = runCatching { MilestoneType.valueOf(o.optString("type", MilestoneType.DRAFTED.name)) }
+                .getOrDefault(MilestoneType.DRAFTED)
+            PlayerCareerMilestone(
+                id = o.optString("id", "ms_$idx"),
+                year = o.optInt("year", 2026),
+                week = if (o.has("week")) o.optInt("week") else null,
+                type = msType,
+                title = o.optString("title", ""),
+                detail = o.optString("detail", ""),
+                teamName = o.optString("teamName", ""),
+                leagueName = o.optString("leagueName", "Apex Premier League")
+            )
+        }
+    }
+
+    fun savePlayerCareerArchive(
+        playerCareers: Map<String, PlayerCareerProfile>,
+        hallOfFame: List<HallOfFameInductee>,
+        recordBook: LeagueRecordBook,
+        countRivalLeagueSeasonsInHof: Boolean
+    ) {
+        val root = JSONObject().apply {
+            put("countRivalLeagueSeasonsInHof", countRivalLeagueSeasonsInHof)
+            put(
+                "playerCareers",
+                JSONArray().apply {
+                    playerCareers.values.forEach { prof ->
+                        put(
+                            JSONObject().apply {
+                                put("playerId", prof.playerId)
+                                put("playerName", prof.playerName)
+                                put("position", prof.position)
+                                put("archetype", prof.archetype)
+                                put("draftYear", prof.draftYear)
+                                put("draftPick", prof.draftPick)
+                                put("age", prof.age)
+                                put("currentOverall", prof.currentOverall)
+                                put("peakOverall", prof.peakOverall)
+                                put("currentTeamId", prof.currentTeamId)
+                                put("currentTeamName", prof.currentTeamName)
+                                put("currentLeagueName", prof.currentLeagueName)
+                                put("isRetired", prof.isRetired)
+                                prof.retiredYear?.let { put("retiredYear", it) }
+                                put("isHallOfFamer", prof.isHallOfFamer)
+                                prof.hallOfFameInductionYear?.let { put("hallOfFameInductionYear", it) }
+                                put("inRivalLeague", prof.inRivalLeague)
+                                put("isGenerational", prof.isGenerational)
+                                put("mediaHype", prof.mediaHype)
+                                put("seasonLogs", serializeSeasonLogsJsonArray(prof.seasonLogs))
+                                put("milestones", serializeMilestonesJsonArray(prof.milestones))
+                            }
+                        )
+                    }
+                }
+            )
+            put(
+                "hallOfFame",
+                JSONArray().apply {
+                    hallOfFame.forEach { h ->
+                        put(
+                            JSONObject().apply {
+                                put("id", h.id)
+                                put("playerId", h.playerId)
+                                put("name", h.name)
+                                put("inductionYear", h.inductionYear)
+                                put("position", h.position)
+                                put("primaryFranchiseId", h.primaryFranchiseId)
+                                put("primaryFranchiseName", h.primaryFranchiseName)
+                                put("careerPoints", h.careerPoints)
+                                put("careerRebounds", h.careerRebounds)
+                                put("careerAssists", h.careerAssists)
+                                put("gamesPlayed", h.gamesPlayed)
+                                put("championships", h.championships)
+                                put("weeklyHonors", h.weeklyHonors)
+                                put("peakRating", h.peakRating)
+                                put("legacyTier", h.legacyTier)
+                                put("bio", h.bio)
+                                put("inductionQuote", h.inductionQuote)
+                            }
+                        )
+                    }
+                }
+            )
+            fun recordEntriesToJson(entries: List<RecordEntry>) = JSONArray().apply {
+                entries.forEach { r ->
+                    put(
+                        JSONObject().apply {
+                            put("id", r.id)
+                            put("category", r.category.name)
+                            put("recordTitle", r.recordTitle)
+                            put("holderName", r.holderName)
+                            put("teamName", r.teamName)
+                            put("valueDisplay", r.valueDisplay)
+                            put("numericValue", r.numericValue)
+                            put("contextLabel", r.contextLabel)
+                            put("isActiveEraRecord", r.isActiveEraRecord)
+                            put("isPlayoffRecord", r.isPlayoffRecord)
+                        }
+                    )
+                }
+            }
+            put(
+                "recordBook",
+                JSONObject().apply {
+                    put("playerGameRecords", recordEntriesToJson(recordBook.playerGameRecords))
+                    put("playerSeasonRecords", recordEntriesToJson(recordBook.playerSeasonRecords))
+                    put("playerCareerRecords", recordEntriesToJson(recordBook.playerCareerRecords))
+                    put("franchiseGameRecords", recordEntriesToJson(recordBook.franchiseGameRecords))
+                    put("franchiseSeasonRecords", recordEntriesToJson(recordBook.franchiseSeasonRecords))
+                    put("recentRecordBrokenAlerts", JSONArray(recordBook.recentRecordBrokenAlerts))
+                }
+            )
+        }
+        settingsPrefs.edit().putString("player_career_archive_json", root.toString()).apply()
+    }
+
+    fun loadPlayerCareerArchive(): PersistedCareerArchive? {
+        val raw = settingsPrefs.getString("player_career_archive_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val countRival = root.optBoolean("countRivalLeagueSeasonsInHof", false)
+            val careersArr = root.optJSONArray("playerCareers")
+            val careersMap = linkedMapOf<String, PlayerCareerProfile>()
+            if (careersArr != null) {
+                for (i in 0 until careersArr.length()) {
+                    val o = careersArr.optJSONObject(i) ?: continue
+                    val pId = o.optString("playerId", "").ifBlank { continue }
+                    careersMap[pId] = PlayerCareerProfile(
+                        playerId = pId,
+                        playerName = o.optString("playerName", "Player"),
+                        position = o.optString("position", "G"),
+                        archetype = o.optString("archetype", "Two-Way Star"),
+                        draftYear = o.optInt("draftYear", 2024),
+                        draftPick = o.optInt("draftPick", 0),
+                        age = o.optInt("age", 25),
+                        currentOverall = o.optInt("currentOverall", 78),
+                        peakOverall = o.optInt("peakOverall", 80),
+                        currentTeamId = o.optString("currentTeamId", ""),
+                        currentTeamName = o.optString("currentTeamName", "Free Agent"),
+                        currentLeagueName = o.optString("currentLeagueName", "Apex Premier League"),
+                        isRetired = o.optBoolean("isRetired", false),
+                        retiredYear = if (o.has("retiredYear")) o.optInt("retiredYear") else null,
+                        isHallOfFamer = o.optBoolean("isHallOfFamer", false),
+                        hallOfFameInductionYear = if (o.has("hallOfFameInductionYear")) o.optInt("hallOfFameInductionYear") else null,
+                        inRivalLeague = o.optBoolean("inRivalLeague", false),
+                        isGenerational = o.optBoolean("isGenerational", false),
+                        mediaHype = o.optInt("mediaHype", 55),
+                        seasonLogs = deserializeSeasonLogsJsonArray(o.optJSONArray("seasonLogs")),
+                        milestones = deserializeMilestonesJsonArray(o.optJSONArray("milestones"))
+                    )
+                }
+            }
+            val hofArr = root.optJSONArray("hallOfFame")
+            val hofList = if (hofArr != null) {
+                (0 until hofArr.length()).mapNotNull { i ->
+                    val o = hofArr.optJSONObject(i) ?: return@mapNotNull null
+                    HallOfFameInductee(
+                        id = o.optString("id", "hof_$i"),
+                        playerId = o.optString("playerId", ""),
+                        name = o.optString("name", ""),
+                        inductionYear = o.optInt("inductionYear", 2026),
+                        position = o.optString("position", "G"),
+                        primaryFranchiseId = o.optString("primaryFranchiseId", ""),
+                        primaryFranchiseName = o.optString("primaryFranchiseName", ""),
+                        careerPoints = o.optInt("careerPoints", 0),
+                        careerRebounds = o.optInt("careerRebounds", 0),
+                        careerAssists = o.optInt("careerAssists", 0),
+                        gamesPlayed = o.optInt("gamesPlayed", 0),
+                        championships = o.optInt("championships", 0),
+                        weeklyHonors = o.optInt("weeklyHonors", 0),
+                        peakRating = o.optInt("peakRating", 88),
+                        legacyTier = o.optString("legacyTier", "Hall of Fame Legend"),
+                        bio = o.optString("bio", ""),
+                        inductionQuote = o.optString("inductionQuote", "")
+                    )
+                }
+            } else emptyList()
+
+            fun jsonToRecordEntries(arr: JSONArray?): List<RecordEntry> {
+                if (arr == null) return emptyList()
+                return (0 until arr.length()).mapNotNull { idx ->
+                    val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+                    val cat = runCatching { RecordCategory.valueOf(o.optString("category")) }
+                        .getOrDefault(RecordCategory.PLAYER_GAME)
+                    RecordEntry(
+                        id = o.optString("id", "rec_$idx"),
+                        category = cat,
+                        recordTitle = o.optString("recordTitle", ""),
+                        holderName = o.optString("holderName", ""),
+                        teamName = o.optString("teamName", ""),
+                        valueDisplay = o.optString("valueDisplay", ""),
+                        numericValue = o.optDouble("numericValue", 0.0),
+                        contextLabel = o.optString("contextLabel", ""),
+                        isActiveEraRecord = o.optBoolean("isActiveEraRecord", false),
+                        isPlayoffRecord = o.optBoolean("isPlayoffRecord", false)
+                    )
+                }
+            }
+            val rbObj = root.optJSONObject("recordBook")
+            val recordBook = if (rbObj != null) {
+                val alertsArr = rbObj.optJSONArray("recentRecordBrokenAlerts")
+                val alerts = if (alertsArr != null) {
+                    (0 until alertsArr.length()).mapNotNull { idx -> alertsArr.optString(idx).takeIf { it.isNotBlank() } }
+                } else emptyList()
+                LeagueRecordBook(
+                    playerGameRecords = jsonToRecordEntries(rbObj.optJSONArray("playerGameRecords")),
+                    playerSeasonRecords = jsonToRecordEntries(rbObj.optJSONArray("playerSeasonRecords")),
+                    playerCareerRecords = jsonToRecordEntries(rbObj.optJSONArray("playerCareerRecords")),
+                    franchiseGameRecords = jsonToRecordEntries(rbObj.optJSONArray("franchiseGameRecords")),
+                    franchiseSeasonRecords = jsonToRecordEntries(rbObj.optJSONArray("franchiseSeasonRecords")),
+                    recentRecordBrokenAlerts = alerts
+                )
+            } else null
+
+            PersistedCareerArchive(
+                playerCareers = careersMap,
+                hallOfFame = hofList,
+                recordBook = recordBook,
+                countRivalLeagueSeasonsInHof = countRival
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveHeadCoachingState(state: HeadCoachingSystemState) {
+        val root = JSONObject().apply {
+            put("lastScandalTriggeredYear", state.lastScandalTriggeredYear)
+            put("sponsorTrustBonusScore", state.sponsorTrustBonusScore)
+            put("lastHeadline", state.lastHeadline)
+            put("deferredRuleIdsForOffseason", JSONArray(state.deferredRuleIdsForOffseason))
+            put("loopholeTriggeredRuleIds", JSONArray(state.loopholeTriggeredRuleIds.toList()))
+            state.activeRuleLoophole?.let { ev ->
+                put("activeRuleLoophole", serializeLoopholeEvent(ev))
+            }
+            state.activeCoachingScandal?.let { sc ->
+                put("activeCoachingScandal", serializeScandalEvent(sc))
+            }
+            put("loopholeHistory", JSONArray().apply {
+                state.loopholeHistory.forEach { put(serializeLoopholeEvent(it)) }
+            })
+            put("scandalHistory", JSONArray().apply {
+                state.scandalHistory.forEach { put(serializeScandalEvent(it)) }
+            })
+            put("lastOffseasonTurnover", JSONArray().apply {
+                state.lastOffseasonTurnover.forEach { tr ->
+                    put(JSONObject().apply {
+                        put("franchiseId", tr.franchiseId)
+                        put("franchiseName", tr.franchiseName)
+                        put("teamRecord", tr.teamRecord)
+                        put("winPct", tr.winPct)
+                        put("firedCoachName", tr.firedCoachName)
+                        put("firedCoachScheme", tr.firedCoachScheme.name)
+                        put("firedCoachReputation", tr.firedCoachReputation)
+                        put("wasRotatedFromPool", tr.wasRotatedFromPool)
+                        put("headline", tr.headline)
+                        put("hiredCoach", JSONObject().apply {
+                            put("id", tr.hiredCoach.id)
+                            put("name", tr.hiredCoach.name)
+                            put("scheme", tr.hiredCoach.scheme.name)
+                            put("reputation", tr.hiredCoach.reputation)
+                            put("scandalRisk", tr.hiredCoach.scandalRisk)
+                            put("yearsWithTeam", tr.hiredCoach.yearsWithTeam)
+                            put("isSuspended", tr.hiredCoach.isSuspended)
+                            put("suspendedGamesRemaining", tr.hiredCoach.suspendedGamesRemaining)
+                        })
+                    })
+                }
+            })
+        }
+        settingsPrefs.edit().putString("head_coaching_state_json", root.toString()).apply()
+    }
+
+    fun loadHeadCoachingState(): HeadCoachingSystemState? {
+        val raw = settingsPrefs.getString("head_coaching_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val deferredArr = root.optJSONArray("deferredRuleIdsForOffseason")
+            val deferredList = if (deferredArr != null) {
+                (0 until deferredArr.length()).mapNotNull { deferredArr.optString(it).takeIf { s -> s.isNotBlank() } }
+            } else emptyList()
+            val triggeredArr = root.optJSONArray("loopholeTriggeredRuleIds")
+            val triggeredSet = if (triggeredArr != null) {
+                (0 until triggeredArr.length()).mapNotNull { triggeredArr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+            } else emptySet()
+            val loopholeHistoryArr = root.optJSONArray("loopholeHistory")
+            val loopholeHistory = if (loopholeHistoryArr != null) {
+                (0 until loopholeHistoryArr.length()).mapNotNull { loopholeHistoryArr.optJSONObject(it)?.let(::deserializeLoopholeEvent) }
+            } else emptyList()
+            val scandalHistoryArr = root.optJSONArray("scandalHistory")
+            val scandalHistory = if (scandalHistoryArr != null) {
+                (0 until scandalHistoryArr.length()).mapNotNull { scandalHistoryArr.optJSONObject(it)?.let(::deserializeScandalEvent) }
+            } else emptyList()
+            val turnoverArr = root.optJSONArray("lastOffseasonTurnover")
+            val turnovers = if (turnoverArr != null) {
+                (0 until turnoverArr.length()).mapNotNull { idx ->
+                    val o = turnoverArr.optJSONObject(idx) ?: return@mapNotNull null
+                    val hc = o.optJSONObject("hiredCoach") ?: return@mapNotNull null
+                    CoachTurnoverRecord(
+                        franchiseId = o.optString("franchiseId", ""),
+                        franchiseName = o.optString("franchiseName", ""),
+                        teamRecord = o.optString("teamRecord", "0-0"),
+                        winPct = o.optDouble("winPct", 0.5),
+                        firedCoachName = o.optString("firedCoachName", ""),
+                        firedCoachScheme = CoachingScheme.fromKey(o.optString("firedCoachScheme")),
+                        firedCoachReputation = o.optInt("firedCoachReputation", 72),
+                        hiredCoach = HeadCoach(
+                            id = hc.optString("id", "coach_hired_$idx"),
+                            name = hc.optString("name", "Head Coach"),
+                            scheme = CoachingScheme.fromKey(hc.optString("scheme")),
+                            reputation = hc.optInt("reputation", 74),
+                            scandalRisk = hc.optInt("scandalRisk", 20),
+                            yearsWithTeam = hc.optInt("yearsWithTeam", 1),
+                            isSuspended = hc.optBoolean("isSuspended", false),
+                            suspendedGamesRemaining = hc.optInt("suspendedGamesRemaining", 0)
+                        ),
+                        wasRotatedFromPool = o.optBoolean("wasRotatedFromPool", false),
+                        headline = o.optString("headline", "")
+                    )
+                }
+            } else emptyList()
+
+            HeadCoachingSystemState(
+                activeRuleLoophole = root.optJSONObject("activeRuleLoophole")?.let(::deserializeLoopholeEvent),
+                activeCoachingScandal = root.optJSONObject("activeCoachingScandal")?.let(::deserializeScandalEvent),
+                loopholeHistory = loopholeHistory,
+                scandalHistory = scandalHistory,
+                deferredRuleIdsForOffseason = deferredList,
+                loopholeTriggeredRuleIds = triggeredSet,
+                lastScandalTriggeredYear = root.optInt("lastScandalTriggeredYear", 0),
+                lastOffseasonTurnover = turnovers,
+                sponsorTrustBonusScore = root.optInt("sponsorTrustBonusScore", 0),
+                lastHeadline = root.optString("lastHeadline", "Head coaching staffs active across all franchises.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun serializeLoopholeEvent(ev: CoachRuleLoopholeEvent): JSONObject = JSONObject().apply {
+        put("id", ev.id)
+        put("ruleId", ev.ruleId)
+        put("ruleTitle", ev.ruleTitle)
+        put("exploitDetail", ev.exploitDetail)
+        put("coachId", ev.coachId)
+        put("coachName", ev.coachName)
+        put("coachScheme", ev.coachScheme.name)
+        put("franchiseId", ev.franchiseId)
+        put("franchiseName", ev.franchiseName)
+        put("seasonYear", ev.seasonYear)
+        put("weekNumber", ev.weekNumber)
+        put("isResolved", ev.isResolved)
+        ev.chosenAction?.let { put("chosenAction", it.name) }
+        put("resolutionNote", ev.resolutionNote)
+    }
+
+    private fun deserializeLoopholeEvent(o: JSONObject): CoachRuleLoopholeEvent = CoachRuleLoopholeEvent(
+        id = o.optString("id", ""),
+        ruleId = o.optString("ruleId", ""),
+        ruleTitle = o.optString("ruleTitle", ""),
+        exploitDetail = o.optString("exploitDetail", ""),
+        coachId = o.optString("coachId", ""),
+        coachName = o.optString("coachName", ""),
+        coachScheme = CoachingScheme.fromKey(o.optString("coachScheme")),
+        franchiseId = o.optString("franchiseId", ""),
+        franchiseName = o.optString("franchiseName", ""),
+        seasonYear = o.optInt("seasonYear", 2026),
+        weekNumber = o.optInt("weekNumber", 1),
+        isResolved = o.optBoolean("isResolved", false),
+        chosenAction = o.optString("chosenAction", "").takeIf { it.isNotBlank() }?.let {
+            runCatching { RuleLoopholeChoice.valueOf(it) }.getOrNull()
+        },
+        resolutionNote = o.optString("resolutionNote", "")
+    )
+
+    private fun serializeScandalEvent(sc: CoachingScandalEvent): JSONObject = JSONObject().apply {
+        put("id", sc.id)
+        put("scandalType", sc.scandalType.name)
+        put("headline", sc.headline)
+        put("description", sc.description)
+        put("coachId", sc.coachId)
+        put("coachName", sc.coachName)
+        put("coachScheme", sc.coachScheme.name)
+        put("scandalRiskAtTrigger", sc.scandalRiskAtTrigger)
+        put("franchiseId", sc.franchiseId)
+        put("franchiseName", sc.franchiseName)
+        put("seasonYear", sc.seasonYear)
+        put("weekNumber", sc.weekNumber)
+        put("isResolved", sc.isResolved)
+        sc.chosenAction?.let { put("chosenAction", it.name) }
+        put("resolutionNote", sc.resolutionNote)
+    }
+
+    private fun deserializeScandalEvent(o: JSONObject): CoachingScandalEvent = CoachingScandalEvent(
+        id = o.optString("id", ""),
+        scandalType = runCatching { CoachingScandalType.valueOf(o.optString("scandalType")) }
+            .getOrDefault(CoachingScandalType.SIGN_STEALING),
+        headline = o.optString("headline", ""),
+        description = o.optString("description", ""),
+        coachId = o.optString("coachId", ""),
+        coachName = o.optString("coachName", ""),
+        coachScheme = CoachingScheme.fromKey(o.optString("coachScheme")),
+        scandalRiskAtTrigger = o.optInt("scandalRiskAtTrigger", 30),
+        franchiseId = o.optString("franchiseId", ""),
+        franchiseName = o.optString("franchiseName", ""),
+        seasonYear = o.optInt("seasonYear", 2026),
+        weekNumber = o.optInt("weekNumber", 1),
+        isResolved = o.optBoolean("isResolved", false),
+        chosenAction = o.optString("chosenAction", "").takeIf { it.isNotBlank() }?.let {
+            runCatching { CoachingScandalChoice.valueOf(it) }.getOrNull()
+        },
+        resolutionNote = o.optString("resolutionNote", "")
+    )
+
+    fun saveLeagueReceivershipState(state: LeagueReceivershipState) {
+        val root = JSONObject().apply {
+            put("lastHeadline", state.lastHeadline)
+            put("isFiredForConflictOfInterest", state.isFiredForConflictOfInterest)
+            state.firedSummaryHeadline?.let { put("firedSummaryHeadline", it) }
+            state.showInterimOwnerFranchiseId?.let { put("showInterimOwnerFranchiseId", it) }
+            put("triggeredReasonYears", JSONArray(state.triggeredReasonYears.toList()))
+            put("lotteryConflictAppliedYears", JSONArray(state.lotteryConflictAppliedYears.toList()))
+            put("saleHistory", JSONArray(state.saleHistory))
+            state.activeTakeoverCrisis?.let { crisis ->
+                put("activeTakeoverCrisis", JSONObject().apply {
+                    put("id", crisis.id)
+                    put("franchiseId", crisis.franchiseId)
+                    put("franchiseName", crisis.franchiseName)
+                    put("cityName", crisis.cityName)
+                    put("ownerName", crisis.ownerName)
+                    put("reason", crisis.reason.name)
+                    put("seasonYear", crisis.seasonYear)
+                    put("weekNumber", crisis.weekNumber)
+                    put("upfrontTakeoverCostMillions", crisis.upfrontTakeoverCostMillions)
+                    put("weeklyOperatingLossMillions", crisis.weeklyOperatingLossMillions)
+                    put("weeklyOwnerApprovalDrain", crisis.weeklyOwnerApprovalDrain)
+                    put("headline", crisis.headline)
+                    put("description", crisis.description)
+                })
+            }
+            val recArray = JSONArray()
+            state.recordsByFranchiseId.values.forEach { rec ->
+                recArray.put(JSONObject().apply {
+                    put("franchiseId", rec.franchiseId)
+                    put("franchiseName", rec.franchiseName)
+                    put("reason", rec.reason.name)
+                    put("startedYear", rec.startedYear)
+                    put("startedWeek", rec.startedWeek)
+                    put("weeksInReceivership", rec.weeksInReceivership)
+                    put("auctionTargetWeeks", rec.auctionTargetWeeks)
+                    put("payrollSlashed", rec.payrollSlashed)
+                    put("saleValueMultiplier", rec.saleValueMultiplier)
+                    put("cumulativeOperatingLossMillions", rec.cumulativeOperatingLossMillions)
+                    put("poachCheckAttempted", rec.poachCheckAttempted)
+                    put("conflictMeter", rec.conflictMeter)
+                    put("weeksHeld", rec.weeksHeld)
+                    put("hasBlindTrust", rec.hasBlindTrust)
+                    put("recusedFromDraftLottery", rec.recusedFromDraftLottery)
+                })
+            }
+            put("records", recArray)
+            state.activeBlockbusterVeto?.let { veto ->
+                put("activeBlockbusterVeto", JSONObject().apply {
+                    put("id", veto.id)
+                    put("receivershipFranchiseId", veto.receivershipFranchiseId)
+                    put("receivershipFranchiseName", veto.receivershipFranchiseName)
+                    put("starPlayerId", veto.starPlayerId)
+                    put("starPlayerName", veto.starPlayerName)
+                    put("starPlayerPosition", veto.starPlayerPosition)
+                    put("starPlayerOvr", veto.starPlayerOvr)
+                    put("poachingFranchiseId", veto.poachingFranchiseId)
+                    put("poachingFranchiseName", veto.poachingFranchiseName)
+                    put("seasonYear", veto.seasonYear)
+                    put("weekNumber", veto.weekNumber)
+                    put("offerSummary", veto.offerSummary)
+                    put("headline", veto.headline)
+                })
+            }
+            state.activeSaleAuction?.let { auction ->
+                put("activeSaleAuction", JSONObject().apply {
+                    put("id", auction.id)
+                    put("franchiseId", auction.franchiseId)
+                    put("franchiseName", auction.franchiseName)
+                    put("currentCityId", auction.currentCityId)
+                    put("currentCityName", auction.currentCityName)
+                    put("weeksInReceivership", auction.weeksInReceivership)
+                    put("saleValueMultiplier", auction.saleValueMultiplier)
+                    put("payrollSlashed", auction.payrollSlashed)
+                    auction.selectedRelocationCityId?.let { put("selectedRelocationCityId", it) }
+                    put("seasonYear", auction.seasonYear)
+                    put("weekNumber", auction.weekNumber)
+                    val cityArr = JSONArray()
+                    auction.relocationCityOptions.forEach { opt ->
+                        cityArr.put(JSONObject().apply {
+                            put("cityId", opt.cityId)
+                            put("cityName", opt.cityName)
+                            put("regionLabel", opt.regionLabel)
+                            put("populationMillions", opt.populationMillions)
+                            put("arenaCapacity", opt.arenaCapacity)
+                        })
+                    }
+                    put("relocationCityOptions", cityArr)
+                })
+            }
+            state.activeTribunal?.let { t ->
+                put("activeTribunal", JSONObject().apply {
+                    put("id", t.id)
+                    put("franchiseId", t.franchiseId)
+                    put("franchiseName", t.franchiseName)
+                    put("triggerReasonHeadline", t.triggerReasonHeadline)
+                    put("conflictMeterAtTrigger", t.conflictMeterAtTrigger)
+                    put("weeksHeldAtTrigger", t.weeksHeldAtTrigger)
+                    put("fullSeasonWeeks", t.fullSeasonWeeks)
+                    put("smallMarketApproval", t.smallMarketApproval)
+                    put("bigMarketApproval", t.bigMarketApproval)
+                    put("votesToRetain", t.votesToRetain)
+                    put("votesToFire", t.votesToFire)
+                    put("totalVotingOwners", t.totalVotingOwners)
+                    put("survivalScore", t.survivalScore)
+                    put("thresholdScore", t.thresholdScore)
+                    put("survivedVote", t.survivedVote)
+                    put("canAffordBribe", t.canAffordBribe)
+                    put("bribeCostMillions", t.bribeCostMillions)
+                    put("seasonYear", t.seasonYear)
+                    put("weekNumber", t.weekNumber)
+                })
+            }
+        }
+        settingsPrefs.edit().putString("league_receivership_state_json", root.toString()).apply()
+    }
+
+    fun loadLeagueReceivershipState(): LeagueReceivershipState? {
+        val raw = settingsPrefs.getString("league_receivership_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val crisisObj = root.optJSONObject("activeTakeoverCrisis")
+            val crisis = crisisObj?.let { o ->
+                LeagueTakeoverCrisisEvent(
+                    id = o.optString("id", ""),
+                    franchiseId = o.optString("franchiseId", ""),
+                    franchiseName = o.optString("franchiseName", ""),
+                    cityName = o.optString("cityName", ""),
+                    ownerName = o.optString("ownerName", ""),
+                    reason = runCatching {
+                        ReceivershipTriggerReason.valueOf(o.optString("reason"))
+                    }.getOrDefault(ReceivershipTriggerReason.OWNER_SCANDAL_REMOVAL),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekNumber = o.optInt("weekNumber", 1),
+                    upfrontTakeoverCostMillions = o.optLong("upfrontTakeoverCostMillions", LeagueReceivershipEngine.TAKEOVER_COST_MILLIONS),
+                    weeklyOperatingLossMillions = o.optLong("weeklyOperatingLossMillions", LeagueReceivershipEngine.WEEKLY_OPERATING_LOSS_MILLIONS),
+                    weeklyOwnerApprovalDrain = o.optInt("weeklyOwnerApprovalDrain", LeagueReceivershipEngine.WEEKLY_OWNER_APPROVAL_DRAIN),
+                    headline = o.optString("headline", ""),
+                    description = o.optString("description", "")
+                )
+            }
+            val recordsMap = mutableMapOf<String, FranchiseReceivershipRecord>()
+            val recArr = root.optJSONArray("records")
+            if (recArr != null) {
+                for (i in 0 until recArr.length()) {
+                    val o = recArr.optJSONObject(i) ?: continue
+                    val fId = o.optString("franchiseId", "").ifBlank { continue }
+                    recordsMap[fId] = FranchiseReceivershipRecord(
+                        franchiseId = fId,
+                        franchiseName = o.optString("franchiseName", ""),
+                        reason = runCatching {
+                            ReceivershipTriggerReason.valueOf(o.optString("reason"))
+                        }.getOrDefault(ReceivershipTriggerReason.OWNER_SCANDAL_REMOVAL),
+                        startedYear = o.optInt("startedYear", 2026),
+                        startedWeek = o.optInt("startedWeek", 1),
+                        weeksInReceivership = o.optInt("weeksInReceivership", 0),
+                        auctionTargetWeeks = o.optInt("auctionTargetWeeks", 10),
+                        payrollSlashed = o.optBoolean("payrollSlashed", false),
+                        saleValueMultiplier = o.optDouble("saleValueMultiplier", 1.0),
+                        cumulativeOperatingLossMillions = o.optLong("cumulativeOperatingLossMillions", LeagueReceivershipEngine.TAKEOVER_COST_MILLIONS),
+                        poachCheckAttempted = o.optBoolean("poachCheckAttempted", false),
+                        conflictMeter = o.optDouble("conflictMeter", 0.0).let { if (it.isNaN()) 0.0 else it.coerceIn(0.0, 100.0) },
+                        weeksHeld = o.optInt("weeksHeld", o.optInt("weeksInReceivership", 0)).coerceAtLeast(0),
+                        hasBlindTrust = o.optBoolean("hasBlindTrust", false),
+                        recusedFromDraftLottery = o.optBoolean("recusedFromDraftLottery", false)
+                    )
+                }
+            }
+            val vetoObj = root.optJSONObject("activeBlockbusterVeto")
+            val veto = vetoObj?.let { o ->
+                BlockbusterTradeVetoEvent(
+                    id = o.optString("id", ""),
+                    receivershipFranchiseId = o.optString("receivershipFranchiseId", ""),
+                    receivershipFranchiseName = o.optString("receivershipFranchiseName", ""),
+                    starPlayerId = o.optString("starPlayerId", ""),
+                    starPlayerName = o.optString("starPlayerName", ""),
+                    starPlayerPosition = o.optString("starPlayerPosition", ""),
+                    starPlayerOvr = o.optInt("starPlayerOvr", 85),
+                    poachingFranchiseId = o.optString("poachingFranchiseId", ""),
+                    poachingFranchiseName = o.optString("poachingFranchiseName", ""),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekNumber = o.optInt("weekNumber", 1),
+                    offerSummary = o.optString("offerSummary", ""),
+                    headline = o.optString("headline", "")
+                )
+            }
+            val auctionObj = root.optJSONObject("activeSaleAuction")
+            val auction = auctionObj?.let { o ->
+                val cityArr = o.optJSONArray("relocationCityOptions")
+                val options = if (cityArr != null) {
+                    (0 until cityArr.length()).mapNotNull { idx ->
+                        val cObj = cityArr.optJSONObject(idx) ?: return@mapNotNull null
+                        RelocationBuyerCityOption(
+                            cityId = cObj.optString("cityId", ""),
+                            cityName = cObj.optString("cityName", ""),
+                            regionLabel = cObj.optString("regionLabel", ""),
+                            populationMillions = cObj.optDouble("populationMillions", 2.0),
+                            arenaCapacity = cObj.optInt("arenaCapacity", 20000)
+                        )
+                    }
+                } else emptyList()
+                FranchiseSaleAuctionSession(
+                    id = o.optString("id", ""),
+                    franchiseId = o.optString("franchiseId", ""),
+                    franchiseName = o.optString("franchiseName", ""),
+                    currentCityId = o.optString("currentCityId", ""),
+                    currentCityName = o.optString("currentCityName", ""),
+                    weeksInReceivership = o.optInt("weeksInReceivership", 8),
+                    saleValueMultiplier = o.optDouble("saleValueMultiplier", 1.0),
+                    payrollSlashed = o.optBoolean("payrollSlashed", false),
+                    selectedRelocationCityId = o.optString("selectedRelocationCityId", "").takeIf { it.isNotBlank() },
+                    relocationCityOptions = options,
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekNumber = o.optInt("weekNumber", 1)
+                )
+            }
+            val tribunalObj = root.optJSONObject("activeTribunal")
+            val tribunal = tribunalObj?.let { o ->
+                OwnerNoConfidenceTribunal(
+                    id = o.optString("id", ""),
+                    franchiseId = o.optString("franchiseId", ""),
+                    franchiseName = o.optString("franchiseName", ""),
+                    triggerReasonHeadline = o.optString("triggerReasonHeadline", ""),
+                    conflictMeterAtTrigger = o.optDouble("conflictMeterAtTrigger", 100.0).let { if (it.isNaN()) 100.0 else it },
+                    weeksHeldAtTrigger = o.optInt("weeksHeldAtTrigger", 17),
+                    fullSeasonWeeks = o.optInt("fullSeasonWeeks", 16),
+                    smallMarketApproval = o.optInt("smallMarketApproval", 50),
+                    bigMarketApproval = o.optInt("bigMarketApproval", 50),
+                    votesToRetain = o.optInt("votesToRetain", 4),
+                    votesToFire = o.optInt("votesToFire", 7),
+                    totalVotingOwners = o.optInt("totalVotingOwners", 11),
+                    survivalScore = o.optInt("survivalScore", 40),
+                    thresholdScore = o.optInt("thresholdScore", LeagueReceivershipEngine.TRIBUNAL_SURVIVAL_THRESHOLD),
+                    survivedVote = o.optBoolean("survivedVote", false),
+                    canAffordBribe = o.optBoolean("canAffordBribe", true),
+                    bribeCostMillions = o.optLong("bribeCostMillions", LeagueReceivershipEngine.EMERGENCY_DIVIDEND_BRIBE_MILLIONS),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekNumber = o.optInt("weekNumber", 1)
+                )
+            }
+            val triggeredArr = root.optJSONArray("triggeredReasonYears")
+            val triggeredSet = if (triggeredArr != null) {
+                (0 until triggeredArr.length()).mapNotNull { triggeredArr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+            } else emptySet()
+            val lotteryYearsArr = root.optJSONArray("lotteryConflictAppliedYears")
+            val lotteryYearsSet = if (lotteryYearsArr != null) {
+                (0 until lotteryYearsArr.length()).map { lotteryYearsArr.optInt(it, -1) }.filter { it > 0 }.toSet()
+            } else emptySet()
+            val historyArr = root.optJSONArray("saleHistory")
+            val saleHistory = if (historyArr != null) {
+                (0 until historyArr.length()).mapNotNull { historyArr.optString(it).takeIf { s -> s.isNotBlank() } }
+            } else emptyList()
+            LeagueReceivershipState(
+                activeTakeoverCrisis = crisis,
+                recordsByFranchiseId = recordsMap,
+                activeBlockbusterVeto = veto,
+                activeSaleAuction = auction,
+                activeTribunal = tribunal,
+                isFiredForConflictOfInterest = root.optBoolean("isFiredForConflictOfInterest", false),
+                firedSummaryHeadline = root.optString("firedSummaryHeadline", "").takeIf { it.isNotBlank() },
+                showInterimOwnerFranchiseId = root.optString("showInterimOwnerFranchiseId", "").takeIf { it.isNotBlank() },
+                triggeredReasonYears = triggeredSet,
+                lotteryConflictAppliedYears = lotteryYearsSet,
+                saleHistory = saleHistory,
+                lastHeadline = root.optString("lastHeadline", "All member franchises are privately capitalized.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun savePlayoffSystemState(state: PlayoffSystemState) {
+        val root = JSONObject().apply {
+            put("seriesFormat", state.seriesFormat.name)
+            put("asymmetricConferenceRulesEnabled", state.asymmetricConferenceRulesEnabled)
+            state.selectedHostBidId?.let { put("selectedHostBidId", it) }
+            put("hostCityBidSeasonYear", state.hostCityBidSeasonYear)
+            put("superBowlByeWeeksRemaining", state.superBowlByeWeeksRemaining)
+            state.superBowlByeCompletedForYear?.let { put("superBowlByeCompletedForYear", it) }
+            state.halftimeChoiceResolved?.let { put("halftimeChoiceResolved", it.name) }
+            put("halftimeControversyTriggered", state.halftimeControversyTriggered)
+            put("lastSuperBowlSnowGame", state.lastSuperBowlSnowGame)
+            put("totalPlayoffGateMillionsThisSeason", state.totalPlayoffGateMillionsThisSeason)
+            put("totalPlayoffTvJackpotMillionsThisSeason", state.totalPlayoffTvJackpotMillionsThisSeason)
+            put("lastSummary", state.lastSummary)
+
+            val bidsArr = JSONArray()
+            state.hostCityBids.forEach { b ->
+                bidsArr.put(JSONObject().apply {
+                    put("id", b.id)
+                    put("seasonYear", b.seasonYear)
+                    put("cityId", b.cityId)
+                    put("cityName", b.cityName)
+                    put("country", b.country)
+                    put("stadiumName", b.stadiumName)
+                    put("capacity", b.capacity)
+                    put("archetype", b.archetype.name)
+                    put("cashBonusMillions", b.cashBonusMillions)
+                    put("snowGameChancePct", b.snowGameChancePct)
+                    put("travelFatiguePenalty", b.travelFatiguePenalty)
+                    put("hospitalityScore", b.hospitalityScore)
+                    put("turfAndClimateFactor", b.turfAndClimateFactor)
+                    put("bidPitch", b.bidPitch)
+                })
+            }
+            put("hostCityBids", bidsArr)
+
+            state.activeHalftimeAdEvent?.let { h ->
+                put("activeHalftimeAdEvent", JSONObject().apply {
+                    put("id", h.id)
+                    put("seasonYear", h.seasonYear)
+                    put("hostCityName", h.hostCityName)
+                    put("stadiumName", h.stadiumName)
+                    put("homeTeamId", h.homeTeamId)
+                    put("homeTeamName", h.homeTeamName)
+                    put("awayTeamId", h.awayTeamId)
+                    put("awayTeamName", h.awayTeamName)
+                    put("artistHeadline", h.artistHeadline)
+                    put("adInventoryPitch", h.adInventoryPitch)
+                    put("isResolved", h.isResolved)
+                    h.chosenOption?.let { put("chosenOption", it.name) }
+                    put("controversyTriggered", h.controversyTriggered)
+                    put("resolutionSummary", h.resolutionSummary)
+                })
+            }
+
+            val seriesArr = JSONArray()
+            state.activeSeries.forEach { s ->
+                seriesArr.put(JSONObject().apply {
+                    put("seriesId", s.seriesId)
+                    put("roundName", s.roundName)
+                    put("roundIndex", s.roundIndex)
+                    put("higherSeedId", s.higherSeedId)
+                    put("higherSeedName", s.higherSeedName)
+                    put("lowerSeedId", s.lowerSeedId)
+                    put("lowerSeedName", s.lowerSeedName)
+                    put("higherSeedWins", s.higherSeedWins)
+                    put("lowerSeedWins", s.lowerSeedWins)
+                    put("nextGameNumber", s.nextGameNumber)
+                    put("isComplete", s.isComplete)
+                    s.winnerTeamId?.let { put("winnerTeamId", it) }
+                    s.loserTeamId?.let { put("loserTeamId", it) }
+                    put("game7JackpotTriggered", s.game7JackpotTriggered)
+                    put("totalHomeGateMillions", s.totalHomeGateMillions)
+                    put("gameMatchIds", JSONArray(s.gameMatchIds))
+                })
+            }
+            put("activeSeries", seriesArr)
+
+            state.activeGame7JackpotAlert?.let { g7 ->
+                put("activeGame7JackpotAlert", JSONObject().apply {
+                    put("id", g7.id)
+                    put("seasonYear", g7.seasonYear)
+                    put("seriesId", g7.seriesId)
+                    put("roundName", g7.roundName)
+                    put("matchupTitle", g7.matchupTitle)
+                    put("tvBonusMillions", g7.tvBonusMillions)
+                    put("fanSentimentGain", g7.fanSentimentGain)
+                    put("headline", g7.headline)
+                })
+            }
+
+            val votesArr = JSONArray()
+            state.pastVotes.forEach { v ->
+                votesArr.put(JSONObject().apply {
+                    put("seasonYear", v.seasonYear)
+                    put("selectedFormat", v.selectedFormat.name)
+                    put("votesFor", v.votesFor)
+                    put("votesAgainst", v.votesAgainst)
+                    put("passed", v.passed)
+                    put("summary", v.summary)
+                })
+            }
+            put("pastVotes", votesArr)
+        }
+        settingsPrefs.edit().putString("playoff_system_state_json", root.toString()).apply()
+    }
+
+    fun loadPlayoffSystemState(): PlayoffSystemState? {
+        val raw = settingsPrefs.getString("playoff_system_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val format = runCatching {
+                PlayoffSeriesFormat.valueOf(
+                    root.optString("seriesFormat", PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL.name)
+                )
+            }.getOrDefault(PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL)
+
+            val bidsArr = root.optJSONArray("hostCityBids")
+            val bids = if (bidsArr != null) {
+                (0 until bidsArr.length()).mapNotNull { i ->
+                    val b = bidsArr.optJSONObject(i) ?: return@mapNotNull null
+                    val arch = runCatching {
+                        SuperBowlHostArchetype.valueOf(b.optString("archetype"))
+                    }.getOrDefault(SuperBowlHostArchetype.DOME_RESORT)
+                    SuperBowlHostBid(
+                        id = b.optString("id", ""),
+                        seasonYear = b.optInt("seasonYear", 2026),
+                        cityId = b.optString("cityId", ""),
+                        cityName = b.optString("cityName", ""),
+                        country = b.optString("country", "United States"),
+                        stadiumName = b.optString("stadiumName", ""),
+                        capacity = b.optInt("capacity", 65000),
+                        archetype = arch,
+                        cashBonusMillions = b.optLong("cashBonusMillions", arch.cashBonusMillions),
+                        snowGameChancePct = b.optInt("snowGameChancePct", arch.snowGameChancePct),
+                        travelFatiguePenalty = b.optInt("travelFatiguePenalty", arch.travelFatiguePenalty),
+                        hospitalityScore = b.optInt("hospitalityScore", 85),
+                        turfAndClimateFactor = b.optString("turfAndClimateFactor", ""),
+                        bidPitch = b.optString("bidPitch", "")
+                    )
+                }
+            } else emptyList()
+
+            val hObj = root.optJSONObject("activeHalftimeAdEvent")
+            val halftimeEv = hObj?.let { o ->
+                HalftimeAdAuctionEvent(
+                    id = o.optString("id", ""),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    hostCityName = o.optString("hostCityName", ""),
+                    stadiumName = o.optString("stadiumName", ""),
+                    homeTeamId = o.optString("homeTeamId", ""),
+                    homeTeamName = o.optString("homeTeamName", ""),
+                    awayTeamId = o.optString("awayTeamId", ""),
+                    awayTeamName = o.optString("awayTeamName", ""),
+                    artistHeadline = o.optString("artistHeadline", ""),
+                    adInventoryPitch = o.optString("adInventoryPitch", ""),
+                    isResolved = o.optBoolean("isResolved", false),
+                    chosenOption = o.optString("chosenOption", "").takeIf { it.isNotBlank() }?.let {
+                        runCatching { HalftimeAdAuctionChoice.valueOf(it) }.getOrNull()
+                    },
+                    controversyTriggered = o.optBoolean("controversyTriggered", false),
+                    resolutionSummary = o.optString("resolutionSummary", "")
+                )
+            }
+
+            val seriesArr = root.optJSONArray("activeSeries")
+            val activeSeries = if (seriesArr != null) {
+                (0 until seriesArr.length()).mapNotNull { i ->
+                    val s = seriesArr.optJSONObject(i) ?: return@mapNotNull null
+                    val matchIdsArr = s.optJSONArray("gameMatchIds")
+                    val matchIds = if (matchIdsArr != null) {
+                        (0 until matchIdsArr.length()).mapNotNull { idx -> matchIdsArr.optString(idx).takeIf { it.isNotBlank() } }
+                    } else emptyList()
+                    PlayoffSeriesState(
+                        seriesId = s.optString("seriesId", ""),
+                        roundName = s.optString("roundName", ""),
+                        roundIndex = s.optInt("roundIndex", 1),
+                        higherSeedId = s.optString("higherSeedId", ""),
+                        higherSeedName = s.optString("higherSeedName", ""),
+                        lowerSeedId = s.optString("lowerSeedId", ""),
+                        lowerSeedName = s.optString("lowerSeedName", ""),
+                        higherSeedWins = s.optInt("higherSeedWins", 0),
+                        lowerSeedWins = s.optInt("lowerSeedWins", 0),
+                        nextGameNumber = s.optInt("nextGameNumber", 1),
+                        isComplete = s.optBoolean("isComplete", false),
+                        winnerTeamId = s.optString("winnerTeamId", "").takeIf { it.isNotBlank() },
+                        loserTeamId = s.optString("loserTeamId", "").takeIf { it.isNotBlank() },
+                        game7JackpotTriggered = s.optBoolean("game7JackpotTriggered", false),
+                        totalHomeGateMillions = s.optLong("totalHomeGateMillions", 0L),
+                        gameMatchIds = matchIds
+                    )
+                }
+            } else emptyList()
+
+            val g7Obj = root.optJSONObject("activeGame7JackpotAlert")
+            val g7Alert = g7Obj?.let { o ->
+                Game7JackpotAlert(
+                    id = o.optString("id", ""),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    seriesId = o.optString("seriesId", ""),
+                    roundName = o.optString("roundName", ""),
+                    matchupTitle = o.optString("matchupTitle", ""),
+                    tvBonusMillions = o.optLong("tvBonusMillions", PlayoffSystemEngine.GAME_7_TV_BONUS_MILLIONS),
+                    fanSentimentGain = o.optInt("fanSentimentGain", PlayoffSystemEngine.GAME_7_FAN_SENTIMENT_BONUS),
+                    headline = o.optString("headline", "")
+                )
+            }
+
+            val votesArr = root.optJSONArray("pastVotes")
+            val pastVotes = if (votesArr != null) {
+                (0 until votesArr.length()).mapNotNull { i ->
+                    val v = votesArr.optJSONObject(i) ?: return@mapNotNull null
+                    val vf = runCatching {
+                        PlayoffSeriesFormat.valueOf(v.optString("selectedFormat"))
+                    }.getOrDefault(PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL)
+                    PlayoffFormatVoteRecord(
+                        seasonYear = v.optInt("seasonYear", 2026),
+                        selectedFormat = vf,
+                        votesFor = v.optInt("votesFor", 8),
+                        votesAgainst = v.optInt("votesAgainst", 4),
+                        passed = v.optBoolean("passed", true),
+                        summary = v.optString("summary", "")
+                    )
+                }
+            } else emptyList()
+
+            PlayoffSystemState(
+                seriesFormat = format,
+                asymmetricConferenceRulesEnabled = root.optBoolean("asymmetricConferenceRulesEnabled", false),
+                conferenceRuleProfiles = PlayoffSystemEngine.defaultConferenceRuleProfiles(),
+                hostCityBids = bids,
+                selectedHostBidId = root.optString("selectedHostBidId", "").takeIf { it.isNotBlank() },
+                hostCityBidSeasonYear = root.optInt("hostCityBidSeasonYear", 2026),
+                superBowlByeWeeksRemaining = root.optInt("superBowlByeWeeksRemaining", 0),
+                superBowlByeCompletedForYear = root.optInt("superBowlByeCompletedForYear", -1).takeIf { it > 0 },
+                activeHalftimeAdEvent = halftimeEv,
+                halftimeChoiceResolved = root.optString("halftimeChoiceResolved", "").takeIf { it.isNotBlank() }?.let {
+                    runCatching { HalftimeAdAuctionChoice.valueOf(it) }.getOrNull()
+                },
+                halftimeControversyTriggered = root.optBoolean("halftimeControversyTriggered", false),
+                lastSuperBowlSnowGame = root.optBoolean("lastSuperBowlSnowGame", false),
+                activeSeries = activeSeries,
+                activeGame7JackpotAlert = g7Alert,
+                totalPlayoffGateMillionsThisSeason = root.optLong("totalPlayoffGateMillionsThisSeason", 0L),
+                totalPlayoffTvJackpotMillionsThisSeason = root.optLong("totalPlayoffTvJackpotMillionsThisSeason", 0L),
+                pastVotes = pastVotes,
+                lastSummary = root.optString("lastSummary", "Single-Elimination + Neutral-Site Super Bowl active.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
+
 

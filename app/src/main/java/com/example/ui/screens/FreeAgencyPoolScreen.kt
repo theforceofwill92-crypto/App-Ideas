@@ -163,7 +163,7 @@ fun FreeAgencyPoolScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = statusMessage!!,
+                                text = statusMessage.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,

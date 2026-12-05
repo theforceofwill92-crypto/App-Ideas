@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -210,7 +211,7 @@ fun JobSecurityLegacyScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("btn_jump_to_annual_review")
                             ) {
-                                Icon(imageVector = Icons.Default.Assignment, contentDescription = null)
+                                Icon(imageVector = Icons.AutoMirrored.Filled.Assignment, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Open Annual Performance Review Boardroom", fontWeight = FontWeight.Bold)
                             }

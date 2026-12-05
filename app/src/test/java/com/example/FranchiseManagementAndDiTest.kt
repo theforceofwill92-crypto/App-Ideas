@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -63,7 +65,7 @@ class FranchiseManagementAndDiTest {
     }
 
     @Test
-    fun franchiseManagementModalValidatesAndPersistsNewFranchiseToRoom() = runBlocking {
+    fun franchiseManagementModalValidatesAndPersistsNewFranchiseToRoom() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val inMemoryDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
@@ -72,6 +74,7 @@ class FranchiseManagementAndDiTest {
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DatabaseModule.provideLeagueViewModelFactory(app).create(LeagueViewModel::class.java)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val initialCount = vm.uiState.value.franchises.size
         val initialLeagueValuation = vm.uiState.value.leagueValuationMillions
 
@@ -80,29 +83,37 @@ class FranchiseManagementAndDiTest {
                 MainAppContent(viewModel = vm)
             }
         }
+        composeTestRule.waitForIdle()
 
         // Open Teams tab and click Add Franchise
         composeTestRule.onNodeWithTag("nav_tab_teams").performClick()
-        composeTestRule.onNodeWithTag("btn_open_franchise_management").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("franchises_screen_content")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("btn_open_franchise_management"))
+        composeTestRule.onNodeWithTag("btn_open_franchise_management")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 
         // Verify modal fields are rendered
         composeTestRule.onNodeWithTag("franchise_management_modal_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("input_franchise_name").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("input_franchise_city").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("input_franchise_initial_valuation").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_franchise_name").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_franchise_city").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_franchise_initial_valuation").performScrollTo().assertIsDisplayed()
 
         // Submit while name/city empty -> shows validation error, modal remains open
-        composeTestRule.onNodeWithTag("btn_submit_add_franchise").performClick()
-        composeTestRule.onNodeWithTag("franchise_management_error").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_submit_add_franchise").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("franchise_management_error").performScrollTo().assertIsDisplayed()
 
         // Enter Franchise Name, City, and Initial Valuation ($385M via preset/clear+input)
-        composeTestRule.onNodeWithTag("input_franchise_name").performTextInput("Outlaws")
-        composeTestRule.onNodeWithTag("input_franchise_city").performTextInput("Austin")
-        composeTestRule.onNodeWithTag("chip_valuation_preset_350").performClick()
-        composeTestRule.onNodeWithText("Austin Outlaws").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("input_franchise_name").performScrollTo().performTextInput("Outlaws")
+        composeTestRule.onNodeWithTag("input_franchise_city").performScrollTo().performTextInput("Austin")
+        composeTestRule.onNodeWithTag("chip_valuation_preset_350").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Austin Outlaws").performScrollTo().assertIsDisplayed()
 
         // Submit
-        composeTestRule.onNodeWithTag("btn_submit_add_franchise").performClick()
+        composeTestRule.onNodeWithTag("btn_submit_add_franchise").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         // Modal closes & state updates
@@ -122,7 +133,7 @@ class FranchiseManagementAndDiTest {
         )
 
         // Verify record is persisted directly in Room FranchiseDao
-        val persistedRows = inMemoryDb.franchiseDao().getAllFranchises()
+        val persistedRows = runBlocking { inMemoryDb.franchiseDao().getAllFranchises() }
         val persistedRow = persistedRows.find { it.franchiseId == added.id }
         assertNotNull("New franchise record must exist in Room franchises table", persistedRow)
         assertEquals("Austin Outlaws", persistedRow!!.teamFullName)

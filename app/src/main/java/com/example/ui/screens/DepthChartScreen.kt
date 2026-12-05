@@ -610,7 +610,8 @@ private fun DepthChartPlayerCard(
         player.isSuspended -> CrimsonAlert
         !player.isInjured -> EmeraldAccent
         player.isMedicallyOut -> CrimsonAlert
-        else -> Color(activeInj!!.type.severity.badgeColorHex)
+        activeInj != null -> Color(activeInj.type.severity.badgeColorHex)
+        else -> AmberAccent
     }
     val borderColor = when {
         player.isSuspended -> CrimsonAlert
@@ -725,7 +726,7 @@ private fun DepthChartPlayerCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp
                         )
-                    } else if (player.isInjured) {
+                    } else if (player.isInjured && activeInj != null) {
                         Text(
                             text = "${player.effectiveOverallRating} OVR",
                             style = MaterialTheme.typography.titleSmall,
@@ -733,7 +734,7 @@ private fun DepthChartPlayerCard(
                             color = statusColor
                         )
                         Text(
-                            text = "Base ${player.overallRating} (${activeInj!!.type.ovrPenalty})",
+                            text = "Base ${player.overallRating} (${activeInj.type.ovrPenalty})",
                             style = MaterialTheme.typography.labelSmall,
                             color = statusColor,
                             fontSize = 10.sp

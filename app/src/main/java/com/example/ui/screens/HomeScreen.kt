@@ -43,6 +43,9 @@ import com.example.model.LaborTriggerSeverity
 import com.example.model.ScheduleCalendarEngine
 import com.example.model.SeasonPhase
 import com.example.model.StadiumDealEngine
+import com.example.ui.components.CoachRuleLoopholeAlertCard
+import com.example.ui.components.CoachingScandalAlertCard
+import com.example.ui.components.GenerationalRivalPoachAlertCard
 import com.example.ui.components.LeagueNewsComponent
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StadiumUltimatumCard
@@ -240,9 +243,11 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Commissioner Office • ${uiState.commissionerBackground.title}",
+                        text = "${uiState.commissionerName} • ${uiState.commissionerArchetype.title} • ${uiState.startingEra.title} (${uiState.playerMakeup.displayName})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -356,6 +361,89 @@ fun HomeScreen(
         }
 
         // 4. Priority Urgent Alerts (shown only when a crisis, stadium ultimatum, or CBA trigger requires immediate ruling)
+        uiState.playoffSystemState.activeGame7JackpotAlert?.let { alert ->
+            item(key = "active_game7_jackpot_alert") {
+                com.example.ui.components.Game7RatingsJackpotBanner(
+                    alert = alert,
+                    onDismiss = { viewModel.dismissGame7JackpotAlert() },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        if (uiState.seasonPhase == SeasonPhase.PLAYOFFS &&
+            uiState.playoffSystemState.seriesFormat == com.example.model.PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL &&
+            uiState.playoffSystemState.superBowlByeWeeksRemaining > 0
+        ) {
+            item(key = "super_bowl_bye_banner") {
+                val hostLabel = uiState.playoffSystemState.selectedHostBid?.let {
+                    "${it.cityName} (${it.archetype.badge})"
+                } ?: "Neutral Host City"
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .border(1.4.dp, GoldPrimary.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                        .testTag("banner_super_bowl_bye"),
+                    colors = CardDefaults.cardColors(containerColor = GoldPrimary.copy(alpha = 0.12f)),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "2-WEEK SUPER BOWL BYE NEXT • $hostLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = GoldPrimary
+                        )
+                        Text(
+                            text = "Simulating advances the 2-week Bye, resets both finalists' fatigue to 0%, and opens the Halftime Show & Ad Auction.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        uiState.headCoachingState.activeCoachingScandal?.let { scandal ->
+            item(key = "active_coaching_scandal") {
+                CoachingScandalAlertCard(
+                    event = scandal,
+                    onSelectChoice = { choice -> viewModel.resolveCoachingScandalEvent(choice) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        uiState.headCoachingState.activeRuleLoophole?.let { loophole ->
+            item(key = "active_coach_rule_loophole") {
+                CoachRuleLoopholeAlertCard(
+                    event = loophole,
+                    onSelectChoice = { choice -> viewModel.resolveRuleLoopholeEvent(choice) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        uiState.rivalLeague.activeGenerationalPoachAttempt?.let { attempt ->
+            item(key = "active_generational_rival_poach") {
+                GenerationalRivalPoachAlertCard(
+                    attempt = attempt,
+                    onMatchAndRetain = { viewModel.resolveGenerationalRivalPoach(true) },
+                    onAllowRivalPoach = { viewModel.resolveGenerationalRivalPoach(false) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
         uiState.stadiumDealState.activeUltimatum?.let { ultimatum ->
             item(key = "active_stadium_ultimatum") {
                 StadiumUltimatumCard(
@@ -794,7 +882,7 @@ fun HomeScreen(
                     title = "League Sponsors (${uiState.leagueSponsors.activeCount}/4 Active)",
                     subtitle = when {
                         uiState.leagueSponsors.activeBreachWarning != null ->
-                            "BREACH WARNING: ${uiState.leagueSponsors.activeBreachWarning!!.sponsorName} cut payout 50%"
+                            "BREACH WARNING: ${uiState.leagueSponsors.activeBreachWarning?.sponsorName.orEmpty()} cut payout 50%"
                         uiState.leagueSponsors.activeCount > 0 ->
                             "+\$${uiState.leagueSponsors.totalAnnualPayoutMillions}M/yr Cap Revenue • ${uiState.leagueSponsors.pendingOffseasonRuleVotes.size} Rule Vote(s) Queued"
                         else ->
@@ -958,6 +1046,20 @@ fun HomeScreen(
                     buttonTestTag = "btn_review_offseason",
                     rowTestTag = "banner_offseason_review",
                     onClick = { viewModel.openOffSeasonSummit(true) }
+                ),
+                DeskHubActionSpec(
+                    key = "hall_of_commissioners",
+                    icon = Icons.Default.EmojiEvents,
+                    accent = CyanAccent,
+                    title = "Hall of Commissioners & New Setup",
+                    subtitle = "${uiState.commissionerName} • ${uiState.startingEra.title} • ${uiState.playerMakeup.displayName}",
+                    buttonLabel = "Hall",
+                    buttonTestTag = "btn_home_hall_of_commissioners",
+                    rowTestTag = "banner_hall_of_commissioners",
+                    secondaryButtonLabel = "New Game",
+                    secondaryButtonTestTag = "btn_home_new_game_setup",
+                    onSecondaryClick = { viewModel.toggleNewLeagueDialog(true) },
+                    onClick = { viewModel.openHallOfCommissionersModal(true) }
                 )
             )
         )

@@ -614,6 +614,7 @@ object CrisisEngine {
             SportType.BASKETBALL -> "hardwood"
             SportType.FOOTBALL -> "gridiron"
             SportType.SOCCER -> "pitch"
+            SportType.BASEBALL -> "diamond"
             SportType.HOCKEY -> "ice"
         }
 

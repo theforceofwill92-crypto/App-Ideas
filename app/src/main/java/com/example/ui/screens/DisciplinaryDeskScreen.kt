@@ -209,7 +209,7 @@ fun DisciplinaryDeskScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = feedbackBanner!!,
+                            text = feedbackBanner.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
@@ -535,8 +535,8 @@ fun DisciplinaryDeskScreen(
         )
     }
 
-    if (editingPrecedentCategory != null) {
-        val std = discState.standardFor(editingPrecedentCategory!!)
+    editingPrecedentCategory?.let { category ->
+        val std = discState.standardFor(category)
         PrecedentEditorDialog(
             standard = std,
             onDismiss = { editingPrecedentCategory = null },

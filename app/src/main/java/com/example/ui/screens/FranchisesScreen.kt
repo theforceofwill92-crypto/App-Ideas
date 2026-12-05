@@ -38,12 +38,14 @@ import com.example.model.TeamReputationEngine
 import com.example.model.TravelFatigueMarketEngine
 import com.example.model.calculateFinancialStatement
 import com.example.ui.components.FranchiseIdentityCustomizer
+import com.example.ui.components.HeadCoachSummaryStrip
 import com.example.ui.components.ProgressBarWithLabel
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TeamBadge
 import com.example.ui.theme.*
 import com.example.viewmodel.LeagueUiState
 import com.example.viewmodel.LeagueViewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun FranchisesScreen(
@@ -485,6 +487,23 @@ fun FranchisesScreen(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
+                        if (franchise.isLeagueOwned) {
+                            Surface(
+                                color = CrimsonAlert.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CrimsonAlert),
+                                modifier = Modifier.testTag("badge_league_owned_${franchise.id}")
+                            ) {
+                                Text(
+                                    text = "LEAGUE OWNED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = CrimsonAlert,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                         if (franchise.isHighFatigue) {
                             Surface(
                                 color = CrimsonAlert.copy(alpha = 0.16f),
@@ -531,6 +550,85 @@ fun FranchisesScreen(
                             modifier = Modifier.testTag("btn_manage_club_${franchise.id}")
                         )
                     }
+
+                    if (franchise.isLeagueOwned) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val rec = uiState.receivershipState.recordsByFranchiseId[franchise.id]
+                        val conflictRounded = franchise.conflictMeter.roundToInt()
+                        val conflictBadgeColor = when {
+                            conflictRounded >= 80 -> CrimsonAlert
+                            conflictRounded >= 50 -> AmberWarning
+                            else -> CyanAccent
+                        }
+                        Surface(
+                            color = conflictBadgeColor.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, conflictBadgeColor.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("badge_conflict_meter_${franchise.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Conflict ${conflictRounded}/100 • Held ${franchise.weeksHeld}/${uiState.ruleBook.regularSeasonWeeks}w",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = conflictBadgeColor
+                                )
+                                val flags = listOfNotNull(
+                                    "Blind Trust".takeIf { franchise.hasBlindTrust },
+                                    "Lottery Recused".takeIf { franchise.recusedFromDraftLottery }
+                                )
+                                if (flags.isNotEmpty()) {
+                                    Text(
+                                        text = flags.joinToString(" • "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldAccent,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Button(
+                            onClick = { viewModel.openInterimOwnerModal(franchise.id) },
+                            colors = ButtonDefaults.buttonColors(containerColor = CrimsonAlert),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_interim_owner_${franchise.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountBalance,
+                                contentDescription = "Interim Owner",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (rec != null) {
+                                    "Interim Owner (Wk ${rec.weeksInReceivership}/${rec.auctionTargetWeeks} • ${rec.saleValuePct}% Val)"
+                                } else {
+                                    "Interim Owner"
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    HeadCoachSummaryStrip(franchise = franchise)
 
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -1306,8 +1404,7 @@ fun FranchisesScreen(
                         }
                     }
 
-                    if (activeMarketingTeam.activeFranchiseCampaign != null) {
-                        val activeCamp = activeMarketingTeam.activeFranchiseCampaign!!
+                    activeMarketingTeam.activeFranchiseCampaign?.let { activeCamp ->
                         item {
                             Surface(
                                 color = CyanAccent.copy(alpha = 0.14f),
@@ -1337,10 +1434,10 @@ fun FranchisesScreen(
                         }
                     }
 
-                    if (campaignFeedback != null) {
+                    campaignFeedback?.let { feedbackMsg ->
                         item {
                             Text(
-                                text = campaignFeedback!!,
+                                text = feedbackMsg,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = EmeraldAccent,
                                 fontWeight = FontWeight.Bold
@@ -1428,13 +1525,12 @@ fun FranchisesScreen(
     }
 
     // Individual Franchise Realignment Dialog
-    if (selectedFranchiseForRealignment != null) {
-        val target = selectedFranchiseForRealignment!!
+    selectedFranchiseForRealignment?.let { target ->
         var chosenConf by remember(target) { mutableStateOf(target.conference) }
         var chosenDiv by remember(target) {
             mutableStateOf(
                 if (target.division.conference == chosenConf) target.division
-                else Division.values().first { it.conference == chosenConf }
+                else Division.values().firstOrNull { it.conference == chosenConf } ?: target.division
             )
         }
 
@@ -1493,7 +1589,7 @@ fun FranchisesScreen(
                                                 chosenConf = conf
                                                 val divsInConf = uiState.ruleBook.effectiveDivisionsFor(conf, uiState.franchises)
                                                 if (chosenDiv !in divsInConf) {
-                                                    chosenDiv = divsInConf.first()
+                                                    divsInConf.firstOrNull()?.let { chosenDiv = it }
                                                 }
                                             },
                                         color = if (isSel) Color(conf.badgeColorHex).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
@@ -1810,8 +1906,7 @@ fun FranchisesScreen(
     }
 
     // Talent Recruitment Dialog
-    if (selectedFranchiseForRecruitment != null) {
-        val franchise = selectedFranchiseForRecruitment!!
+    selectedFranchiseForRecruitment?.let { franchise ->
         Dialog(onDismissRequest = { selectedFranchiseForRecruitment = null }) {
             Card(
                 modifier = Modifier
@@ -1905,8 +2000,7 @@ fun FranchisesScreen(
     }
 
     // Franchise Relocation Dialog
-    if (selectedFranchiseForRelocation != null) {
-        val franchise = selectedFranchiseForRelocation!!
+    selectedFranchiseForRelocation?.let { franchise ->
         val availableCities = uiState.cities.filter { !it.hasFranchise }
 
         Dialog(onDismissRequest = { selectedFranchiseForRelocation = null }) {
@@ -2009,8 +2103,7 @@ fun FranchisesScreen(
     }
 
     // Rebrand & Dual Color Identity Customization Dialog
-    if (selectedFranchiseForIdentity != null) {
-        val franchise = selectedFranchiseForIdentity!!
+    selectedFranchiseForIdentity?.let { franchise ->
         var nicknameInput by remember(franchise.id) { mutableStateOf(franchise.nickname) }
         var primaryHex by remember(franchise.id) { mutableLongStateOf(franchise.colorHex) }
         var secondaryHex by remember(franchise.id) {

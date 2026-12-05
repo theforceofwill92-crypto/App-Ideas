@@ -340,7 +340,8 @@ fun RealignmentPlayoffsScreen(
                             val accent = Color(preset.accentColorHex)
                             val previewRules = preset.toPlayoffRules(
                                 activeDivisionCount = activeDivisions.size,
-                                teamCount = uiState.franchises.size
+                                teamCount = uiState.franchises.size,
+                                seriesFormat = uiState.ruleBook.playoffRules.seriesFormat
                             )
                             Surface(
                                 color = if (isSelected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,

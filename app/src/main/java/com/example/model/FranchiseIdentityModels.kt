@@ -83,6 +83,9 @@ object FranchiseIdentityEngine {
         SportType.SOCCER to listOf(
             "United", "Athletic", "Sporting", "Dynamo", "Wanderers", "Rovers", "Olympique", "Rangers"
         ),
+        SportType.BASEBALL to listOf(
+            "Sluggers", "Monarchs", "Pilots", "Red Sox", "Blues", "Barons", "Aces", "Mariners"
+        ),
         SportType.HOCKEY to listOf(
             "Avalanche", "Timberwolves", "Kodiak", "Grizzlies", "Northmen", "Tempest", "Icebreakers", "Huskies"
         )

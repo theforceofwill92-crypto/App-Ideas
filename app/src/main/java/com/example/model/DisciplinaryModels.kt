@@ -1143,6 +1143,50 @@ object DisciplinaryEngine {
                 evidencePattern = "Club Legal Counsel dossier and League Compliance subpoena."
             )
         )
+        SportType.BASEBALL -> listOf(
+            IncidentTemplate(
+                category = DisciplinaryCategory.FLAGRANT_FOUL,
+                severity = InfractionSeverity.SEVERE,
+                title = "Intentional 98-MPH Head-High Beanball",
+                summaryPattern = "{PLAYER} ({TEAM}) threw an intentional high-and-tight fastball at {OPP}'s cleanup hitter after an earlier home run.",
+                evidencePattern = "TrackMan pitch-tracking telemetry and home-plate umpire crew chief report."
+            ),
+            IncidentTemplate(
+                category = DisciplinaryCategory.ALTERCATION_BRAWL,
+                severity = InfractionSeverity.MODERATE,
+                title = "Dugout-Clearing Mound Brawl",
+                summaryPattern = "After heated words near home plate against {OPP}, {PLAYER} ({TEAM}) charged the mound, triggering a benches-clearing melee.",
+                evidencePattern = "Multi-angle stadium broadcast replay and security log."
+            ),
+            IncidentTemplate(
+                category = DisciplinaryCategory.OFFICIAL_ABUSE,
+                severity = InfractionSeverity.MODERATE,
+                title = "Home Plate Umpire Tirade & Bat Throw",
+                summaryPattern = "Following a called third strike vs {OPP}, {PLAYER} ({TEAM}) threw equipment onto the dirt and made chest contact with the umpire.",
+                evidencePattern = "Home-plate microphone log and ejection sheet."
+            ),
+            IncidentTemplate(
+                category = DisciplinaryCategory.SUBSTANCE_POLICY,
+                severity = InfractionSeverity.SEVERE,
+                title = "Sticky-Substance Foreign Tack & PED Violation",
+                summaryPattern = "Routine inspection and lab screening uncovered banned grip rosin plus a prohibited recovery agent tied to {PLAYER} ({TEAM}).",
+                evidencePattern = "On-field glove confiscation and accredited laboratory report."
+            ),
+            IncidentTemplate(
+                category = DisciplinaryCategory.GAMBLING_INTEGRITY,
+                severity = InfractionSeverity.CRITICAL,
+                title = "Inning-Prop Sportsbook Leak Investigation",
+                summaryPattern = "League Integrity monitors flagged insider-timed micro-bets placed on first-inning walks involving {PLAYER} ({TEAM}) vs {OPP}.",
+                evidencePattern = "Sportsbook geolocation match and encrypted chat subpoena."
+            ),
+            IncidentTemplate(
+                category = DisciplinaryCategory.CONDUCT_TAMPERING,
+                severity = InfractionSeverity.MINOR,
+                title = "Electronic Sign-Stealing Relay Breach",
+                summaryPattern = "League tech auditors uncovered unauthorized live video sign-relay signaling from {TEAM}'s dugout during a series vs {OPP}.",
+                evidencePattern = "Center-field optical feed and dugout replay room audit."
+            )
+        )
         SportType.HOCKEY -> listOf(
             IncidentTemplate(
                 category = DisciplinaryCategory.FLAGRANT_FOUL,

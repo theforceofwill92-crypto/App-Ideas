@@ -255,8 +255,9 @@ fun TradeBlockScreen(
     }
 
     // Dialog to Edit Asking Priority & Notes for a Listed Player
-    if (editingListingPlayer != null && selectedFranchise != null) {
-        val (player, currentListing) = editingListingPlayer!!
+    val currentListingPair = editingListingPlayer
+    if (currentListingPair != null && selectedFranchise != null) {
+        val (player, currentListing) = currentListingPair
         var chosenPriority by remember(currentListing) { mutableStateOf(currentListing.askingPriority) }
         var customNote by remember(currentListing) { mutableStateOf(currentListing.askingNote) }
 

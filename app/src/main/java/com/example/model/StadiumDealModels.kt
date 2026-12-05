@@ -1087,14 +1087,27 @@ object StadiumDealEngine {
             )
             val shouldRealign = relocConf.isContinentalInternational || ruleBook.isRuleEnacted("rule_geographic_realignment")
 
+            val relocBloc = TravelFatigueMarketEngine.inferContinentBloc(chosenDeal.cityName, conference = relocConf)
+            val relocTz = TravelFatigueMarketEngine.inferTimeZoneBelt(chosenDeal.cityName, relocBloc)
+            val relocRegion = TravelFatigueMarketEngine.normalizeRegion(
+                rawRegion = null,
+                cityName = chosenDeal.cityName,
+                conference = relocConf
+            )
             var relocatedTeam = targetTeam
             val updatedFranchises = franchises.map { team ->
                 if (team.id == targetTeam.id) {
+                    val finalConf = if (shouldRealign) relocConf else team.conference
+                    val finalDiv = if (shouldRealign) relocDiv else team.division
                     val moved = team.copy(
                         cityId = chosenDeal.cityId,
                         cityName = chosenDeal.cityName,
-                        conference = if (shouldRealign) relocConf else team.conference,
-                        division = if (shouldRealign) relocDiv else team.division,
+                        conference = finalConf,
+                        division = finalDiv,
+                        divisionId = finalDiv.name,
+                        region = relocRegion,
+                        continentBloc = relocBloc,
+                        timeZoneBelt = relocTz,
                         stadiumAge = 0,
                         stadiumCondition = 100,
                         stadiumCapacity = chosenDeal.newStadiumCapacity,

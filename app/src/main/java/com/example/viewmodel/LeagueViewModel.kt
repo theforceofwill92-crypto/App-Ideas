@@ -9,6 +9,7 @@ import com.example.data.InitialLeagueData
 import com.example.data.LeagueRepository
 import com.example.data.LeagueRevenueHistoryEntity
 import com.example.data.LeagueState
+import com.example.data.MasterLeagueLocalStore
 import com.example.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -97,10 +98,48 @@ private val initialJobSecurityBoot: JobSecurityLegacyState = JobSecurityLegacyEn
     )
 )
 
+private val initialHofBoot = RecordBookEngine.createInauguralHallOfFame(
+    SportType.BASKETBALL,
+    initialMinorSyncBoot.updatedFranchises,
+    2026
+)
+
+private val initialFreeAgentsBoot = FreeAgencyEngine.generateInitialFreeAgentPool(SportType.BASKETBALL, 2026)
+
+private val initialCareerBoot = PlayerCareerEngine.seedInitialCareerProfiles(
+    franchises = initialMinorSyncBoot.updatedFranchises,
+    sportType = SportType.BASKETBALL,
+    currentYear = 2026,
+    leagueName = "Apex Premier League",
+    freeAgents = initialFreeAgentsBoot,
+    inauguralHof = initialHofBoot
+)
+
+private val initialHostBidsBoot = PlayoffSystemEngine.generateHostCityBids(
+    seasonYear = 2026,
+    cities = InitialLeagueData.getDefaultCities(),
+    franchises = initialMinorSyncBoot.updatedFranchises,
+    sportType = SportType.BASKETBALL
+)
+
+private val initialPlayoffSystemBoot = PlayoffSystemState(
+    hostCityBids = initialHostBidsBoot,
+    selectedHostBidId = initialHostBidsBoot.firstOrNull()?.id,
+    hostCityBidSeasonYear = 2026
+)
+
 data class LeagueUiState(
+    val activeRunId: String = "run_default_2026",
+    val activeRunStartYear: Int = 2026,
+    val commissionerName: String = "Commissioner Sterling",
     val leagueName: String = "Apex Premier League",
     val sportType: SportType = SportType.BASKETBALL,
+    val playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED,
+    val startingEra: StartingEra = StartingEra.MODERN_STREAMING_ERA,
+    val commissionerArchetype: CommissionerArchetype = CommissionerArchetype.MEDIA_MOGUL,
     val commissionerBackground: CommissionerBackground = CommissionerBackground.MARKETING_MAVEN,
+    val sponsorTrustScore: Int = 80,
+    val showHallOfCommissionersModal: Boolean = false,
     val currentYear: Int = 2026,
     val currentWeek: Int = 1,
     val totalWeeks: Int = 16,
@@ -116,7 +155,7 @@ data class LeagueUiState(
     val unionAgreement: LaborUnionAgreement = LaborUnionAgreement(),
     val ruleBook: LeagueRuleBook = LeagueRuleBook(rules = InitialLeagueData.getDefaultLeagueRules()),
     val activeBroadcast: BroadcastContract = InitialLeagueData.getInitialBroadcastDeals()[0],
-    val franchises: List<Franchise> = initialMinorSyncBoot.updatedFranchises,
+    val franchises: List<Franchise> = initialCareerBoot.first,
     val cities: List<MarketCity> = InitialLeagueData.getDefaultCities(),
     val campaigns: List<MarketingCampaign> = InitialLeagueData.getMarketingCampaignCatalog(),
     val valuationHistory: List<LeagueValuationHistory> = emptyList(),
@@ -164,11 +203,7 @@ data class LeagueUiState(
         InitialLeagueData.getInitialFranchises(),
         2026
     ),
-    val hallOfFame: List<HallOfFameInductee> = RecordBookEngine.createInauguralHallOfFame(
-        SportType.BASKETBALL,
-        InitialLeagueData.getInitialFranchises(),
-        2026
-    ),
+    val hallOfFame: List<HallOfFameInductee> = initialHofBoot,
     val weeklyAwards: List<WeeklyPlayerAward> = emptyList(),
     val currentWeekPlayerStats: List<PlayerGameStatLine> = emptyList(),
     val seasonPlayerStats: Map<String, PlayerSeasonStats> = emptyMap(),
@@ -193,7 +228,7 @@ data class LeagueUiState(
     val selectedRivalryTeamFilterId: String? = null,
     val showFacilityHubScreen: Boolean = false,
     val selectedFacilityFranchiseId: String? = null,
-    val freeAgentPool: List<FreeAgentPlayer> = FreeAgencyEngine.generateInitialFreeAgentPool(SportType.BASKETBALL, 2026),
+    val freeAgentPool: List<FreeAgentPlayer> = initialFreeAgentsBoot,
     val freeAgentSignings: List<FreeAgentSigningTransaction> = emptyList(),
     val showFreeAgencyPoolScreen: Boolean = false,
     val selectedFreeAgencyFranchiseId: String? = null,
@@ -289,7 +324,13 @@ data class LeagueUiState(
             seasonYear = 2026
         )
     ),
-    val showRealignmentPlayoffsScreen: Boolean = false
+    val showRealignmentPlayoffsScreen: Boolean = false,
+    val playerCareers: Map<String, PlayerCareerProfile> = initialCareerBoot.second,
+    val countRivalLeagueSeasonsInHof: Boolean = false,
+    val selectedPlayerCareerProfile: PlayerCareerProfile? = null,
+    val headCoachingState: HeadCoachingSystemState = HeadCoachingSystemState(),
+    val receivershipState: LeagueReceivershipState = LeagueReceivershipState(),
+    val playoffSystemState: PlayoffSystemState = initialPlayoffSystemBoot
 ) {
     val managedFranchise: Franchise?
         get() = franchises.find { it.id == managedFranchiseId } ?: franchises.firstOrNull()
@@ -340,6 +381,8 @@ class LeagueViewModel(
 
     private val persistMutex = Mutex()
     private val persistRequestSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val masterLeagueLocalStore = MasterLeagueLocalStore(application)
+    val hallOfCommissioners: StateFlow<List<HallOfCommissionersEntry>> = masterLeagueLocalStore.hallOfCommissionersFlow
     val coreSimulationViewModel = CoreSimulationViewModel()
     val dashboardNotifications: SharedFlow<DashboardSnackbarEvent> = coreSimulationViewModel.dashboardNotifications
     val leagueTrends: StateFlow<List<DashboardTrendPoint>> = coreSimulationViewModel.dashboardTrends
@@ -424,8 +467,13 @@ class LeagueViewModel(
     private fun loadPersistedLeague() {
         loadPersistedJob?.cancel()
         loadPersistedJob = viewModelScope.launch {
-            val saved = repository.loadLeague()
+            val saved = try {
+                repository.loadLeague()
+            } catch (_: Exception) {
+                null
+            }
             if (saved != null) {
+                try {
                 val sport = try { SportType.valueOf(saved.sportType) } catch (e: Exception) { SportType.BASKETBALL }
                 val background = try { CommissionerBackground.valueOf(saved.commissionerBackground) } catch (e: Exception) { CommissionerBackground.MARKETING_MAVEN }
                 val phase = try { SeasonPhase.valueOf(saved.seasonPhase) } catch (e: Exception) { SeasonPhase.REGULAR_SEASON }
@@ -541,10 +589,45 @@ class LeagueViewModel(
                     val restoredWeekMatches = savedBoxScores?.first?.takeIf { it.isNotEmpty() } ?: annotatedMatches
                     val restoredPlayoffMatches = savedBoxScores?.second ?: emptyList()
                     val restoredArchiveMatches = savedBoxScores?.third ?: emptyList()
+                    val loadedCareerArchive = repository.loadPlayerCareerArchive()
+                    val restoredHof = loadedCareerArchive?.hallOfFame?.takeIf { it.isNotEmpty() } ?: it.hallOfFame
+                    val restoredRecordBook = loadedCareerArchive?.recordBook ?: it.recordBook
+                    val restoredCountRival = loadedCareerArchive?.countRivalLeagueSeasonsInHof ?: it.countRivalLeagueSeasonsInHof
+                    val savedSchema = masterLeagueLocalStore.loadActiveSchemaSnapshot()
+                    val activeMakeup = savedSchema?.playerMakeup ?: it.playerMakeup
+                    val activeEra = savedSchema?.startingEra ?: it.startingEra
+                    val restoredFa = loadedFa?.first?.ifEmpty { null }
+                        ?: FreeAgencyEngine.generateInitialFreeAgentPool(
+                            sportType = sport,
+                            seasonYear = saved.currentYear,
+                            playerMakeup = activeMakeup,
+                            salaryScaleFactor = activeEra.economicScaleFactor
+                        )
+                    val restoredRival = repository.loadRivalLeague()
+                        ?: RivalLeagueEngine.createDefaultRivalLeague(sport)
+                    val (careerFranchises, seededCareers) = PlayerCareerEngine.seedInitialCareerProfiles(
+                        franchises = syncedFranchises,
+                        sportType = sport,
+                        currentYear = saved.currentYear,
+                        leagueName = saved.leagueName,
+                        freeAgents = restoredFa,
+                        rivalLeague = restoredRival,
+                        inauguralHof = restoredHof,
+                        existingProfiles = loadedCareerArchive?.playerCareers ?: it.playerCareers
+                    )
                     it.copy(
+                        activeRunId = savedSchema?.runId ?: it.activeRunId,
+                        activeRunStartYear = savedSchema?.let { sch ->
+                            if (sch.currentYear <= saved.currentYear && sch.startingEra == activeEra) activeEra.startYear else it.activeRunStartYear
+                        } ?: it.activeRunStartYear,
+                        commissionerName = savedSchema?.commissionerName?.takeIf { n -> n.isNotBlank() } ?: it.commissionerName,
                         leagueName = saved.leagueName,
                         sportType = sport,
+                        playerMakeup = activeMakeup,
+                        startingEra = activeEra,
+                        commissionerArchetype = savedSchema?.commissionerArchetype ?: it.commissionerArchetype,
                         commissionerBackground = background,
+                        sponsorTrustScore = savedSchema?.sponsorTrustScore ?: it.sponsorTrustScore,
                         currentYear = saved.currentYear,
                         currentWeek = saved.currentWeek,
                         totalWeeks = ScheduleCalendarEngine.totalWeeksFor(restoredRuleBook.regularSeasonWeeks),
@@ -558,7 +641,7 @@ class LeagueViewModel(
                         activeBroadcast = restoredBroadcast,
                         broadcastBiddingSession = restoredBiddingSession ?: it.broadcastBiddingSession,
                         dashboardTrends = if (savedTrends.isNotEmpty()) savedTrends else it.dashboardTrends,
-                        franchises = syncedFranchises,
+                        franchises = careerFranchises,
                         cities = cities,
                         campaigns = campaigns,
                         valuationHistory = history,
@@ -568,20 +651,19 @@ class LeagueViewModel(
                         playoffMatches = restoredPlayoffMatches,
                         currentSeasonPlayedMatches = restoredArchiveMatches,
                         rivalries = syncedRivalries,
-                        freeAgentPool = loadedFa?.first?.ifEmpty { null }
-                            ?: FreeAgencyEngine.generateInitialFreeAgentPool(sport, saved.currentYear),
+                        freeAgentPool = restoredFa,
                         freeAgentSignings = loadedFa?.second ?: it.freeAgentSignings,
                         minorLeagueState = minorSync.minorState,
                         boardVoteHistory = repository.loadBoardVoteHistory(),
                         allStarRedesignState = repository.loadAllStarRedesignState(cities) ?: it.allStarRedesignState,
-                        officiatingState = repository.loadOfficiatingState(syncedFranchises, saved.currentWeek, annotatedMatches)
-                            ?: OfficiatingEngine.createDefaultState(syncedFranchises, saved.currentWeek, annotatedMatches),
+                        officiatingState = repository.loadOfficiatingState(careerFranchises, saved.currentWeek, annotatedMatches)
+                            ?: OfficiatingEngine.createDefaultState(careerFranchises, saved.currentWeek, annotatedMatches),
                         ruleCommitteeState = repository.loadRuleCommitteeState(sport)
                             ?: RuleCommitteeEngine.createDefaultState(sport),
                         disciplinaryState = repository.loadDisciplinaryState(sport, restoredRuleBook)
                             ?: DisciplinaryEngine.createDefaultState(
                                 sportType = sport,
-                                franchises = syncedFranchises,
+                                franchises = careerFranchises,
                                 ruleBook = restoredRuleBook,
                                 seasonYear = saved.currentYear,
                                 currentWeek = saved.currentWeek
@@ -589,15 +671,24 @@ class LeagueViewModel(
                         crisisState = repository.loadCrisisState() ?: it.crisisState,
                         seasonScheduleState = loadedSchedule ?: it.seasonScheduleState,
                         tradedPickLedger = TradeEngine.buildTradedPickLedger(
-                            franchises = syncedFranchises,
+                            franchises = careerFranchises,
                             currentYear = saved.currentYear,
                             activeSession = it.activeOffSeasonSession,
                             latestCompletedOffSeason = it.latestCompletedOffSeason
                         ),
-                        managedFranchiseId = savedManagedFranchiseId?.takeIf { id -> syncedFranchises.any { f -> f.id == id } }
-                            ?: syncedFranchises.firstOrNull()?.id,
+                        managedFranchiseId = savedManagedFranchiseId?.takeIf { id -> careerFranchises.any { f -> f.id == id } }
+                            ?: careerFranchises.firstOrNull()?.id,
                         upcomingDraftClassYear = saved.currentYear,
-                        upcomingDraftClass = DraftClassGenerator.generateProceduralClass(saved.currentYear, 18, sport)
+                        upcomingDraftClass = DraftClassGenerator.generateProceduralClass(
+                            year = saved.currentYear,
+                            poolSize = 18,
+                            sportType = sport,
+                            playerMakeup = activeMakeup
+                        ),
+                        hallOfFame = restoredHof,
+                        recordBook = restoredRecordBook,
+                        playerCareers = seededCareers,
+                        countRivalLeagueSeasonsInHof = restoredCountRival
                     ).let { restored ->
                         val perfInput = restored.toPerformanceInput()
                         val loadedSec = repository.loadJobSecurityLegacyState(perfInput)
@@ -607,8 +698,7 @@ class LeagueViewModel(
                                 loadedSec,
                                 perfInput
                             ),
-                            rivalLeague = repository.loadRivalLeague()
-                                ?: RivalLeagueEngine.createDefaultRivalLeague(sport),
+                            rivalLeague = restoredRival,
                             stadiumDealState = repository.loadStadiumDealState() ?: it.stadiumDealState,
                             leagueSponsors = repository.loadLeagueSponsorsState() ?: it.leagueSponsors,
                             broadcastDeals = repository.loadBroadcastDealsState() ?: it.broadcastDeals,
@@ -621,7 +711,7 @@ class LeagueViewModel(
                                 ?: FanSentimentEngine.createInitialState(
                                     sportType = sport,
                                     leagueName = saved.leagueName,
-                                    franchises = syncedFranchises,
+                                    franchises = careerFranchises,
                                     seasonYear = saved.currentYear
                                 )
                         ).let { finalized ->
@@ -656,9 +746,20 @@ class LeagueViewModel(
                                     selectedPlayoffPreset = RealignmentPlayoffEngine.inferPresetFromRules(resolvedRuleBook.playoffRules)
                                 )
                             }
+                            val loadedPlayoffSys = repository.loadPlayoffSystemState() ?: finalized.playoffSystemState
+                            val syncedPlayoffSys = PlayoffSystemEngine.ensureHostBidsForSeason(
+                                state = loadedPlayoffSys.copy(seriesFormat = resolvedRuleBook.playoffRules.seriesFormat),
+                                seasonYear = finalized.currentYear,
+                                cities = finalized.cities,
+                                franchises = finalized.franchises,
+                                sportType = finalized.sportType
+                            )
                             finalized.copy(
                                 ruleBook = resolvedRuleBook,
                                 realignmentPlayoffState = resolvedRealignment,
+                                headCoachingState = repository.loadHeadCoachingState() ?: finalized.headCoachingState,
+                                receivershipState = repository.loadLeagueReceivershipState() ?: finalized.receivershipState,
+                                playoffSystemState = syncedPlayoffSys,
                                 ownerApprovalRating = computed.overallApproval,
                                 smallMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL }) computed.smallMarketApproval else (savedMarkets?.first ?: computed.smallMarketApproval),
                                 bigMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }) computed.bigMarketApproval else (savedMarkets?.second ?: computed.bigMarketApproval)
@@ -718,6 +819,9 @@ class LeagueViewModel(
                         }
                     repository.upsertAnnualRevenueRecords((pastRecords + currentRecord).sortedBy { it.seasonYear })
                 }
+                } catch (_: Exception) {
+                    // Fall back safely to in-memory default league state if corrupted data fails to restore
+                }
             } else {
                 if (persistRequestSeq.get() > 0L) return@launch
                 // Initialize first week matches and snapshots
@@ -728,7 +832,19 @@ class LeagueViewModel(
                     sportType = stateNow.sportType,
                     seasonYear = stateNow.currentYear
                 )
-                val franchises = minorSync.updatedFranchises
+                val loadedRival = repository.loadRivalLeague()
+                    ?: RivalLeagueEngine.createDefaultRivalLeague(stateNow.sportType)
+                val (careerFranchises, seededCareers) = PlayerCareerEngine.seedInitialCareerProfiles(
+                    franchises = minorSync.updatedFranchises,
+                    sportType = stateNow.sportType,
+                    currentYear = stateNow.currentYear,
+                    leagueName = stateNow.leagueName,
+                    freeAgents = stateNow.freeAgentPool,
+                    rivalLeague = loadedRival,
+                    inauguralHof = stateNow.hallOfFame,
+                    existingProfiles = stateNow.playerCareers
+                )
+                val franchises = careerFranchises
                 val totalSponsors = franchises.sumOf { it.localSponsorRevenueMillions }
                 val snapshots = generateDefaultFinancialSnapshots(
                     currentWeek = 1,
@@ -741,6 +857,7 @@ class LeagueViewModel(
                 _uiState.update {
                     it.copy(
                         franchises = franchises,
+                        playerCareers = seededCareers,
                         minorLeagueState = minorSync.minorState,
                         currentWeekMatches = matches,
                         financialSnapshots = snapshots,
@@ -756,8 +873,7 @@ class LeagueViewModel(
                         val perfInput = updated.toPerformanceInput()
                         updated.copy(
                             jobSecurityLegacyState = JobSecurityLegacyEngine.createInitialState(perfInput),
-                            rivalLeague = repository.loadRivalLeague()
-                                ?: RivalLeagueEngine.createDefaultRivalLeague(stateNow.sportType),
+                            rivalLeague = loadedRival,
                             stadiumDealState = repository.loadStadiumDealState() ?: it.stadiumDealState,
                             leagueSponsors = repository.loadLeagueSponsorsState() ?: it.leagueSponsors,
                             broadcastDeals = repository.loadBroadcastDealsState() ?: it.broadcastDeals,
@@ -766,6 +882,15 @@ class LeagueViewModel(
                             rsnCrisis = repository.loadRsnCrisisState() ?: it.rsnCrisis,
                             annualRandomEventState = repository.loadAnnualRandomEventState()
                                 ?: AnnualRandomEventEngine.ensureSeasonPlan(it.annualRandomEventState, stateNow.currentYear),
+                            headCoachingState = repository.loadHeadCoachingState() ?: it.headCoachingState,
+                            receivershipState = repository.loadLeagueReceivershipState() ?: it.receivershipState,
+                            playoffSystemState = PlayoffSystemEngine.ensureHostBidsForSeason(
+                                state = repository.loadPlayoffSystemState() ?: it.playoffSystemState,
+                                seasonYear = stateNow.currentYear,
+                                cities = stateNow.cities,
+                                franchises = franchises,
+                                sportType = stateNow.sportType
+                            ),
                             fanSentimentState = repository.loadFanSentimentState()
                                 ?: FanSentimentEngine.createInitialState(
                                     sportType = stateNow.sportType,
@@ -863,6 +988,47 @@ class LeagueViewModel(
             playoffMatches = snapshotNow.playoffMatches,
             seasonPlayedMatches = snapshotNow.currentSeasonPlayedMatches
         )
+        repository.savePlayerCareerArchive(
+            playerCareers = snapshotNow.playerCareers,
+            hallOfFame = snapshotNow.hallOfFame,
+            recordBook = snapshotNow.recordBook,
+            countRivalLeagueSeasonsInHof = snapshotNow.countRivalLeagueSeasonsInHof
+        )
+        repository.saveHeadCoachingState(snapshotNow.headCoachingState)
+        repository.saveLeagueReceivershipState(snapshotNow.receivershipState)
+        repository.savePlayoffSystemState(snapshotNow.playoffSystemState)
+        masterLeagueLocalStore.saveActiveSchemaSnapshot(
+            MASTER_LEAGUE_SCHEMA.extractSnapshot(
+                runId = snapshotNow.activeRunId,
+                commissionerName = snapshotNow.commissionerName,
+                leagueName = snapshotNow.leagueName,
+                sportType = snapshotNow.sportType,
+                playerMakeup = snapshotNow.playerMakeup,
+                startingEra = snapshotNow.startingEra,
+                commissionerArchetype = snapshotNow.commissionerArchetype,
+                currentYear = snapshotNow.currentYear,
+                currentWeek = snapshotNow.currentWeek,
+                totalWeeks = snapshotNow.totalWeeks,
+                regularSeasonWeeks = snapshotNow.ruleBook.regularSeasonWeeks,
+                seasonPhase = snapshotNow.seasonPhase,
+                salaryCapMillions = snapshotNow.unionAgreement.salaryCapMillions,
+                cashReservesMillions = snapshotNow.cashReservesMillions,
+                leagueValuationMillions = snapshotNow.leagueValuationMillions,
+                ownerApprovalRating = snapshotNow.ownerApprovalRating,
+                unionSatisfaction = snapshotNow.unionAgreement.unionSatisfaction,
+                fanSentimentScore = snapshotNow.fanSentimentState.casualSentimentScore,
+                sponsorTrustScore = snapshotNow.sponsorTrustScore,
+                enabledConferences = snapshotNow.ruleBook.enabledConferences,
+                playoffSeriesFormat = snapshotNow.playoffSystemState.seriesFormat,
+                rivalLeagueActive = snapshotNow.rivalLeague.isActive,
+                franchisesCount = snapshotNow.franchises.size
+            )
+        )
+        if (snapshotNow.receivershipState.isFiredForConflictOfInterest) {
+            masterLeagueLocalStore.upsertHallOfCommissionersRun(
+                buildHallEntryFromState(snapshotNow, "Fired (Conflict of Interest)")
+            )
+        }
         _fiveYearRevenueHistory.value = repository.buildFiveYearRevenueRecords(
             currentYear = snapshotNow.currentYear,
             leagueValuationMillions = snapshotNow.leagueValuationMillions,
@@ -970,7 +1136,12 @@ class LeagueViewModel(
         if (state.activeDilemma != null ||
             state.seasonScheduleState.activeFlexDemand != null ||
             state.endorsementCrisis.isModalActive ||
-            state.rsnCrisis.isModalActive
+            state.rsnCrisis.isModalActive ||
+            state.receivershipState.activeTakeoverCrisis != null ||
+            state.receivershipState.activeBlockbusterVeto != null ||
+            state.receivershipState.activeSaleAuction != null ||
+            state.receivershipState.activeTribunal != null ||
+            state.receivershipState.isFiredForConflictOfInterest
         ) return // Resolve active modal first
         val nextState = coreSimulationViewModel.advanceWeek(state)
         _uiState.value = nextState
@@ -1003,12 +1174,27 @@ class LeagueViewModel(
                 unionSatisfaction = (current.unionAgreement.unionSatisfaction + ScheduleCalendarEngine.FLEX_APPROVE_UNION_DELTA)
                     .coerceIn(10, 100)
             )
-            val updatedFranchises = current.franchises.map { team ->
+            val baseUpdatedFranchises = current.franchises.map { team ->
                 team.copy(
                     fanMorale = (team.fanMorale + ScheduleCalendarEngine.FLEX_APPROVE_FAN_SENTIMENT_DELTA).coerceIn(5, 100),
                     fanLoyalty = (team.fanLoyalty + ScheduleCalendarEngine.FLEX_APPROVE_FAN_SENTIMENT_DELTA).coerceIn(5, 100)
                 )
             }
+            val (flexConflictRecState, flexConflictFranchises, flexConflictHeadlines) =
+                LeagueReceivershipEngine.recordPrimeTimeFlexConflict(
+                    state = current.receivershipState,
+                    franchises = baseUpdatedFranchises,
+                    promotedTeamIds = setOf(demand.regionalHomeTeamId, demand.regionalAwayTeamId)
+                )
+            val (flexTribunalRecState, flexTribunalHeadline) =
+                LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
+                    state = flexConflictRecState,
+                    franchises = flexConflictFranchises,
+                    cashReservesMillions = current.cashReservesMillions,
+                    fullSeasonWeeks = current.ruleBook.regularSeasonWeeks,
+                    seasonYear = current.currentYear,
+                    weekNumber = current.currentWeek
+                )
             val headline = "NETWORK FLEX APPROVED (W${demand.week}): ${demand.regionalMatchupTitle} moved to ${demand.nationalBroadcastSlot.displayName}; +${ScheduleCalendarEngine.FLEX_NETWORK_SATISFACTION_GAIN} Network Satisfaction, +${ScheduleCalendarEngine.FLEX_INJURY_RISK_BONUS_PCT}% injury risk for flexed teams, ${ScheduleCalendarEngine.FLEX_APPROVE_UNION_DELTA} Union, ${ScheduleCalendarEngine.FLEX_APPROVE_FAN_SENTIMENT_DELTA} Fan Sentiment."
             val updatedFanSentiment = FanSentimentEngine.recordDecisionReaction(
                 currentState = current.fanSentimentState,
@@ -1029,9 +1215,10 @@ class LeagueViewModel(
                 currentWeekMatches = refreshedWeekMatches,
                 broadcastDeals = updatedBroadcastDeals,
                 unionAgreement = updatedUnion,
-                franchises = updatedFranchises,
+                franchises = flexConflictFranchises,
+                receivershipState = flexTribunalRecState,
                 fanSentimentState = updatedFanSentiment,
-                recentNews = (listOf(headline) + current.recentNews).take(20)
+                recentNews = (listOfNotNull(flexTribunalHeadline) + flexConflictHeadlines + listOf(headline) + current.recentNews).take(20)
             )
         } else {
             val updatedUnion = current.unionAgreement.copy(
@@ -1050,7 +1237,7 @@ class LeagueViewModel(
             )
         }
 
-        val finalState = if (simulateWeekAfter) {
+        val finalState = if (simulateWeekAfter && resolvedState.receivershipState.activeTribunal == null) {
             coreSimulationViewModel.advanceWeek(resolvedState)
         } else {
             coreSimulationViewModel.syncFromLeagueState(resolvedState)
@@ -1063,6 +1250,9 @@ class LeagueViewModel(
     fun openOffSeasonSummit(show: Boolean = true) {
         val state = _uiState.value
         val session = state.activeOffSeasonSession ?: if (state.seasonPhase == SeasonPhase.OFF_SEASON) {
+            val reusablePool = state.upcomingDraftClass.takeIf {
+                it.isNotEmpty() && state.upcomingDraftClassYear == state.currentYear && it.none { p -> p.isDrafted }
+            }
             OffSeasonEngine.createOffSeasonSession(
                 year = state.currentYear,
                 franchises = state.franchises,
@@ -1073,18 +1263,44 @@ class LeagueViewModel(
                 seasonStats = state.seasonPlayerStats,
                 weeklyAwards = state.weeklyAwards,
                 champion = state.seasonChampion,
-                autoCompleteDraft = false
+                autoCompleteDraft = false,
+                preGeneratedProspectPool = reusablePool,
+                playerMakeup = state.playerMakeup
             )
         } else {
             state.latestCompletedOffSeason
         }
-        _uiState.update {
-            val ensuredUpcoming = ensureUpcomingSchedulePlan(it)
-            it.copy(
-                showOffSeasonScreen = show,
-                activeOffSeasonSession = if (it.seasonPhase == SeasonPhase.OFF_SEASON) session else it.activeOffSeasonSession,
-                seasonScheduleState = ensuredUpcoming
-            )
+        _uiState.update { current ->
+            val ensuredUpcoming = ensureUpcomingSchedulePlan(current)
+            if (current.seasonPhase == SeasonPhase.OFF_SEASON && session != null) {
+                val (lotState, lotFranchises, lotNews) = LeagueReceivershipEngine.applyDraftLotteryConflictIfTop3(
+                    state = current.receivershipState,
+                    franchises = current.franchises,
+                    lotteryResults = session.lotteryResults,
+                    seasonYear = current.currentYear
+                )
+                val (tribState, tribNews) = LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
+                    state = lotState,
+                    franchises = lotFranchises,
+                    cashReservesMillions = current.cashReservesMillions,
+                    fullSeasonWeeks = current.ruleBook.regularSeasonWeeks,
+                    seasonYear = current.currentYear,
+                    weekNumber = current.currentWeek
+                )
+                current.copy(
+                    showOffSeasonScreen = show && tribState.activeTribunal == null,
+                    activeOffSeasonSession = session,
+                    franchises = lotFranchises,
+                    receivershipState = tribState,
+                    seasonScheduleState = ensuredUpcoming,
+                    recentNews = (listOfNotNull(tribNews) + lotNews + current.recentNews).take(20)
+                )
+            } else {
+                current.copy(
+                    showOffSeasonScreen = show,
+                    seasonScheduleState = ensuredUpcoming
+                )
+            }
         }
     }
 
@@ -1416,7 +1632,12 @@ class LeagueViewModel(
     fun openDraftScoutingScreen(show: Boolean = true) {
         _uiState.update { state ->
             val pool = if (state.upcomingDraftClassYear != state.currentYear || state.upcomingDraftClass.isEmpty()) {
-                DraftClassGenerator.generateProceduralClass(state.currentYear, 18, state.sportType)
+                DraftClassGenerator.generateProceduralClass(
+                    year = state.currentYear,
+                    poolSize = 18,
+                    sportType = state.sportType,
+                    playerMakeup = state.playerMakeup
+                )
             } else {
                 state.upcomingDraftClass
             }
@@ -1428,31 +1649,242 @@ class LeagueViewModel(
         }
     }
 
-    fun generateProceduralDraftClass(seed: Long? = null) {
+    fun generateProceduralDraftClass(
+        seed: Long? = null,
+        forceGenerational: Boolean? = null
+    ) {
         val state = _uiState.value
         val actualSeed = seed ?: (state.currentYear * 4099L + state.currentWeek * 131L + System.currentTimeMillis() % 9973L)
         val generated = DraftClassGenerator.generateProceduralClass(
             year = state.currentYear,
             poolSize = 18,
             sportType = state.sportType,
-            seed = actualSeed
+            seed = actualSeed,
+            forceGenerational = forceGenerational,
+            playerMakeup = state.playerMakeup
         )
+        val generationalProspect = generated.firstOrNull { it.isGenerational }
         val updatedSession = state.activeOffSeasonSession?.let { session ->
             if (!session.isDraftCompleted && session.draftPicks.isEmpty()) {
+                val frenzy = generationalProspect?.let {
+                    OffSeasonEngine.buildTankAThonEvent(state.currentYear, it)
+                }
                 OffSeasonEngine.recalculateParityMovements(
-                    session.copy(draftProspectPool = generated),
+                    session.copy(
+                        draftProspectPool = generated,
+                        tankAThonEvent = frenzy
+                    ),
                     state.franchises
                 )
             } else session
+        }
+        val preDraftPoach = if (generationalProspect != null &&
+            state.rivalLeague.isActive &&
+            state.rivalLeague.activeGenerationalPoachAttempt == null
+        ) {
+            RivalLeagueEngine.evaluateGenerationalPoachPreDraft(
+                rivalLeague = state.rivalLeague,
+                prospects = generated,
+                seasonYear = state.currentYear
+            )
+        } else null
+        val genHeadline = generationalProspect?.let {
+            "GENERATIONAL WONDERKID ALERT: '${it.archetype}' ${it.name} (${it.overallRating} OVR, Media Hype ${it.mediaHype}) enters the ${state.currentYear} Draft Class!"
         }
         _uiState.update {
             it.copy(
                 upcomingDraftClassYear = state.currentYear,
                 upcomingDraftClass = generated,
                 activeOffSeasonSession = updatedSession ?: it.activeOffSeasonSession,
-                recentNews = (listOf("DRAFT SCOUTING: Fresh procedural ${state.currentYear} draft class generated (${generated.size} rated prospects, Top OVR ${generated.maxOfOrNull { p -> p.overallRating } ?: 85} / POT ${generated.maxOfOrNull { p -> p.potentialRating } ?: 95}).") + it.recentNews).take(20)
+                rivalLeague = if (preDraftPoach != null) {
+                    it.rivalLeague.copy(
+                        activeGenerationalPoachAttempt = preDraftPoach,
+                        lastActionFeedback = preDraftPoach.headline
+                    )
+                } else it.rivalLeague,
+                recentNews = (listOfNotNull(
+                    genHeadline,
+                    "DRAFT SCOUTING: Fresh procedural ${state.currentYear} draft class generated (${generated.size} rated prospects, Top OVR ${generated.maxOfOrNull { p -> p.overallRating } ?: 85} / POT ${generated.maxOfOrNull { p -> p.potentialRating } ?: 95})."
+                ) + it.recentNews).take(20)
             )
         }
+    }
+
+    fun resolveTankAThonFrenzy(choice: TankAThonChoice): Pair<Boolean, String> {
+        val state = _uiState.value
+        val session = state.activeOffSeasonSession ?: return false to "No active offseason draft session."
+        val outcome = OffSeasonEngine.resolveTankAThonChoice(
+            session = session,
+            franchises = state.franchises,
+            choice = choice
+        ) ?: return false to "Tank-a-Thon Frenzy event already resolved."
+
+        val prospectLabel = session.tankAThonEvent?.prospectName ?: "Generational Prospect"
+        val newsHeadline = "TANK-A-THON RULING ($prospectLabel): ${outcome.headline}"
+        val previousTop3TeamIds = session.lotteryResults.filter { it.finalDraftPick in 1..3 }.map { it.franchiseId }.toSet()
+        val newTop3Entries = outcome.updatedSession.lotteryResults.filter {
+            it.finalDraftPick in 1..3 && it.franchiseId !in previousTop3TeamIds
+        }
+        val (lotteryRecState, lotteryFranchises, lotteryNews) = if (state.currentYear !in state.receivershipState.lotteryConflictAppliedYears) {
+            LeagueReceivershipEngine.applyDraftLotteryConflictIfTop3(
+                state = state.receivershipState,
+                franchises = outcome.updatedFranchises,
+                lotteryResults = outcome.updatedSession.lotteryResults,
+                seasonYear = state.currentYear
+            )
+        } else if (newTop3Entries.isNotEmpty()) {
+            LeagueReceivershipEngine.applyDraftLotteryConflictIfTop3(
+                state = state.receivershipState.copy(
+                    lotteryConflictAppliedYears = state.receivershipState.lotteryConflictAppliedYears - state.currentYear
+                ),
+                franchises = outcome.updatedFranchises,
+                lotteryResults = newTop3Entries,
+                seasonYear = state.currentYear
+            )
+        } else {
+            Triple(state.receivershipState, outcome.updatedFranchises, emptyList())
+        }
+        val (tribRecState, tribHeadline) = LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
+            state = lotteryRecState,
+            franchises = lotteryFranchises,
+            cashReservesMillions = state.cashReservesMillions,
+            fullSeasonWeeks = state.ruleBook.regularSeasonWeeks,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        _uiState.update { current ->
+            val synced = current.copy(
+                franchises = lotteryFranchises,
+                receivershipState = tribRecState,
+                activeOffSeasonSession = outcome.updatedSession,
+                showOffSeasonScreen = if (tribRecState.activeTribunal != null) false else current.showOffSeasonScreen,
+                recentNews = (listOfNotNull(tribHeadline) + lotteryNews + listOf(newsHeadline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+            if (current.franchises.none { it.normalizedMarketTier == 3 }) {
+                synced.copy(
+                    smallMarketApproval = (current.smallMarketApproval + outcome.smallMarketApprovalDelta).coerceIn(10, 100)
+                )
+            } else {
+                synced
+            }
+        }
+        recordFanReaction(
+            category = FanDecisionCategory.EXPANSION_TRADE,
+            decisionTitle = "Tank-a-Thon Lottery Ruling: ${choice.title}",
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta
+        )
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_tankathon_res_${state.currentYear}_${choice.name}",
+                type = DashboardAlertType.SEASON_MILESTONE,
+                severity = DashboardAlertSeverity.MILESTONE,
+                message = outcome.headline,
+                actionLabel = "Lottery",
+                targetRoute = DashboardSnackbarRoute.STANDINGS
+            )
+        )
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true to outcome.headline
+    }
+
+    fun resolveGenerationalRivalPoach(matchAndRetain: Boolean): Pair<Boolean, String> {
+        val state = _uiState.value
+        val attempt = state.rivalLeague.activeGenerationalPoachAttempt
+            ?: return false to "No active Rival League generational poach offer."
+        val outcome = RivalLeagueEngine.resolveGenerationalPoachAttempt(
+            rivalLeague = state.rivalLeague,
+            attempt = attempt,
+            matchAndRetain = matchAndRetain,
+            franchises = state.franchises,
+            freeAgentPool = state.freeAgentPool
+        )
+
+        val updatedUpcoming = if (outcome.removedProspectId != null) {
+            state.upcomingDraftClass.filterNot { it.id == outcome.removedProspectId }
+        } else {
+            state.upcomingDraftClass
+        }
+        val updatedSession = state.activeOffSeasonSession?.let { session ->
+            val filteredPool = if (outcome.removedProspectId != null) {
+                session.draftProspectPool.filterNot { it.id == outcome.removedProspectId }
+            } else {
+                session.draftProspectPool
+            }
+            val cleanedTank = if (outcome.removedProspectId != null &&
+                session.tankAThonEvent?.prospectId == outcome.removedProspectId
+            ) null else session.tankAThonEvent
+            session.copy(
+                draftProspectPool = filteredPool,
+                tankAThonEvent = cleanedTank
+            )
+        }
+
+        var nextFranchises = outcome.updatedFranchises
+        if (outcome.retainedInParentLeague && outcome.retainedTeamId != null) {
+            nextFranchises = nextFranchises.map { team ->
+                if (team.id == outcome.retainedTeamId) {
+                    team.copy(permanentGenerationalHypeBonus = maxOf(team.permanentGenerationalHypeBonus, 15))
+                } else team
+            }
+        }
+        var nextCareers = state.playerCareers
+        outcome.defectionMilestone?.let { ms ->
+            val (fAfter, cAfter) = PlayerCareerEngine.logMilestone(
+                careers = nextCareers,
+                franchises = nextFranchises,
+                playerId = attempt.prospectOrPlayerId,
+                playerName = attempt.playerName,
+                milestone = ms,
+                markInRivalLeague = true
+            )
+            nextFranchises = fAfter
+            nextCareers = cAfter
+        }
+
+        val nextCash = (state.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L)
+        val nextOwner = (state.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(10, 100)
+        val nextUnion = state.unionAgreement.copy(
+            unionSatisfaction = (state.unionAgreement.unionSatisfaction + outcome.unionSatisfactionDelta).coerceIn(10, 100)
+        )
+        _uiState.update { current ->
+            current.copy(
+                cashReservesMillions = nextCash,
+                ownerApprovalRating = nextOwner,
+                unionAgreement = nextUnion,
+                franchises = nextFranchises,
+                freeAgentPool = outcome.updatedFreeAgentPool,
+                rivalLeague = outcome.updatedRivalLeague,
+                upcomingDraftClass = updatedUpcoming,
+                activeOffSeasonSession = updatedSession ?: current.activeOffSeasonSession,
+                playerCareers = nextCareers,
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        recordFanReaction(
+            category = FanDecisionCategory.RIVAL_LEAGUE,
+            decisionTitle = if (matchAndRetain) "Matched Generational Rival Raid" else "Generational Star Defected",
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta
+        )
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_gen_poach_res_${state.currentYear}_${attempt.prospectOrPlayerId}",
+                type = if (outcome.retainedInParentLeague) DashboardAlertType.SEASON_MILESTONE else DashboardAlertType.CRISIS_ALERT,
+                severity = if (outcome.retainedInParentLeague) DashboardAlertSeverity.MILESTONE else DashboardAlertSeverity.CRITICAL,
+                message = outcome.headline,
+                actionLabel = "Rival Watch",
+                targetRoute = DashboardSnackbarRoute.RIVAL_WATCH
+            )
+        )
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true to outcome.headline
     }
 
     fun pickProspectForManagedFranchise(prospectId: String): Pair<Boolean, String> {
@@ -1501,7 +1933,12 @@ class LeagueViewModel(
             contractYearsRemaining = 4,
             archetype = prospect.archetype,
             depthOrder = managed.roster.size,
-            isStarter = false
+            isStarter = false,
+            draftYear = state.currentYear,
+            draftPick = nextPickNum,
+            isGenerational = prospect.isGenerational,
+            mediaHype = prospect.mediaHype,
+            isRookieContract = true
         )
 
         val updatedRoster = managed.roster + rookiePlayer
@@ -1512,7 +1949,8 @@ class LeagueViewModel(
                 team.copy(
                     roster = updatedRoster,
                     rosterRating = updatedRating,
-                    annualPayrollMillions = updatedPayroll
+                    annualPayrollMillions = updatedPayroll,
+                    permanentGenerationalHypeBonus = if (rookiePlayer.isGenerational) maxOf(team.permanentGenerationalHypeBonus, 15) else team.permanentGenerationalHypeBonus
                 )
             } else team
         }
@@ -1575,7 +2013,8 @@ class LeagueViewModel(
                         team.copy(
                             roster = updatedRoster,
                             rosterRating = updatedRoster.map { it.overallRating }.average().toInt().coerceIn(55, 99),
-                            annualPayrollMillions = updatedRoster.sumOf { it.salaryMillions }.coerceAtLeast(35L)
+                            annualPayrollMillions = updatedRoster.sumOf { it.salaryMillions }.coerceAtLeast(35L),
+                            permanentGenerationalHypeBonus = if (rookie.isGenerational || record.isGenerational) maxOf(team.permanentGenerationalHypeBonus, 15) else team.permanentGenerationalHypeBonus
                         )
                     } else team
                 }
@@ -1632,7 +2071,8 @@ class LeagueViewModel(
                     team.copy(
                         roster = updatedRoster,
                         rosterRating = updatedRoster.map { it.overallRating }.average().toInt().coerceIn(55, 99),
-                        annualPayrollMillions = updatedRoster.sumOf { it.salaryMillions }.coerceAtLeast(35L)
+                        annualPayrollMillions = updatedRoster.sumOf { it.salaryMillions }.coerceAtLeast(35L),
+                        permanentGenerationalHypeBonus = if (rookie.isGenerational || newPick.isGenerational) maxOf(team.permanentGenerationalHypeBonus, 15) else team.permanentGenerationalHypeBonus
                     )
                 } else team
             }
@@ -1640,7 +2080,8 @@ class LeagueViewModel(
 
         val newsHeadline = newPick?.let {
             val tradeTag = if (it.acquiredViaTrade) " (via trade with ${it.originalFranchiseName})" else ""
-            "ROOKIE DRAFT PICK #${it.pickNumber} (R${it.round}): ${it.franchiseName}$tradeTag select ${it.playerName} (${it.position}, ${it.overallRating} OVR / ${it.origin}) — ${it.scoutingGrade} Scout."
+            val genTag = if (it.isGenerational) " [GENERATIONAL ICON]" else ""
+            "ROOKIE DRAFT PICK #${it.pickNumber} (R${it.round}): ${it.franchiseName}$tradeTag select ${it.playerName}$genTag (${it.position}, ${it.overallRating} OVR / ${it.origin}) — ${it.scoutingGrade} Scout."
         }
         val draftedIds = updatedSession.draftProspectPool.filter { it.isDrafted }.associateBy { it.id }
         val syncedUpcoming = state.upcomingDraftClass.map { p -> draftedIds[p.id] ?: p }
@@ -1683,7 +2124,8 @@ class LeagueViewModel(
                     team.copy(
                         roster = newRoster,
                         rosterRating = newRoster.map { it.overallRating }.average().toInt().coerceIn(55, 99),
-                        annualPayrollMillions = newRoster.sumOf { it.salaryMillions }.coerceAtLeast(35L)
+                        annualPayrollMillions = newRoster.sumOf { it.salaryMillions }.coerceAtLeast(35L),
+                        permanentGenerationalHypeBonus = if (rookie.isGenerational || pickRec.isGenerational) maxOf(team.permanentGenerationalHypeBonus, 15) else team.permanentGenerationalHypeBonus
                     )
                 } else team
             }
@@ -1769,10 +2211,21 @@ class LeagueViewModel(
         val newParity = (state.competitiveParityScore + resolution.parityDelta).coerceIn(20, 100)
         val newOwnerApproval = (state.ownerApprovalRating + resolution.ownerApprovalDelta).coerceIn(20, 100)
 
+        val (careerSyncedFranchises, careerSyncedProfiles) = PlayerCareerEngine.syncSuspensionMilestones(
+            beforeFranchises = state.franchises,
+            afterFranchises = resolution.updatedFranchises,
+            careers = state.playerCareers,
+            seasonYear = state.currentYear,
+            week = state.currentWeek,
+            leagueName = state.leagueName,
+            reasonPrefix = "Commissioner Crisis Ruling"
+        )
+
         _uiState.update {
             it.copy(
                 crisisState = resolution.updatedCrisisState,
-                franchises = resolution.updatedFranchises,
+                franchises = careerSyncedFranchises,
+                playerCareers = careerSyncedProfiles,
                 unionAgreement = resolution.updatedUnion,
                 officiatingState = resolution.updatedOfficiatingState,
                 disciplinaryState = resolution.updatedDisciplinaryState,
@@ -2038,7 +2491,15 @@ class LeagueViewModel(
             ticketPrice = 75,
             annualPayrollMillions = 70L,
             localSponsorRevenueMillions = localSponsorRev,
-            roster = TradeEngine.generateDefaultRosterForFranchise(newTeamId, city.name, state.sportType, 78),
+            roster = TradeEngine.generateDefaultRosterForFranchise(
+                franchiseId = newTeamId,
+                cityName = city.name,
+                sportType = state.sportType,
+                baseRating = 78,
+                playerMakeup = state.playerMakeup,
+                seedYear = state.currentYear,
+                salaryScaleFactor = state.startingEra.economicScaleFactor
+            ),
             draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(newTeamId, "${city.name} $nickname", state.currentYear),
             marketTier = inferredMarketTier,
             region = inferredRegion,
@@ -2221,7 +2682,15 @@ class LeagueViewModel(
             ticketPrice = 72,
             annualPayrollMillions = derivedPayroll,
             localSponsorRevenueMillions = derivedSponsorRev,
-            roster = TradeEngine.generateDefaultRosterForFranchise(newTeamId, trimmedCity, state.sportType, derivedRosterRating),
+            roster = TradeEngine.generateDefaultRosterForFranchise(
+                franchiseId = newTeamId,
+                cityName = trimmedCity,
+                sportType = state.sportType,
+                baseRating = derivedRosterRating,
+                playerMakeup = state.playerMakeup,
+                seedYear = state.currentYear,
+                salaryScaleFactor = state.startingEra.economicScaleFactor
+            ),
             draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(newTeamId, "$trimmedCity $cleanNickname", state.currentYear),
             initialValuationMillions = initialValuationMillions,
             marketTier = inferredMarketTier,
@@ -2642,7 +3111,8 @@ class LeagueViewModel(
         val pool = ExpansionDraftPoolGenerator.generatePool(
             sportType = state.sportType,
             existingFranchises = state.franchises,
-            freeAgentPool = state.freeAgentPool
+            freeAgentPool = state.freeAgentPool,
+            playerMakeup = state.playerMakeup
         )
         val previewOwnerGroup = OwnerGovernanceEngine.buildExpansionOwnershipGroup(
             city = city,
@@ -2864,7 +3334,10 @@ class LeagueViewModel(
                 franchiseId = newTeamId,
                 cityName = city.name,
                 sportType = state.sportType,
-                baseRating = (calculatedRosterRating - 6).coerceIn(68, 76)
+                baseRating = (calculatedRosterRating - 6).coerceIn(68, 76),
+                playerMakeup = state.playerMakeup,
+                seedYear = state.currentYear,
+                salaryScaleFactor = state.startingEra.economicScaleFactor
             ).takeLast(needed).mapIndexed { extraIdx, p ->
                 p.copy(
                     id = "exp_depth_${city.id}_$extraIdx",
@@ -2980,7 +3453,9 @@ class LeagueViewModel(
             currentPool = remainingFaPool,
             franchises = updatedFranchises,
             sportType = state.sportType,
-            seasonYear = state.currentYear
+            seasonYear = state.currentYear,
+            playerMakeup = state.playerMakeup,
+            salaryScaleFactor = state.startingEra.economicScaleFactor
         )
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedFranchises, updatedCities, state.rivalries, state.currentYear)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(
@@ -3197,7 +3672,10 @@ class LeagueViewModel(
                     franchiseId = newTeamId,
                     cityName = city.name,
                     sportType = state.sportType,
-                    baseRating = (calculatedRating - 5).coerceIn(67, 76)
+                    baseRating = (calculatedRating - 5).coerceIn(67, 76),
+                    playerMakeup = state.playerMakeup,
+                    seedYear = state.currentYear,
+                    salaryScaleFactor = state.startingEra.economicScaleFactor
                 ).takeLast(needed).mapIndexed { extraIdx, p ->
                     p.copy(
                         id = "exp_depth_${city.id}_${idx}_$extraIdx",
@@ -3390,7 +3868,9 @@ class LeagueViewModel(
             currentPool = remainingFaPool,
             franchises = combinedFranchises,
             sportType = state.sportType,
-            seasonYear = state.currentYear
+            seasonYear = state.currentYear,
+            playerMakeup = state.playerMakeup,
+            salaryScaleFactor = state.startingEra.economicScaleFactor
         )
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(
             combinedFranchises,
@@ -3699,7 +4179,11 @@ class LeagueViewModel(
             seasonYear = state.currentYear
         )
         val updatedPlayoffRules = if (state.realignmentPlayoffState.selectedPlayoffPreset == PlayoffFormatPreset.DIVISION_WINNERS_ONLY) {
-            PlayoffFormatPreset.DIVISION_WINNERS_ONLY.toPlayoffRules(newDivisions.size, minorSync.updatedFranchises.size)
+            PlayoffFormatPreset.DIVISION_WINNERS_ONLY.toPlayoffRules(
+                activeDivisionCount = newDivisions.size,
+                teamCount = minorSync.updatedFranchises.size,
+                seriesFormat = state.ruleBook.playoffRules.seriesFormat
+            )
         } else {
             state.ruleBook.playoffRules
         }
@@ -3921,7 +4405,8 @@ class LeagueViewModel(
         val prevPreset = state.realignmentPlayoffState.appliedPlayoffPreset
         val newPlayoffRules = preset.toPlayoffRules(
             activeDivisionCount = state.realignmentPlayoffState.divisions.size,
-            teamCount = state.franchises.size
+            teamCount = state.franchises.size,
+            seriesFormat = state.ruleBook.playoffRules.seriesFormat
         )
 
         val fanDelta = preset.fanSentimentDelta - prevPreset.fanSentimentDelta
@@ -4555,7 +5040,9 @@ class LeagueViewModel(
             sportType = state.sportType,
             seasonYear = state.currentYear,
             minPoolSize = 18,
-            seedOffset = state.currentWeek + state.freeAgentSignings.size + 1
+            seedOffset = state.currentWeek + state.freeAgentSignings.size + 1,
+            playerMakeup = state.playerMakeup,
+            salaryScaleFactor = state.startingEra.economicScaleFactor
         )
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(
             franchises = updatedFranchises,
@@ -4659,7 +5146,9 @@ class LeagueViewModel(
             sportType = state.sportType,
             seasonYear = state.currentYear,
             minPoolSize = state.freeAgentPool.size + 4,
-            seedOffset = state.currentWeek + state.freeAgentSignings.size + Random.nextInt(1, 50)
+            seedOffset = state.currentWeek + state.freeAgentSignings.size + Random.nextInt(1, 50),
+            playerMakeup = state.playerMakeup,
+            salaryScaleFactor = state.startingEra.economicScaleFactor
         )
         _uiState.update {
             it.copy(
@@ -5379,7 +5868,7 @@ class LeagueViewModel(
                 )
             }
             val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(state.franchises, rawVote)
-            val avgOwnerApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+            val avgOwnerApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else state.ownerApprovalRating
             val vetoHeadline = "BOARD VETO ON CBA (${rawVote.marginSummary}): Franchise owners rejected \$${salaryCapMillions}M ${salaryCapType.displayName} (${revenueSharePct}% split). Renegotiate terms to secure majority!"
             _uiState.update {
                 it.copy(
@@ -5525,7 +6014,7 @@ class LeagueViewModel(
         if (recordedVote.enactedViaCommissionerOverride) ownerApprovalDelta -= 8
 
         val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(state.franchises, recordedVote)
-        val avgOwnerApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+        val avgOwnerApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else state.ownerApprovalRating
         val finalOwnerApproval = ((state.ownerApprovalRating + avgOwnerApproval) / 2 + ownerApprovalDelta).coerceIn(40, 98)
 
         val updatedAgreement = state.unionAgreement.copy(
@@ -6446,13 +6935,34 @@ class LeagueViewModel(
             "TRADE REJECTED: Proposed swap between ${proposal.teamAName} and ${proposal.teamBName} cancelled."
         }
 
+        val (vetoRecState, vetoFranchises, vetoHeadlines) = if (isVeto) {
+            LeagueReceivershipEngine.recordTradeVetoConflict(
+                state = state.receivershipState,
+                franchises = state.franchises,
+                involvedTeamIds = setOf(proposal.teamAId, proposal.teamBId)
+            )
+        } else {
+            Triple(state.receivershipState, state.franchises, emptyList())
+        }
+        val (tribRecState, tribHeadline) = LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
+            state = vetoRecState,
+            franchises = vetoFranchises,
+            cashReservesMillions = state.cashReservesMillions,
+            fullSeasonWeeks = state.ruleBook.regularSeasonWeeks,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+
         _uiState.update {
             it.copy(
+                franchises = vetoFranchises,
+                receivershipState = tribRecState,
                 pendingTrades = it.pendingTrades.filterNot { p -> p.id == proposalId },
                 completedTrades = listOf(completedProposal) + it.completedTrades,
-                recentNews = listOf(headline) + it.recentNews.take(15)
+                recentNews = (listOfNotNull(tribHeadline) + vetoHeadlines + listOf(headline) + it.recentNews).take(20)
             )
         }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return true
     }
@@ -6680,7 +7190,7 @@ class LeagueViewModel(
                 )
             }
             val reacted = OwnerGovernanceEngine.applyApprovalReactions(state.franchises, rawVote)
-            val avgApproval = reacted.map { it.ownership.ownerApproval }.average().toInt()
+            val avgApproval = if (reacted.isNotEmpty()) reacted.map { it.ownership.ownerApproval }.average().toInt() else state.ownerApprovalRating
             val vetoNews = "BOARD OF GOVERNORS VETO (${rawVote.marginSummary}): Owners blocked '$proposalTitle'."
             _uiState.update {
                 it.copy(
@@ -6711,7 +7221,7 @@ class LeagueViewModel(
 
         val postState = _uiState.value
         val reacted = OwnerGovernanceEngine.applyApprovalReactions(postState.franchises, finalVote)
-        val avgApproval = reacted.map { it.ownership.ownerApproval }.average().toInt()
+        val avgApproval = if (reacted.isNotEmpty()) reacted.map { it.ownership.ownerApproval }.average().toInt() else postState.ownerApprovalRating
         _uiState.update {
             it.copy(
                 franchises = reacted,
@@ -6747,7 +7257,7 @@ class LeagueViewModel(
                 submitRuleToggleVote(ruleId = ruleId, forceCommissionerOverride = true)
             }
             val reacted = OwnerGovernanceEngine.applyApprovalReactions(state.franchises, rawVote)
-            val avgApproval = reacted.map { it.ownership.ownerApproval }.average().toInt()
+            val avgApproval = if (reacted.isNotEmpty()) reacted.map { it.ownership.ownerApproval }.average().toInt() else state.ownerApprovalRating
             val actionVerb = if (targetEnacted) "enact" else "repeal"
             val vetoNews = "BOARD OF GOVERNORS VETO (${rawVote.marginSummary}): Owners voted down proposal to $actionVerb '${targetRule.name}'."
             _uiState.update {
@@ -6862,6 +7372,11 @@ class LeagueViewModel(
         if (ruleId == "rule_play_in_tournament") {
             updatedPlayoffRules = updatedPlayoffRules.copy(playInTournamentEnabled = newEnacted)
         }
+        val nextPlayoffSystem = if (ruleId == "rule_dual_circuit_truce") {
+            state.playoffSystemState.copy(asymmetricConferenceRulesEnabled = newEnacted)
+        } else {
+            state.playoffSystemState
+        }
 
         val updatedRuleBook = state.ruleBook.copy(
             rules = newRules,
@@ -6877,7 +7392,7 @@ class LeagueViewModel(
         )
 
         val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(state.franchises, recordedVote)
-        val avgOwnerApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+        val avgOwnerApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else state.ownerApprovalRating
         val actionVerb = if (newEnacted) "ENACTED" else "REPEALED"
         val voteNote = if (recordedVote.enactedViaCommissionerOverride) {
             "Executive Override (${recordedVote.marginSummary})"
@@ -6897,7 +7412,23 @@ class LeagueViewModel(
             SponsorBreachResult(triggered = false, updatedSponsorsState = state.leagueSponsors)
         }
 
+        val nextCoachingState = if (newEnacted) {
+            HeadCoachEngine.evaluateRulePassedTrigger(
+                coachingState = state.headCoachingState,
+                franchises = reactedFranchises,
+                ruleId = ruleId,
+                ruleTitle = targetRule.name,
+                seasonYear = state.currentYear,
+                weekNumber = state.currentWeek
+            )
+        } else state.headCoachingState
+        val loopholeJustTriggered = nextCoachingState.activeRuleLoophole != null &&
+            state.headCoachingState.activeRuleLoophole == null
+
         val combinedNews = buildList {
+            if (loopholeJustTriggered) {
+                add(nextCoachingState.lastHeadline)
+            }
             if (breachResult.triggered && !breachResult.headline.isNullOrBlank()) {
                 add(breachResult.headline)
             }
@@ -6912,6 +7443,8 @@ class LeagueViewModel(
                 ruleBook = updatedRuleBook,
                 unionAgreement = updatedUnion,
                 leagueSponsors = breachResult.updatedSponsorsState,
+                headCoachingState = nextCoachingState,
+                playoffSystemState = nextPlayoffSystem,
                 leagueIntegrityScore = finalIntegrity,
                 competitiveParityScore = finalParity,
                 boardVoteHistory = (listOf(recordedVote) + it.boardVoteHistory).take(30),
@@ -6931,6 +7464,20 @@ class LeagueViewModel(
                     targetRoute = DashboardSnackbarRoute.LEAGUE_SPONSORS
                 )
             )
+        }
+        if (loopholeJustTriggered) {
+            nextCoachingState.activeRuleLoophole?.let { loophole ->
+                coreSimulationViewModel.emitDashboardSnackbar(
+                    DashboardSnackbarEvent(
+                        id = "snack_coach_loophole_${loophole.id}",
+                        type = DashboardAlertType.CRISIS_ALERT,
+                        severity = DashboardAlertSeverity.WARNING,
+                        message = nextCoachingState.lastHeadline,
+                        actionLabel = "Review",
+                        targetRoute = DashboardSnackbarRoute.RULE_COMMITTEE
+                    )
+                )
+            }
         }
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
@@ -7163,52 +7710,278 @@ class LeagueViewModel(
         return true to "${campaignType.title} launched for ${team.teamFullName}! Loyalty surged to ${updatedTeam.fanLoyalty}/100."
     }
 
-    // Reset / Start New Custom League
-    fun createNewCustomLeague(name: String, sport: SportType, background: CommissionerBackground) {
+    fun openHallOfCommissionersModal(show: Boolean = true) {
+        if (show) {
+            masterLeagueLocalStore.getHallOfCommissionersRuns()
+        }
+        _uiState.update { it.copy(showHallOfCommissionersModal = show) }
+    }
+
+    fun saveCurrentRunToHallOfCommissioners(
+        outcomeStatus: String = "Archived by Commissioner"
+    ): HallOfCommissionersEntry {
+        val entry = buildHallEntryFromState(_uiState.value, outcomeStatus)
+        masterLeagueLocalStore.upsertHallOfCommissionersRun(entry)
+        return entry
+    }
+
+    fun deleteHallOfCommissionersRun(runId: String) {
+        masterLeagueLocalStore.deleteHallOfCommissionersRun(runId)
+    }
+
+    private fun buildHallEntryFromState(
+        state: LeagueUiState,
+        outcomeStatus: String
+    ): HallOfCommissionersEntry {
+        val seasonsServed = (state.currentYear - state.activeRunStartYear)
+            .coerceAtLeast(if (state.seasonPhase == SeasonPhase.OFF_SEASON || state.seasonChampion != null) 1 else 0)
+        val peakValuation = maxOf(
+            state.leagueValuationMillions,
+            state.valuationHistory.maxOfOrNull { it.valuationMillions } ?: state.leagueValuationMillions
+        )
+        val lastChamp = state.seasonChampion?.teamFullName
+            ?: state.valuationHistory.firstOrNull { it.championName.isNotBlank() && it.championName != "In Progress" }?.championName
+            ?: "In Progress"
+        val champsCount = state.valuationHistory.count {
+            it.championName.isNotBlank() && it.championName != "In Progress"
+        }.coerceAtLeast(if (state.seasonChampion != null) 1 else 0)
+
+        return HallOfCommissionersEntry(
+            id = state.activeRunId,
+            commissionerName = state.commissionerName,
+            leagueName = state.leagueName,
+            sportType = state.sportType,
+            playerMakeup = state.playerMakeup,
+            startingEra = state.startingEra,
+            archetype = state.commissionerArchetype,
+            startYear = state.activeRunStartYear,
+            endYear = state.currentYear,
+            currentWeek = state.currentWeek,
+            seasonsServed = seasonsServed,
+            lastChampionName = lastChamp,
+            championshipsAwarded = champsCount,
+            peakValuationMillions = peakValuation,
+            finalCashMillions = state.cashReservesMillions,
+            legacyPoints = state.jobSecurityLegacyState.legacyPoints,
+            legacyTierTitle = state.jobSecurityLegacyState.legacyTier.title,
+            outcomeStatus = outcomeStatus,
+            savedAtTimestamp = System.currentTimeMillis()
+        )
+    }
+
+    fun startNewLeagueGame(
+        config: NewGameSetupConfig,
+        backgroundOverride: CommissionerBackground? = null,
+        cashOverrideMillions: Long? = null
+    ) {
+        val prevState = _uiState.value
+        if (prevState.currentWeek > 1 ||
+            prevState.currentYear > prevState.activeRunStartYear ||
+            prevState.valuationHistory.isNotEmpty() ||
+            prevState.receivershipState.isFiredForConflictOfInterest
+        ) {
+            val prevStatus = if (prevState.receivershipState.isFiredForConflictOfInterest) {
+                "Fired (Conflict of Interest)"
+            } else {
+                "Previous Tenure"
+            }
+            masterLeagueLocalStore.upsertHallOfCommissionersRun(buildHallEntryFromState(prevState, prevStatus))
+        }
+
         loadPersistedJob?.cancel()
         persistRequestSeq.incrementAndGet()
-        val rawFranchises = InitialLeagueData.getInitialFranchises(sport)
+
+        val commName = config.commissionerName.trim().ifBlank { "Commissioner Sterling" }
+        val lgName = config.leagueName.trim().ifBlank { "Apex Premier League" }
+        val sport = config.sportType
+        val makeup = config.playerMakeup
+        val era = config.startingEra
+        val arch = config.commissionerArchetype
+        val effectiveBackground = backgroundOverride ?: arch.mappedBackground
+        val startYear = era.startYear
+        val scale = era.economicScaleFactor
+        val regWeeks = sport.defaultSeasonWeeks
+        val totalWeeks = ScheduleCalendarEngine.totalWeeksFor(regWeeks)
+        val defaultPlayoffFormat = sport.defaultPlayoffFormat
+
+        val rawFranchises = InitialLeagueData.getInitialFranchises(
+            sportType = sport,
+            playerMakeup = makeup,
+            startingEra = era
+        )
+        val initialCities = InitialLeagueData.getInitialCities(overseasConferencesActive = era.overseasConferencesActive)
         val minorBoot = MinorLeagueEngine.syncAffiliatesWithParentLeague(
             franchises = rawFranchises,
             currentMinorState = null,
             sportType = sport,
-            seasonYear = 2026
+            seasonYear = startYear
         )
-        val initialFranchises = minorBoot.updatedFranchises
-        val initialCities = InitialLeagueData.getDefaultCities()
-        val initialDeals = InitialLeagueData.getInitialBroadcastDeals()
+        val newHof = RecordBookEngine.createInauguralHallOfFame(sport, minorBoot.updatedFranchises, startYear)
+        val newFreeAgents = FreeAgencyEngine.generateInitialFreeAgentPool(
+            sportType = sport,
+            seasonYear = startYear,
+            playerMakeup = makeup,
+            salaryScaleFactor = scale
+        )
+        val initialRival = RivalLeagueEngine.createDefaultRivalLeague(
+            sportType = sport,
+            startActive = era.startsWithActiveRivalLeague,
+            initialCapital = if (era == StartingEra.MERGER_WARS_1970S) 85L else 120L,
+            initialHype = if (era == StartingEra.MERGER_WARS_1970S) 68 else 58
+        )
+        val newCareerBoot = PlayerCareerEngine.seedInitialCareerProfiles(
+            franchises = minorBoot.updatedFranchises,
+            sportType = sport,
+            currentYear = startYear,
+            leagueName = lgName,
+            freeAgents = newFreeAgents,
+            rivalLeague = initialRival,
+            inauguralHof = newHof
+        )
+        val initialFranchises = newCareerBoot.first.map { team ->
+            team.copy(
+                fanMorale = (team.fanMorale + arch.fanSentimentDelta).coerceIn(15, 99),
+                fanLoyalty = (team.fanLoyalty + (arch.fanSentimentDelta / 2)).coerceIn(15, 100),
+                ownership = team.ownership.copy(
+                    ownerApproval = (team.ownership.ownerApproval + arch.ownerApprovalDelta).coerceIn(15, 100)
+                )
+            )
+        }
+
+        val enabledConfs = if (era.overseasConferencesActive) {
+            Conference.values().toSet()
+        } else {
+            setOf(Conference.EASTERN, Conference.WESTERN)
+        }
+        val enabledDivs = if (era.overseasConferencesActive) {
+            Division.values().toSet()
+        } else {
+            setOf(
+                Division.ATLANTIC,
+                Division.CENTRAL,
+                Division.SOUTHEAST,
+                Division.PACIFIC,
+                Division.SOUTHWEST,
+                Division.NORTHWEST
+            )
+        }
+
+        val initialRules = LeagueRuleBook(
+            rules = InitialLeagueData.getDefaultLeagueRules(),
+            regularSeasonWeeks = regWeeks,
+            enabledConferences = enabledConfs,
+            enabledDivisions = enabledDivs,
+            playoffRules = PlayoffRules(seriesFormat = defaultPlayoffFormat)
+        )
+
+        val ownerApprovalStart = (80 + arch.ownerApprovalDelta).coerceIn(15, 100)
+        val unionSatisfactionStart = (75 + arch.unionHappinessDelta).coerceIn(15, 100)
+        val fanSentimentStart = (76 + arch.fanSentimentDelta).coerceIn(15, 100)
+        val sponsorTrustStart = (80 + arch.sponsorTrustDelta).coerceIn(15, 100)
+        val startCash = cashOverrideMillions ?: (era.initialCashReservesMillions + arch.cashBonusMillions).coerceAtLeast(10L)
+
+        val initialUnion = LaborUnionAgreement(
+            unionSatisfaction = unionSatisfactionStart,
+            salaryCapMillions = era.initialSalaryCapMillions,
+            luxuryTaxThresholdMillions = era.luxuryTaxThresholdMillions,
+            minPlayerSalaryK = Math.round(650L * scale).coerceAtLeast(80L)
+        )
+        val eraBroadcast = BroadcastContract(
+            id = "deal_era_${era.name.lowercase()}",
+            partnerName = era.broadcastPartnerName,
+            platform = era.broadcastPlatform,
+            annualPayoutMillions = era.broadcastPayoutMillions,
+            yearsRemaining = 3,
+            reachMultiplier = 1.4
+        )
         val initialCampaigns = InitialLeagueData.getMarketingCampaignCatalog()
-        val initialRivalries = RivalryEngine.seedInitialRivalries(initialFranchises, initialCities, 2026)
-        val matches = generateMatchesForWeek(1, initialFranchises, sport, initialRivalries, initialCities)
-        val initialRules = LeagueRuleBook(rules = InitialLeagueData.getDefaultLeagueRules())
+        val initialRivalries = RivalryEngine.seedInitialRivalries(initialFranchises, initialCities, startYear)
+        val initialSchedulePlan = ScheduleCalendarEngine.generateFullSeasonSchedule(
+            targetYear = startYear,
+            regularSeasonWeeks = regWeeks,
+            franchises = initialFranchises,
+            rivalries = initialRivalries,
+            cities = initialCities,
+            sportType = sport
+        ).copy(
+            approvalStatus = ScheduleApprovalStatus.APPROVED_BY_BOARD,
+            lastVoteSummary = "Inaugural $startYear charter schedule ($regWeeks weeks) ratified."
+        )
+        val matches = ScheduleCalendarEngine.buildWeekMatchesFromPlan(
+            plan = initialSchedulePlan,
+            week = 1,
+            franchises = initialFranchises,
+            rivalries = initialRivalries,
+            cities = initialCities,
+            sportType = sport
+        )
+        val initialFanbase = Math.round(initialFranchises.sumOf { it.fanBaseMillions } * 10.0) / 10.0
+        val initialFanSentiment = FanSentimentEngine.createInitialState(
+            sportType = sport,
+            leagueName = lgName,
+            franchises = initialFranchises,
+            seasonYear = startYear
+        ).copy(
+            casualSentimentScore = fanSentimentStart,
+            dieHardSentimentScore = (fanSentimentStart + 2).coerceIn(15, 100)
+        )
+        val initialPlayoffSys = PlayoffSystemEngine.ensureHostBidsForSeason(
+            state = PlayoffSystemState(seriesFormat = defaultPlayoffFormat),
+            seasonYear = startYear,
+            cities = initialCities,
+            franchises = initialFranchises,
+            sportType = sport
+        )
+        val newRunId = "run_${startYear}_${System.currentTimeMillis()}"
 
         _uiState.value = LeagueUiState(
-            leagueName = name,
+            activeRunId = newRunId,
+            activeRunStartYear = startYear,
+            commissionerName = commName,
+            leagueName = lgName,
             sportType = sport,
-            commissionerBackground = background,
-            currentYear = 2026,
+            playerMakeup = makeup,
+            startingEra = era,
+            commissionerArchetype = arch,
+            commissionerBackground = effectiveBackground,
+            sponsorTrustScore = sponsorTrustStart,
+            showHallOfCommissionersModal = false,
+            currentYear = startYear,
             currentWeek = 1,
+            totalWeeks = totalWeeks,
             seasonPhase = SeasonPhase.REGULAR_SEASON,
-            cashReservesMillions = if (background == CommissionerBackground.WALL_STREET_FINANCIER) 120L else 95L,
-            leagueValuationMillions = 420L,
-            totalLeagueFanbaseMillions = 18.2,
+            cashReservesMillions = startCash,
+            leagueValuationMillions = era.initialValuationMillions,
+            totalLeagueFanbaseMillions = initialFanbase.coerceAtLeast(10.0),
+            leagueIntegrityScore = (82 + (arch.sponsorTrustDelta / 2)).coerceIn(25, 100),
+            ownerApprovalRating = ownerApprovalStart,
+            unionAgreement = initialUnion,
             ruleBook = initialRules,
             franchises = initialFranchises,
+            playerCareers = newCareerBoot.second,
+            countRivalLeagueSeasonsInHof = false,
+            selectedPlayerCareerProfile = null,
             minorLeagueState = minorBoot.minorState,
             managedFranchiseId = initialFranchises.firstOrNull()?.id,
-            upcomingDraftClassYear = 2026,
-            upcomingDraftClass = DraftClassGenerator.generateProceduralClass(2026, 18, sport),
+            upcomingDraftClassYear = startYear,
+            upcomingDraftClass = DraftClassGenerator.generateProceduralClass(
+                year = startYear,
+                poolSize = 18,
+                sportType = sport,
+                playerMakeup = makeup
+            ),
             cities = initialCities,
             campaigns = initialCampaigns,
-            activeBroadcast = initialDeals[0],
+            activeBroadcast = eraBroadcast,
             currentWeekMatches = matches,
             showNewLeagueDialog = false,
             latestCompletedOffSeason = OffSeasonEngine.createOffSeasonSession(
-                year = 2025,
+                year = startYear - 1,
                 franchises = initialFranchises,
                 sportType = sport,
                 ruleBook = initialRules,
-                initialParity = 82
+                initialParity = 82,
+                playerMakeup = makeup
             ).copy(isCompleted = true, currentStep = OffSeasonStep.SUMMARY),
             pendingTrades = listOfNotNull(
                 TradeEngine.generateRealisticTradeOffer(
@@ -7218,12 +7991,12 @@ class LeagueViewModel(
                 )
             ),
             tradedPickLedger = emptyList(),
-            recordBook = RecordBookEngine.createInitialRecordBook(sport, initialFranchises, 2026),
-            hallOfFame = RecordBookEngine.createInauguralHallOfFame(sport, initialFranchises, 2026),
-            careerPlayerStats = RecordBookEngine.seedInitialCareerStats(initialFranchises, 2026),
+            recordBook = RecordBookEngine.createInitialRecordBook(sport, initialFranchises, startYear),
+            hallOfFame = newHof,
+            careerPlayerStats = RecordBookEngine.seedInitialCareerStats(initialFranchises, startYear),
             pastAwardsCeremonies = emptyList(),
             rivalries = initialRivalries,
-            freeAgentPool = FreeAgencyEngine.generateInitialFreeAgentPool(sport, 2026),
+            freeAgentPool = newFreeAgents,
             freeAgentSignings = emptyList(),
             boardVoteHistory = emptyList(),
             lastBoardVoteResult = null,
@@ -7231,28 +8004,28 @@ class LeagueViewModel(
             pendingExpansionRequests = ExpansionRequestEngine.seedInitialRequests(
                 cities = initialCities,
                 franchises = initialFranchises,
-                activeBroadcast = initialDeals[0],
+                activeBroadcast = eraBroadcast,
                 activeSponsorship = InitialLeagueData.getDefaultActiveSponsorship(),
-                currentMarketReachMillions = 18.2,
-                seasonYear = 2026,
+                currentMarketReachMillions = initialFanbase.coerceAtLeast(10.0),
+                seasonYear = startYear,
                 week = 1
             ),
             reviewedExpansionRequests = emptyList(),
             showExpansionRequestsScreen = false,
             broadcastBiddingSession = BroadcastBiddingEngine.createInitialSession(
                 bidders = InitialLeagueData.getNetworkBidders(),
-                currentContract = initialDeals[0],
+                currentContract = eraBroadcast,
                 teamCount = initialFranchises.size,
                 playerRevenueSharePct = 50,
-                currentFanbaseMillions = 18.2,
-                currentYear = 2026
+                currentFanbaseMillions = initialFanbase.coerceAtLeast(10.0),
+                currentYear = startYear
             ),
             allStarRedesignState = AllStarEngine.createDefaultState(initialCities),
             showAllStarRedesignScreen = false,
             officiatingState = OfficiatingEngine.createDefaultState(
                 franchises = initialFranchises,
                 currentWeek = 1,
-                matches = generateMatchesForWeek(1, initialFranchises, sport, initialRivalries, initialCities)
+                matches = matches
             ),
             showOfficiatingScreen = false,
             ruleCommitteeState = RuleCommitteeEngine.createDefaultState(sport),
@@ -7260,59 +8033,45 @@ class LeagueViewModel(
             disciplinaryState = DisciplinaryEngine.createDefaultState(
                 sportType = sport,
                 franchises = initialFranchises,
-                ruleBook = LeagueRuleBook(rules = InitialLeagueData.getDefaultLeagueRules()),
-                seasonYear = 2026,
+                ruleBook = initialRules,
+                seasonYear = startYear,
                 currentWeek = 1
             ),
             showDisciplinaryDeskScreen = false,
             crisisState = CrisisSystemState(),
             showCrisisEventsScreen = false,
-            seasonScheduleState = SeasonScheduleState(
-                activeSeasonSchedule = ScheduleCalendarEngine.generateFullSeasonSchedule(
-                    targetYear = 2026,
-                    regularSeasonWeeks = initialRules.regularSeasonWeeks,
-                    franchises = initialFranchises,
-                    rivalries = initialRivalries,
-                    cities = initialCities,
-                    sportType = sport
-                ).copy(
-                    approvalStatus = ScheduleApprovalStatus.APPROVED_BY_BOARD,
-                    lastVoteSummary = "Inaugural 2026 charter schedule approved unanimously."
-                )
-            ),
+            seasonScheduleState = SeasonScheduleState(activeSeasonSchedule = initialSchedulePlan),
             showScheduleCalendarScreen = false,
-            rivalLeague = RivalLeagueEngine.createDefaultRivalLeague(sport),
+            rivalLeague = initialRival,
             showRivalWatchModal = false,
             showMergerNegotiationModal = false,
             lastMergerRejectionFeedback = null,
             stadiumDealState = StadiumDealState(),
             leagueSponsors = LeagueSponsorsState(),
-            broadcastDeals = BroadcastDealsEngine.createInitialDealsState(2026),
+            broadcastDeals = BroadcastDealsEngine.createInitialDealsState(startYear),
             prDamageControlState = PrDamageControlState(),
             showPrDamageControlModal = false,
-            fanSentimentState = FanSentimentEngine.createInitialState(
-                sportType = sport,
-                leagueName = name,
-                franchises = initialFranchises,
-                seasonYear = 2026
-            ),
+            fanSentimentState = initialFanSentiment,
             showFanSentimentScreen = false,
             currentSeasonPlayedMatches = emptyList(),
             selectedBoxScoreMatch = null,
             realignmentPlayoffState = RealignmentPlayoffEngine.buildInitialState(
                 franchises = initialFranchises,
                 rivalries = initialRivalries,
-                enabledConferences = initialRules.enabledConferences,
-                targetDivisionCount = 6,
+                enabledConferences = enabledConfs,
+                targetDivisionCount = if (era.overseasConferencesActive) 12 else 6,
                 selectedPlayoffPreset = PlayoffFormatPreset.STANDARD_WILD_CARD
             ),
             showRealignmentPlayoffsScreen = false,
             activeExpansionDraftSession = null,
             activeMultiTeamExpansionDraft = null,
+            headCoachingState = HeadCoachingSystemState(),
+            receivershipState = LeagueReceivershipState(),
+            playoffSystemState = initialPlayoffSys,
             recentNews = listOf(
-                "Commissioner assumes command of $name (${sport.displayName})! Positions ${sport.primaryPositionSummary} & ${sport.minorLeagueName} inaugurated."
+                "$commName inaugurates $lgName (${sport.displayName} • ${era.title} • ${makeup.displayName} • ${arch.title})! ${regWeeks}W season & ${defaultPlayoffFormat.displayName} active."
             )
-        )
+        ).withSyncedMarketApprovals()
 
         _uiState.update { current ->
             current.copy(
@@ -7325,6 +8084,29 @@ class LeagueViewModel(
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         repository.clearPrefsSync()
         persistCurrentState()
+    }
+
+    // Reset / Start New Custom League (legacy signature retained for compatibility)
+    fun createNewCustomLeague(name: String, sport: SportType, background: CommissionerBackground) {
+        val mappedArchetype = when (background) {
+            CommissionerBackground.MARKETING_MAVEN -> CommissionerArchetype.MEDIA_MOGUL
+            CommissionerBackground.FORMER_LEGEND -> CommissionerArchetype.LABOR_DIPLOMAT
+            CommissionerBackground.ANTITRUST_ATTORNEY -> CommissionerArchetype.INTEGRITY_TRADITIONALIST
+            CommissionerBackground.WALL_STREET_FINANCIER -> CommissionerArchetype.MEDIA_MOGUL
+        }
+        val currentCommName = _uiState.value.commissionerName.ifBlank { "Commissioner Sterling" }
+        startNewLeagueGame(
+            config = NewGameSetupConfig(
+                commissionerName = currentCommName,
+                leagueName = name,
+                sportType = sport,
+                playerMakeup = PlayerMakeup.MIXED_COED,
+                startingEra = StartingEra.MODERN_STREAMING_ERA,
+                commissionerArchetype = mappedArchetype
+            ),
+            backgroundOverride = background,
+            cashOverrideMillions = if (background == CommissionerBackground.WALL_STREET_FINANCIER) 120L else null
+        )
     }
 
     fun addNews(headline: String) {
@@ -7789,7 +8571,7 @@ class LeagueViewModel(
             isPlayoffs = state.seasonPhase == SeasonPhase.PLAYOFFS,
             forceIncidentForAudit = true
         )
-        val incident = eval.newIncidents.first()
+        val incident = eval.newIncidents.firstOrNull()
         _uiState.update {
             it.copy(
                 franchises = eval.updatedFranchises,
@@ -7798,18 +8580,40 @@ class LeagueViewModel(
                 recentNews = (eval.headlines + it.recentNews).take(20)
             )
         }
-        coreSimulationViewModel.emitDashboardSnackbar(
-            DashboardSnackbarEvent(
-                id = "snack_audit_${incident.id}",
-                type = DashboardAlertType.OFFICIATING_ALERT,
-                severity = DashboardAlertSeverity.CRITICAL,
-                message = "Last-2-Min Review Flagged Error in ${incident.matchupTitle}!",
-                actionLabel = "Respond",
-                targetRoute = DashboardSnackbarRoute.OFFICIATING
+        if (incident != null) {
+            coreSimulationViewModel.emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_audit_${incident.id}",
+                    type = DashboardAlertType.OFFICIATING_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = "Last-2-Min Review Flagged Error in ${incident.matchupTitle}!",
+                    actionLabel = "Respond",
+                    targetRoute = DashboardSnackbarRoute.OFFICIATING
+                )
             )
-        )
+        }
         persistCurrentState()
-        return incident
+        return incident ?: BlownCallIncident(
+            id = "blown_fallback_${state.currentYear}_${state.currentWeek}",
+            week = state.currentWeek,
+            seasonYear = state.currentYear,
+            matchId = matches.firstOrNull()?.id ?: "match_audit",
+            matchupTitle = matches.firstOrNull()?.let { m ->
+                val awayName = state.franchises.find { it.id == m.awayTeamId }?.teamFullName ?: "Away Club"
+                val homeName = state.franchises.find { it.id == m.homeTeamId }?.teamFullName ?: "Home Club"
+                "$awayName @ $homeName"
+            } ?: "League Game",
+            finalScoreSummary = "103 - 104",
+            offendingRefereeId = "ref_audit",
+            offendingRefereeName = "Senior Crew Chief",
+            affectedTeamId = state.franchises.firstOrNull()?.id ?: "",
+            affectedTeamName = state.franchises.firstOrNull()?.teamFullName ?: "Home Club",
+            benefitingTeamName = state.franchises.lastOrNull()?.teamFullName ?: "Away Club",
+            callDescription = "Last-Two-Minute review audit noted a disputed boundary call.",
+            severity = BlownCallSeverity.HIGH_PROFILE,
+            fanOutragePct = 65,
+            integrityDamage = 3
+        )
     }
 
     fun resolveBlownCallIncident(
@@ -7925,13 +8729,26 @@ class LeagueViewModel(
             committeeApprovalRating = (committee.committeeApprovalRating + 3).coerceIn(35, 99)
         )
 
+        val nextCoachingState = HeadCoachEngine.evaluateRulePassedTrigger(
+            coachingState = state.headCoachingState,
+            franchises = state.franchises,
+            ruleId = enacted.id,
+            ruleTitle = enacted.title,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        val loopholeJustTriggered = nextCoachingState.activeRuleLoophole != null &&
+            state.headCoachingState.activeRuleLoophole == null
+
         val newsHeadline = "RULE COMMITTEE ENACTED (${state.sportType.displayName}): '${enacted.title}' now actively alters simulation outcomes (${enacted.simImpactTags.joinToString(", ")})!"
+        val extraLoopholeNews = if (loopholeJustTriggered) listOf(nextCoachingState.lastHeadline) else emptyList()
         _uiState.update {
             it.copy(
                 ruleCommitteeState = updatedCommittee,
+                headCoachingState = nextCoachingState,
                 leagueIntegrityScore = (it.leagueIntegrityScore + enacted.integrityDelta).coerceIn(20, 100),
                 competitiveParityScore = (it.competitiveParityScore + enacted.parityDelta).coerceIn(25, 99),
-                recentNews = (listOf(newsHeadline) + it.recentNews).take(20)
+                recentNews = (extraLoopholeNews + listOf(newsHeadline) + it.recentNews).take(20)
             )
         }
         coreSimulationViewModel.emitDashboardSnackbar(
@@ -7944,6 +8761,20 @@ class LeagueViewModel(
                 targetRoute = DashboardSnackbarRoute.RULE_COMMITTEE
             )
         )
+        if (loopholeJustTriggered) {
+            nextCoachingState.activeRuleLoophole?.let { loophole ->
+                coreSimulationViewModel.emitDashboardSnackbar(
+                    DashboardSnackbarEvent(
+                        id = "snack_coach_loophole_${loophole.id}",
+                        type = DashboardAlertType.CRISIS_ALERT,
+                        severity = DashboardAlertSeverity.WARNING,
+                        message = nextCoachingState.lastHeadline,
+                        actionLabel = "Review",
+                        targetRoute = DashboardSnackbarRoute.RULE_COMMITTEE
+                    )
+                )
+            }
+        }
         val isSpectacleRule = enacted.scoringDeltaPerTeam > 0.5 || enacted.closeGameSwingPct > 0 || enacted.convertDrawsToShootout
         recordFanReaction(
             category = FanDecisionCategory.RULE_CHANGE,
@@ -7953,6 +8784,7 @@ class LeagueViewModel(
             dieHardDelta = if (isSpectacleRule) -2 else enacted.integrityDelta.coerceIn(1, 4)
         )
         recordDashboardTrend("RuleLaw", "rc_enact_${enacted.id}")
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return true to "Enacted '${enacted.title}'. Next simulated games will reflect these changes."
     }
@@ -8092,7 +8924,7 @@ class LeagueViewModel(
 
         val prevState = state
         _uiState.update {
-            val nextFanMoraleAvg = outcome.updatedFranchises.map { t -> t.fanMorale }.average().toInt()
+            val nextFanMoraleAvg = if (outcome.updatedFranchises.isNotEmpty()) outcome.updatedFranchises.map { t -> t.fanMorale }.average().toInt() else it.ownerApprovalRating
             val updatedTeams = if (outcome.fanAppealDelta != 0) {
                 outcome.updatedFranchises.map { team ->
                     if (team.id == target.franchiseId) team
@@ -8109,9 +8941,20 @@ class LeagueViewModel(
                 weekNumber = it.currentWeek
             )
 
+            val (careerSyncedTeams, careerSyncedProfiles) = PlayerCareerEngine.syncSuspensionMilestones(
+                beforeFranchises = it.franchises,
+                afterFranchises = updatedTeams,
+                careers = it.playerCareers,
+                seasonYear = it.currentYear,
+                week = it.currentWeek,
+                leagueName = it.leagueName,
+                reasonPrefix = "Disciplinary Desk (${target.caseCode})"
+            )
+
             it.copy(
                 disciplinaryState = outcome.updatedState,
-                franchises = updatedTeams,
+                franchises = careerSyncedTeams,
+                playerCareers = careerSyncedProfiles,
                 unionAgreement = outcome.updatedUnion,
                 leagueSponsors = updatedLeagueSponsors,
                 cashReservesMillions = (it.cashReservesMillions + outcome.cashTreasuryGainMillions).coerceAtLeast(0L),
@@ -8441,7 +9284,21 @@ class LeagueViewModel(
     fun submitUpcomingScheduleForApproval(forceCommissionerOverride: Boolean = false): BoardVoteResult {
         val stateNow = _uiState.value
         val ensured = ensureUpcomingSchedulePlan(stateNow)
-        val plan = ensured.upcomingPlan!!
+        val plan = ensured.upcomingPlan ?: return BoardVoteResult(
+            id = "vote_schedule_missing_${stateNow.currentYear}_${stateNow.currentWeek}",
+            proposalTitle = "Upcoming Schedule Plan",
+            proposalSummary = "No schedule plan available to submit.",
+            category = GovernanceProposalCategory.SCHEDULE_CALENDAR,
+            ballots = emptyList(),
+            yesVotes = 0,
+            noVotes = 0,
+            abstainVotes = 0,
+            totalVotes = 0,
+            passed = false,
+            enactedViaCommissionerOverride = forceCommissionerOverride,
+            year = stateNow.currentYear,
+            week = stateNow.currentWeek
+        )
 
         val rawVote = OwnerGovernanceEngine.evaluateScheduleApprovalVote(
             franchises = stateNow.franchises,
@@ -8474,7 +9331,7 @@ class LeagueViewModel(
         if (!rawVote.passed && !forceCommissionerOverride) {
             pendingOverrideAction = { submitUpcomingScheduleForApproval(forceCommissionerOverride = true) }
             val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(stateNow.franchises, rawVote)
-            val avgApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+            val avgApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else stateNow.ownerApprovalRating
             val vetoPlan = plan.copy(
                 approvalStatus = ScheduleApprovalStatus.REJECTED_REVISION_REQUIRED,
                 lastVoteSummary = "Vetoed (${rawVote.marginSummary}): Adjust international travel or holiday slates."
@@ -8499,7 +9356,7 @@ class LeagueViewModel(
             rawVote.copy(passed = true, enactedViaCommissionerOverride = true)
         } else rawVote
         val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(stateNow.franchises, finalVote)
-        val avgApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+        val avgApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else stateNow.ownerApprovalRating
         val approvedStatus = if (finalVote.enactedViaCommissionerOverride) {
             ScheduleApprovalStatus.APPROVED_BY_OVERRIDE
         } else {
@@ -8565,7 +9422,7 @@ class LeagueViewModel(
         if (!rawVote.passed && !forceCommissionerOverride) {
             pendingOverrideAction = { proposeRegularSeasonLengthVote(clampedWeeks, forceCommissionerOverride = true) }
             val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(stateNow.franchises, rawVote)
-            val avgApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+            val avgApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else stateNow.ownerApprovalRating
             _uiState.update {
                 it.copy(
                     franchises = reactedFranchises,
@@ -8585,7 +9442,7 @@ class LeagueViewModel(
             rawVote.copy(passed = true, enactedViaCommissionerOverride = true)
         } else rawVote
         val reactedFranchises = OwnerGovernanceEngine.applyApprovalReactions(stateNow.franchises, finalVote)
-        val avgApproval = reactedFranchises.map { it.ownership.ownerApproval }.average().toInt()
+        val avgApproval = if (reactedFranchises.isNotEmpty()) reactedFranchises.map { it.ownership.ownerApproval }.average().toInt() else stateNow.ownerApprovalRating
         val updatedRuleBook = stateNow.ruleBook.copy(regularSeasonWeeks = clampedWeeks)
 
         val ensuredSchedule = ensureUpcomingSchedulePlan(stateNow)
@@ -8946,6 +9803,9 @@ class LeagueViewModel(
                 freeAgentPool = outcome.updatedFreeAgentPool,
                 pendingExpansionRequests = recalculatedPending,
                 ruleBook = updatedRuleBook,
+                playoffSystemState = if (outcome.keepSeparateConferencesAndRules) {
+                    it.playoffSystemState.copy(asymmetricConferenceRulesEnabled = true)
+                } else it.playoffSystemState,
                 seasonScheduleState = it.seasonScheduleState.copy(upcomingPlan = updatedUpcomingPlan),
                 rivalLeague = finalRivalLeague,
                 showMergerNegotiationModal = false,
@@ -9411,6 +10271,17 @@ class LeagueViewModel(
         )
         refreshJobSecurity(outcome.headline)
         recordDashboardTrend("RelocVote", if (approve) "reloc_approved" else "reloc_vetoed")
+        if (!outcome.approved && activeVote != null) {
+            val targetFranchise = _uiState.value.franchises.firstOrNull { it.id == activeVote.franchiseId }
+            if (targetFranchise != null && !targetFranchise.isLeagueOwned &&
+                targetFranchise.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL
+            ) {
+                triggerTakeoverCrisis(
+                    reason = ReceivershipTriggerReason.STADIUM_FAILURE_DEFAULT,
+                    preferredFranchiseId = targetFranchise.id
+                )
+            }
+        }
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return outcome
@@ -9724,6 +10595,20 @@ class LeagueViewModel(
             )
         } else state.fanSentimentState
 
+        val nextCoachingState = if (outcome.passed) {
+            HeadCoachEngine.evaluateRulePassedTrigger(
+                coachingState = state.headCoachingState,
+                franchises = outcome.updatedFranchises,
+                ruleId = ruleId,
+                ruleTitle = outcome.ruleName,
+                seasonYear = state.currentYear,
+                weekNumber = state.currentWeek
+            )
+        } else state.headCoachingState
+        val loopholeJustTriggered = nextCoachingState.activeRuleLoophole != null &&
+            state.headCoachingState.activeRuleLoophole == null
+        val extraHeadline = if (loopholeJustTriggered) listOf(nextCoachingState.lastHeadline) else emptyList()
+
         _uiState.update {
             it.copy(
                 leagueSponsors = outcome.updatedSponsorsState,
@@ -9731,8 +10616,9 @@ class LeagueViewModel(
                 unionAgreement = outcome.updatedUnion,
                 ruleBook = outcome.updatedRuleBook,
                 ruleCommitteeState = outcome.updatedRuleCommittee,
+                headCoachingState = nextCoachingState,
                 fanSentimentState = updatedSentiment,
-                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+                recentNews = (extraHeadline + listOf(outcome.headline) + it.recentNews).take(20)
             )
         }
 
@@ -9758,6 +10644,20 @@ class LeagueViewModel(
                     targetRoute = DashboardSnackbarRoute.LEAGUE_SPONSORS
                 )
             )
+            if (loopholeJustTriggered) {
+                nextCoachingState.activeRuleLoophole?.let { loophole ->
+                    coreSimulationViewModel.emitDashboardSnackbar(
+                        DashboardSnackbarEvent(
+                            id = "snack_coach_loophole_${loophole.id}",
+                            type = DashboardAlertType.CRISIS_ALERT,
+                            severity = DashboardAlertSeverity.WARNING,
+                            message = nextCoachingState.lastHeadline,
+                            actionLabel = "Review",
+                            targetRoute = DashboardSnackbarRoute.RULE_COMMITTEE
+                        )
+                    )
+                }
+            }
         }
 
         notifyFinancialMilestones(state, _uiState.value)
@@ -9769,6 +10669,88 @@ class LeagueViewModel(
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return outcome
+    }
+
+    fun resolveRuleLoopholeEvent(choice: RuleLoopholeChoice): Pair<Boolean, String> {
+        val state = _uiState.value
+        if (state.headCoachingState.activeRuleLoophole == null) {
+            return false to "No active rule loophole to resolve."
+        }
+        val outcome = HeadCoachEngine.resolveRuleLoopholeChoice(
+            coachingState = state.headCoachingState,
+            franchises = state.franchises,
+            fanSentimentState = state.fanSentimentState,
+            leagueIntegrityScore = state.leagueIntegrityScore,
+            choice = choice,
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        _uiState.update { current ->
+            current.copy(
+                headCoachingState = outcome.updatedCoachingState,
+                franchises = outcome.updatedFranchises,
+                fanSentimentState = outcome.updatedFanSentiment,
+                leagueIntegrityScore = (current.leagueIntegrityScore + outcome.integrityDelta).coerceIn(10, 100),
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_loophole_res_${state.currentYear}_${state.currentWeek}",
+                type = DashboardAlertType.SEASON_MILESTONE,
+                severity = if (choice == RuleLoopholeChoice.PATCH_MID_SEASON) DashboardAlertSeverity.MILESTONE else DashboardAlertSeverity.INFO,
+                message = outcome.headline,
+                actionLabel = "View",
+                targetRoute = DashboardSnackbarRoute.RULE_COMMITTEE
+            )
+        )
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true to outcome.headline
+    }
+
+    fun resolveCoachingScandalEvent(choice: CoachingScandalChoice): Pair<Boolean, String> {
+        val state = _uiState.value
+        if (state.headCoachingState.activeCoachingScandal == null) {
+            return false to "No active coaching scandal to resolve."
+        }
+        val outcome = HeadCoachEngine.resolveCoachingScandalChoice(
+            coachingState = state.headCoachingState,
+            franchises = state.franchises,
+            leagueSponsors = state.leagueSponsors,
+            fanSentimentState = state.fanSentimentState,
+            choice = choice,
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        _uiState.update { current ->
+            current.copy(
+                headCoachingState = outcome.updatedCoachingState,
+                franchises = outcome.updatedFranchises,
+                leagueSponsors = outcome.updatedLeagueSponsors,
+                fanSentimentState = outcome.updatedFanSentiment,
+                cashReservesMillions = (current.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L),
+                leagueIntegrityScore = (current.leagueIntegrityScore + outcome.integrityDelta).coerceIn(10, 100),
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_scandal_res_${state.currentYear}_${state.currentWeek}",
+                type = if (choice == CoachingScandalChoice.DOCK_PICKS_AND_SUSPEND) DashboardAlertType.CRISIS_ALERT else DashboardAlertType.FINANCIAL_MILESTONE,
+                severity = if (choice == CoachingScandalChoice.DOCK_PICKS_AND_SUSPEND) DashboardAlertSeverity.CRITICAL else DashboardAlertSeverity.WARNING,
+                message = outcome.headline,
+                actionLabel = "Sponsors",
+                targetRoute = DashboardSnackbarRoute.LEAGUE_SPONSORS
+            )
+        )
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true to outcome.headline
     }
 
     fun dismissSponsorBreachWarning() {
@@ -9818,11 +10800,21 @@ class LeagueViewModel(
             franchises = outcome.updatedFranchises,
             delta = outcome.ownerApprovalDelta
         )
+        val (careerSyncedFranchises, careerSyncedProfiles) = PlayerCareerEngine.syncSuspensionMilestones(
+            beforeFranchises = state.franchises,
+            afterFranchises = reactedFranchises,
+            careers = state.playerCareers,
+            seasonYear = state.currentYear,
+            week = state.currentWeek,
+            leagueName = state.leagueName,
+            reasonPrefix = "Sponsor Ultimatum Ruling"
+        )
         _uiState.update {
             it.copy(
                 leagueSponsors = outcome.updatedSponsorsState,
                 disciplinaryState = outcome.updatedDisciplinaryState,
-                franchises = reactedFranchises,
+                franchises = careerSyncedFranchises,
+                playerCareers = careerSyncedProfiles,
                 unionAgreement = outcome.updatedUnion,
                 cashReservesMillions = (it.cashReservesMillions + outcome.cashTreasuryGainMillions).coerceAtLeast(0L),
                 leagueIntegrityScore = (it.leagueIntegrityScore + outcome.integrityDelta).coerceIn(20, 100),
@@ -10296,7 +11288,658 @@ class LeagueViewModel(
         persistCurrentState()
         return outcome
     }
+
+    // ==================== PLAYER CAREERS & HALL OF FAME RULINGS ====================
+
+    fun openPlayerCareerModal(playerId: String?, playerName: String? = null) {
+        val state = _uiState.value
+        val resolved = PlayerCareerEngine.resolveProfileForLookup(
+            playerId = playerId,
+            playerName = playerName,
+            careers = state.playerCareers,
+            franchises = state.franchises,
+            hallOfFame = state.hallOfFame,
+            sportType = state.sportType,
+            currentYear = state.currentYear
+        ) ?: return
+        _uiState.update {
+            val updatedCareers = if (it.playerCareers.containsKey(resolved.playerId)) it.playerCareers
+            else it.playerCareers + (resolved.playerId to resolved)
+            it.copy(
+                playerCareers = updatedCareers,
+                selectedPlayerCareerProfile = resolved
+            )
+        }
+    }
+
+    fun closePlayerCareerModal() {
+        _uiState.update { it.copy(selectedPlayerCareerProfile = null) }
+    }
+
+    fun setCountRivalLeagueSeasonsInHof(countRivalSeasons: Boolean) {
+        val prev = _uiState.value.countRivalLeagueSeasonsInHof
+        if (prev == countRivalSeasons) return
+        val newsHeadline = if (countRivalSeasons) {
+            "COMMISSIONER RULING: Rival League seasons now COUNT toward all-time career records & Hall of Fame eligibility."
+        } else {
+            "COMMISSIONER RULING: Rival League seasons EXCLUDED from official Hall of Fame & all-time career totals."
+        }
+        _uiState.update {
+            it.copy(
+                countRivalLeagueSeasonsInHof = countRivalSeasons,
+                recentNews = (listOf(newsHeadline) + it.recentNews).take(20)
+            )
+        }
+        persistCurrentState()
+    }
+
+    fun inductEligibleHallOfFameLegends(): Pair<Boolean, String> {
+        val state = _uiState.value
+        val (newlyInducted, updatedCareers) = PlayerCareerEngine.evaluateThreeYearHallOfFameInductions(
+            profiles = state.playerCareers,
+            currentYear = state.currentYear,
+            countRivalLeagueSeasons = state.countRivalLeagueSeasonsInHof,
+            existingHallOfFame = state.hallOfFame,
+            sportType = state.sportType
+        )
+        if (newlyInducted.isEmpty()) {
+            return false to "No retired players have completed the 3-season post-retirement waiting period and qualified yet."
+        }
+        val headline = "HALL OF FAME ENSHRINEMENT (${state.currentYear}): ${newlyInducted.joinToString(", ") { it.name }} inducted!"
+        _uiState.update {
+            it.copy(
+                hallOfFame = (newlyInducted + it.hallOfFame).distinctBy { h -> h.playerId.ifBlank { h.id } },
+                playerCareers = updatedCareers,
+                recentNews = (listOf(headline) + it.recentNews).take(20)
+            )
+        }
+        persistCurrentState()
+        return true to "Inducted ${newlyInducted.size} legend(s) into the Hall of Fame."
+    }
+
+    // ==================== LEAGUE RECEIVERSHIP (TEMPORARY TEAM TAKEOVER) ====================
+
+    fun triggerTakeoverCrisis(
+        reason: ReceivershipTriggerReason,
+        preferredFranchiseId: String? = null
+    ): Boolean {
+        val state = _uiState.value
+        val (nextRecState, headline) = LeagueReceivershipEngine.triggerTakeoverCrisis(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            reason = reason,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            preferredFranchiseId = preferredFranchiseId
+        )
+        if (nextRecState.activeTakeoverCrisis == null) return false
+        _uiState.update {
+            it.copy(
+                receivershipState = nextRecState,
+                recentNews = (listOfNotNull(headline) + it.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true
+    }
+
+    fun assumeLeagueReceivership(targetWeeksOverride: Int? = null): Triple<Boolean, String?, Long> {
+        val state = _uiState.value
+        val crisis = state.receivershipState.activeTakeoverCrisis
+            ?: return Triple(false, "No active takeover crisis.", state.cashReservesMillions)
+        val (nextRecState, updatedFranchises, headline) = LeagueReceivershipEngine.assumeReceivership(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            targetWeeksOverride = targetWeeksOverride
+        )
+        val newCash = (state.cashReservesMillions - LeagueReceivershipEngine.TAKEOVER_COST_MILLIONS).coerceAtLeast(0L)
+        _uiState.update {
+            it.copy(
+                receivershipState = nextRecState,
+                franchises = updatedFranchises,
+                cashReservesMillions = newCash,
+                recentNews = (listOfNotNull(headline) + it.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("Takeover", "receivership_${crisis.franchiseId}")
+        refreshJobSecurity(headline ?: "League assumed temporary receivership.")
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return Triple(true, headline, newCash)
+    }
+
+    fun openInterimOwnerModal(franchiseId: String?) {
+        _uiState.update { state ->
+            state.copy(
+                receivershipState = state.receivershipState.copy(
+                    showInterimOwnerFranchiseId = franchiseId
+                )
+            )
+        }
+    }
+
+    fun slashReceivershipPayroll(franchiseId: String): Boolean {
+        val state = _uiState.value
+        val existingRec = state.receivershipState.recordsByFranchiseId[franchiseId] ?: return false
+        if (existingRec.payrollSlashed) return false
+        val (nextRecState, updatedFranchises, headline) = LeagueReceivershipEngine.slashPayroll(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            franchiseId = franchiseId
+        )
+        _uiState.update {
+            it.copy(
+                receivershipState = nextRecState,
+                franchises = updatedFranchises,
+                recentNews = (listOfNotNull(headline) + it.recentNews).take(20)
+            )
+        }
+        recordDashboardTrend("SlashPay", "slash_$franchiseId")
+        refreshJobSecurity(headline ?: "Interim owner slashed franchise payroll.")
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true
+    }
+
+    fun triggerBlockbusterPoachForTeam(franchiseId: String): Boolean {
+        val state = _uiState.value
+        if (state.receivershipState.activeBlockbusterVeto != null) return true
+        val team = state.franchises.firstOrNull { it.id == franchiseId && it.isLeagueOwned } ?: return false
+        val veto = LeagueReceivershipEngine.buildBlockbusterPoachEvent(
+            receivershipTeam = team,
+            franchises = state.franchises,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        ) ?: return false
+        val rec = state.receivershipState.recordsByFranchiseId[franchiseId]
+        val updatedRecords = if (rec != null) {
+            state.receivershipState.recordsByFranchiseId + (franchiseId to rec.copy(poachCheckAttempted = true))
+        } else state.receivershipState.recordsByFranchiseId
+        _uiState.update {
+            it.copy(
+                receivershipState = it.receivershipState.copy(
+                    activeBlockbusterVeto = veto,
+                    recordsByFranchiseId = updatedRecords,
+                    lastHeadline = veto.headline
+                ),
+                recentNews = (listOf(veto.headline) + it.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true
+    }
+
+    fun resolveBlockbusterVeto(choice: BlockbusterVetoChoice): LeagueReceivershipEngine.QuadrupleVetoResult {
+        val state = _uiState.value
+        val result = LeagueReceivershipEngine.resolveBlockbusterVeto(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            unionAgreement = state.unionAgreement,
+            choice = choice
+        )
+        val deltaOwner = when (choice) {
+            BlockbusterVetoChoice.VETO_TRADE -> -3
+            BlockbusterVetoChoice.APPROVE_TRADE -> 2
+        }
+        val (tribRecState, tribHeadline) = LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
+            state = result.updatedState,
+            franchises = result.updatedFranchises,
+            cashReservesMillions = state.cashReservesMillions,
+            fullSeasonWeeks = state.ruleBook.regularSeasonWeeks,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        _uiState.update {
+            it.copy(
+                receivershipState = tribRecState,
+                franchises = result.updatedFranchises,
+                unionAgreement = result.updatedUnion,
+                ownerApprovalRating = (it.ownerApprovalRating + deltaOwner).coerceIn(5, 100),
+                recentNews = (listOfNotNull(tribHeadline) + listOf(result.headline) + it.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        recordDashboardTrend("TradeVeto", "veto_${choice.name.lowercase()}")
+        refreshJobSecurity(tribHeadline ?: result.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return result.copy(updatedState = tribRecState)
+    }
+
+    fun openSaleAuctionForTeam(franchiseId: String): Boolean {
+        val state = _uiState.value
+        val team = state.franchises.firstOrNull { it.id == franchiseId && it.isLeagueOwned } ?: return false
+        val rec = state.receivershipState.recordsByFranchiseId[franchiseId] ?: return false
+        if (state.receivershipState.activeSaleAuction != null) {
+            _uiState.update {
+                it.copy(receivershipState = it.receivershipState.copy(showInterimOwnerFranchiseId = null))
+            }
+            return true
+        }
+        val session = LeagueReceivershipEngine.buildSaleAuctionSession(
+            franchise = team,
+            record = rec,
+            cities = state.cities,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        _uiState.update {
+            it.copy(
+                receivershipState = it.receivershipState.copy(
+                    activeSaleAuction = session,
+                    showInterimOwnerFranchiseId = null
+                )
+            )
+        }
+        persistCurrentState()
+        return true
+    }
+
+    fun selectAuctionRelocationCity(cityId: String) {
+        _uiState.update { state ->
+            val current = state.receivershipState.activeSaleAuction ?: return@update state
+            if (current.relocationCityOptions.none { it.cityId == cityId }) return@update state
+            state.copy(
+                receivershipState = state.receivershipState.copy(
+                    activeSaleAuction = current.copy(selectedRelocationCityId = cityId)
+                )
+            )
+        }
+    }
+
+    fun resolveFranchiseSaleAuction(
+        buyer: FranchiseSaleBuyerType,
+        selectedRelocationCityIdOverride: String? = null
+    ): ReceivershipSaleOutcome {
+        val state = _uiState.value
+        val outcome = LeagueReceivershipEngine.resolveFranchiseSaleAuction(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            cities = state.cities,
+            ruleBook = state.ruleBook,
+            buyer = buyer,
+            selectedRelocationCityIdOverride = selectedRelocationCityIdOverride
+        )
+        if (!outcome.success) return outcome
+
+        val finalFranchises: List<Franchise>
+        val finalMinorState: MinorLeagueState
+        val finalRivalries: List<TeamRivalry>
+        val finalPlayoffRules: PlayoffRules
+        val finalMatches: List<GameMatch>
+
+        if (outcome.relocatedTeamId != null) {
+            finalPlayoffRules = PlayoffStructureEngine.adaptRulesForLeagueStructure(
+                currentRules = state.ruleBook.playoffRules,
+                franchises = outcome.updatedFranchises,
+                enabledConferences = state.ruleBook.enabledConferences
+            )
+            finalRivalries = RivalryEngine.syncRivalriesForLeagueTopology(
+                outcome.updatedFranchises,
+                outcome.updatedCities,
+                state.rivalries,
+                state.currentYear
+            )
+            finalMatches = RivalryEngine.annotateMatchesWithRivalries(
+                state.currentWeekMatches,
+                outcome.updatedFranchises,
+                finalRivalries,
+                outcome.updatedCities
+            )
+            val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(
+                franchises = outcome.updatedFranchises,
+                currentMinorState = state.minorLeagueState,
+                sportType = state.sportType,
+                seasonYear = state.currentYear
+            )
+            finalFranchises = minorSync.updatedFranchises
+            finalMinorState = minorSync.minorState
+        } else {
+            finalPlayoffRules = state.ruleBook.playoffRules
+            finalRivalries = state.rivalries
+            finalMatches = state.currentWeekMatches
+            finalFranchises = outcome.updatedFranchises
+            finalMinorState = state.minorLeagueState
+        }
+
+        val updatedFanSentiment = if (outcome.fanSentimentDelta != 0) {
+            FanSentimentEngine.recordDecisionReaction(
+                currentState = state.fanSentimentState,
+                category = FanDecisionCategory.STADIUM_RELOCATION,
+                decisionTitle = "Franchise Sold (${buyer.title})",
+                decisionSummary = outcome.headline,
+                casualDelta = outcome.fanSentimentDelta,
+                dieHardDelta = outcome.fanSentimentDelta,
+                franchiseName = finalFranchises.firstOrNull { !it.isLeagueOwned }?.teamFullName ?: state.leagueName,
+                cityName = outcome.destinationCityName ?: "Home City",
+                sportType = state.sportType,
+                seasonYear = state.currentYear,
+                weekNumber = state.currentWeek,
+                seedOffset = 88
+            )
+        } else {
+            state.fanSentimentState
+        }
+
+        val newCash = state.cashReservesMillions + outcome.cashProceedsMillions
+        val newOwnerApproval = (state.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100)
+
+        _uiState.update {
+            it.copy(
+                receivershipState = outcome.updatedState,
+                franchises = finalFranchises,
+                cities = outcome.updatedCities,
+                minorLeagueState = finalMinorState,
+                rivalries = finalRivalries,
+                currentWeekMatches = finalMatches,
+                ruleBook = it.ruleBook.copy(playoffRules = finalPlayoffRules),
+                cashReservesMillions = newCash,
+                ownerApprovalRating = newOwnerApproval,
+                fanSentimentState = updatedFanSentiment,
+                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("SaleAuction", "sale_${buyer.name.lowercase()}")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun appointIndependentBlindTrust(franchiseId: String): BlindTrustOutcome {
+        val state = _uiState.value
+        val outcome = LeagueReceivershipEngine.appointIndependentBlindTrust(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            franchiseId = franchiseId,
+            cashReservesMillions = state.cashReservesMillions
+        )
+        if (!outcome.success) return outcome
+
+        val newCash = (state.cashReservesMillions - outcome.cashCostMillions).coerceAtLeast(0L)
+        _uiState.update {
+            it.copy(
+                receivershipState = outcome.updatedState,
+                franchises = outcome.updatedFranchises,
+                cashReservesMillions = newCash,
+                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+            )
+        }
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("BlindTrust", "trust_$franchiseId")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun recuseFromDraftLottery(franchiseId: String): LotteryRecusalOutcome {
+        val state = _uiState.value
+        val outcome = LeagueReceivershipEngine.recuseFromDraftLottery(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            franchiseId = franchiseId
+        )
+        if (!outcome.success) return outcome
+
+        _uiState.update {
+            it.copy(
+                receivershipState = outcome.updatedState,
+                franchises = outcome.updatedFranchises,
+                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+            )
+        }
+        recordDashboardTrend("LotteryRecusal", "recuse_$franchiseId")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun resolveOwnerNoConfidenceTribunal(choice: TribunalResolutionChoice): TribunalResolutionOutcome {
+        val state = _uiState.value
+        val outcome = LeagueReceivershipEngine.resolveNoConfidenceTribunal(
+            state = state.receivershipState,
+            franchises = state.franchises,
+            cities = state.cities,
+            choice = choice,
+            cashReservesMillions = state.cashReservesMillions,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        if (!outcome.success) return outcome
+
+        val newCash = (state.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L)
+        val newOwnerApproval = (state.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100)
+        _uiState.update {
+            it.copy(
+                receivershipState = outcome.updatedState,
+                franchises = outcome.updatedFranchises,
+                cashReservesMillions = newCash,
+                ownerApprovalRating = newOwnerApproval,
+                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("Tribunal", "tribunal_${choice.name.lowercase()}")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun votePlayoffSeriesFormatInCommittee(targetFormat: PlayoffSeriesFormat): PlayoffFormatVoteOutcome {
+        val state = _uiState.value
+        val outcome = PlayoffSystemEngine.votePlayoffFormatInCommittee(
+            currentState = PlayoffSystemEngine.ensureHostBidsForSeason(
+                state = state.playoffSystemState,
+                seasonYear = state.currentYear,
+                cities = state.cities,
+                franchises = state.franchises,
+                sportType = state.sportType
+            ),
+            currentPlayoffRules = state.ruleBook.playoffRules,
+            targetFormat = targetFormat,
+            seasonYear = state.currentYear,
+            franchises = state.franchises,
+            unionSatisfaction = state.unionAgreement.unionSatisfaction
+        )
+        val reactedFranchises = OwnerGovernanceEngine.applyLeagueOwnerApprovalDelta(
+            franchises = state.franchises,
+            delta = outcome.ownerApprovalDelta
+        ).map { team ->
+            team.copy(
+                fanMorale = (team.fanMorale + outcome.fanSentimentDelta).coerceIn(5, 100),
+                fanLoyalty = (team.fanLoyalty + (outcome.fanSentimentDelta / 2)).coerceIn(5, 100)
+            )
+        }
+        val permanentUnionCeiling = (100 - state.endorsementCrisis.permanentUnionHappinessPenalty).coerceIn(10, 100)
+        val nextUnion = state.unionAgreement.copy(
+            unionSatisfaction = (state.unionAgreement.unionSatisfaction + outcome.unionSatisfactionDelta).coerceIn(5, permanentUnionCeiling)
+        )
+        val updatedSentiment = FanSentimentEngine.recordDecisionReaction(
+            currentState = state.fanSentimentState,
+            category = FanDecisionCategory.RULE_CHANGE,
+            decisionTitle = "Playoff Series Format: ${targetFormat.displayName}",
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta,
+            franchiseName = state.leagueName,
+            cityName = state.franchises.firstOrNull()?.cityName ?: "League HQ",
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            seedOffset = state.currentYear + targetFormat.ordinal * 19
+        )
+        _uiState.update {
+            it.copy(
+                franchises = reactedFranchises,
+                ownerApprovalRating = (it.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100),
+                unionAgreement = nextUnion,
+                fanSentimentState = updatedSentiment,
+                ruleBook = it.ruleBook.copy(playoffRules = outcome.updatedPlayoffRules),
+                playoffSystemState = outcome.updatedState,
+                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_playoff_format_${state.currentYear}_${targetFormat.name}",
+                type = DashboardAlertType.SEASON_MILESTONE,
+                severity = DashboardAlertSeverity.INFO,
+                message = "Playoff Format: ${targetFormat.displayName} enacted (${outcome.record.votesFor}-${outcome.record.votesAgainst}).",
+                actionLabel = "Rules",
+                targetRoute = DashboardSnackbarRoute.RULE_COMMITTEE
+            )
+        )
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun toggleAsymmetricConferenceRules(enabled: Boolean) {
+        val state = _uiState.value
+        val currentRules = state.ruleBook.rules.ifEmpty { InitialLeagueData.getDefaultLeagueRules() }
+        val updatedRules = if (currentRules.any { it.id == "rule_dual_circuit_truce" }) {
+            currentRules.map { r ->
+                if (r.id == "rule_dual_circuit_truce") r.copy(isEnacted = enabled) else r
+            }
+        } else {
+            currentRules
+        }
+        val headline = if (enabled) {
+            "ASYMMETRIC CONFERENCE RULES ENABLED: Each conference's home ruleset applies when hosting Best-of-7 playoff games."
+        } else {
+            "UNIFIED PLAYOFF RULEBOOK: Standardized league rules enforced across all Best-of-7 series venues."
+        }
+        _uiState.update {
+            it.copy(
+                ruleBook = it.ruleBook.copy(rules = updatedRules),
+                playoffSystemState = it.playoffSystemState.copy(
+                    asymmetricConferenceRulesEnabled = enabled,
+                    lastSummary = headline
+                ),
+                recentNews = (listOf(headline) + it.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+    }
+
+    fun selectSuperBowlHostBid(bidId: String) {
+        val state = _uiState.value
+        val ensured = PlayoffSystemEngine.ensureHostBidsForSeason(
+            state = state.playoffSystemState,
+            seasonYear = state.currentYear,
+            cities = state.cities,
+            franchises = state.franchises,
+            sportType = state.sportType
+        )
+        val bid = ensured.hostCityBids.find { it.id == bidId } ?: return
+        val headline = "SUPER BOWL HOST SELECTED: ${bid.cityName} (${bid.stadiumName} • ${bid.archetype.badge}) awarded Championship Finals (${bid.archetype.perkSummary})."
+        val updatedFinalsMatches = state.playoffMatches.map { gm ->
+            if (!gm.isPlayed && gm.roundName.startsWith("Championship Finals")) {
+                gm.copy(internationalVenueLabel = "${bid.stadiumName} (${bid.cityName})")
+            } else gm
+        }
+        val updatedActiveHalftime = ensured.activeHalftimeAdEvent?.copy(
+            hostCityName = bid.cityName,
+            stadiumName = bid.stadiumName
+        )
+        _uiState.update {
+            it.copy(
+                playoffMatches = updatedFinalsMatches,
+                playoffSystemState = ensured.copy(
+                    selectedHostBidId = bid.id,
+                    activeHalftimeAdEvent = updatedActiveHalftime,
+                    lastSummary = headline
+                ),
+                recentNews = (listOf(headline) + it.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_sb_host_${bid.id}",
+                type = DashboardAlertType.FINANCIAL_MILESTONE,
+                severity = DashboardAlertSeverity.INFO,
+                message = "Super Bowl Host Locked: ${bid.cityName} (${bid.archetype.perkSummary})",
+                actionLabel = "Playoffs",
+                targetRoute = DashboardSnackbarRoute.STANDINGS
+            )
+        )
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+    }
+
+    fun resolveHalftimeAdAuction(
+        choice: HalftimeAdAuctionChoice,
+        forceControversyRoll: Boolean? = null
+    ): HalftimeAdAuctionOutcome {
+        val state = _uiState.value
+        val outcome = PlayoffSystemEngine.resolveHalftimeAdAuction(
+            currentState = state.playoffSystemState,
+            choice = choice,
+            forceControversyRoll = forceControversyRoll
+        )
+        val reactedFranchises = OwnerGovernanceEngine.applyLeagueOwnerApprovalDelta(
+            franchises = state.franchises,
+            delta = outcome.ownerApprovalDelta
+        ).map { team ->
+            team.copy(
+                fanMorale = (team.fanMorale + outcome.fanSentimentDelta).coerceIn(5, 100),
+                fanLoyalty = (team.fanLoyalty + (outcome.fanSentimentDelta / 2)).coerceIn(5, 100)
+            )
+        }
+        val updatedSentiment = FanSentimentEngine.recordDecisionReaction(
+            currentState = state.fanSentimentState,
+            category = FanDecisionCategory.MARKETING_BROADCAST,
+            decisionTitle = choice.title,
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta,
+            franchiseName = state.leagueName,
+            cityName = outcome.updatedState.selectedHostBid?.cityName ?: "Host City",
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            seedOffset = state.currentYear + choice.ordinal * 31
+        )
+        val nextCash = (state.cashReservesMillions + outcome.tvCashGainedMillions).coerceAtLeast(0L)
+        _uiState.update {
+            it.copy(
+                franchises = reactedFranchises,
+                cashReservesMillions = nextCash,
+                leagueIntegrityScore = (it.leagueIntegrityScore + outcome.integrityDelta).coerceIn(10, 100),
+                ownerApprovalRating = (it.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100),
+                fanSentimentState = updatedSentiment,
+                playoffSystemState = outcome.updatedState,
+                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("HalftimeAds", "halftime_${choice.name.lowercase()}")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun dismissGame7JackpotAlert() {
+        _uiState.update {
+            it.copy(
+                playoffSystemState = it.playoffSystemState.copy(activeGame7JackpotAlert = null)
+            )
+        }
+        persistCurrentState()
+    }
 }
+
 
 
 

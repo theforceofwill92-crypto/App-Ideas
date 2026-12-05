@@ -2,6 +2,7 @@ package com.example.model
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 object TradeEngine {
@@ -10,19 +11,13 @@ object TradeEngine {
         franchiseId: String,
         cityName: String,
         sportType: SportType,
-        baseRating: Int
+        baseRating: Int,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED,
+        seedYear: Int = 2026,
+        salaryScaleFactor: Double = 1.0
     ): List<RosterPlayer> {
         val random = Random(franchiseId.hashCode())
         val positions = sportType.starterPositions
-
-        val firstNames = listOf(
-            "Marcus", "Jordan", "Derrick", "Brandon", "Malachi", "Julian", "Terrence",
-            "Caleb", "Tyler", "Isaac", "Xavier", "Damon", "Jaylen", "DeAndre", "Christian"
-        )
-        val lastNames = listOf(
-            "Vance", "Mercer", "Cole", "Miller", "Hayes", "Vega", "Sterling",
-            "Brooks", "Rhodes", "Jackson", "Rivers", "Adams", "Cruz", "Washington", "Chen"
-        )
         val archetypes = sportType.archetypes
 
         // 5 Starters (indices 0..4) + 3 Bench Rotation Reserves (indices 5..7)
@@ -43,16 +38,31 @@ object TradeEngine {
             }
             val rating = (baseRating + ratingOffset).coerceIn(67, 95)
             val age = random.nextInt(21, 34)
-            val salary = when {
+            val rawSalary = when {
                 rating >= 90 -> random.nextLong(32L, 44L)
                 rating >= 85 -> random.nextLong(22L, 31L)
                 rating >= 80 -> random.nextLong(14L, 21L)
                 rating >= 75 -> random.nextLong(7L, 13L)
                 else -> random.nextLong(4L, 7L)
             }
+            val salary = (rawSalary * salaryScaleFactor).roundToLong().coerceAtLeast(1L)
             val contractYears = random.nextInt(1, 5)
-            val fn = firstNames[(random.nextInt(firstNames.size) + index * 2) % firstNames.size]
-            val ln = lastNames[(random.nextInt(lastNames.size) + kotlin.math.abs(franchiseId.hashCode()) + index) % lastNames.size]
+            val fPool = ProceduralNamePools.firstNamesFor(playerMakeup)
+            val fn = if (playerMakeup == PlayerMakeup.MIXED_COED) {
+                val chosen = if (index % 2 == 0) ProceduralNamePools.maleFirstNames else ProceduralNamePools.femaleFirstNames
+                chosen[(random.nextInt(chosen.size) + index * 2) % chosen.size]
+            } else {
+                fPool[(random.nextInt(fPool.size) + index * 2) % fPool.size]
+            }
+            val ln = ProceduralNamePools.lastNames[(random.nextInt(ProceduralNamePools.lastNames.size) + kotlin.math.abs(franchiseId.hashCode()) + index) % ProceduralNamePools.lastNames.size]
+
+            val draftYear = (seedYear - (age - 20).coerceIn(0, 14)).coerceAtLeast(seedYear - 14)
+            val draftPick = when {
+                rating >= 90 -> ((abs(franchiseId.hashCode() + index) % 5) + 1)
+                rating >= 84 -> ((abs(franchiseId.hashCode() + index) % 12) + 3)
+                rating >= 78 -> ((abs(franchiseId.hashCode() + index) % 22) + 10)
+                else -> ((abs(franchiseId.hashCode() + index) % 30) + 25)
+            }
 
             RosterPlayer(
                 id = "player_${franchiseId}_$index",
@@ -66,7 +76,9 @@ object TradeEngine {
                 archetype = archetypes[(index + random.nextInt(archetypes.size)) % archetypes.size],
                 depthOrder = index,
                 isStarter = starter,
-                activeInjury = null
+                activeInjury = null,
+                draftYear = draftYear,
+                draftPick = draftPick
             )
         }
     }
@@ -319,7 +331,7 @@ object TradeEngine {
             ?: buyer.roster.firstOrNull()
             ?: return null
 
-        val orderedPicks = buyer.draftPicks.sortedWith(compareBy<DraftPick> { it.year }.thenBy { it.round })
+        val orderedPicks = buyer.draftPicks.filter { !it.isForfeited }.sortedWith(compareBy<DraftPick> { it.year }.thenBy { it.round })
         val pick1 = orderedPicks.firstOrNull { it.round == 1 } ?: DraftPick(
             id = "pick_${buyer.id}_${week}_r1",
             year = 2027,
@@ -606,7 +618,7 @@ object TradeEngine {
 
         // First strip finishedYear picks, and resolve deferred nextYear picks if applicable
         val workingPicksByTeam = franchises.associate { team ->
-            team.id to team.draftPicks.filter { it.year > finishedYear }.toMutableList()
+            team.id to team.draftPicks.filter { it.year > finishedYear && !it.isForfeited }.toMutableList()
         }.toMutableMap()
 
         deferralMap.forEach { (origTeamId, recipientTeamId) ->
@@ -690,7 +702,7 @@ object TradeEngine {
 
         franchises.forEach { holder ->
             holder.draftPicks
-                .filter { it.currentFranchiseId != it.originalFranchiseId || it.deferredFromYear != null }
+                .filter { !it.isForfeited && (it.currentFranchiseId != it.originalFranchiseId || it.deferredFromYear != null) }
                 .forEach { pick ->
                     seenIds.add(pick.id)
                     val fromId = pick.acquiredFromFranchiseId ?: pick.originalFranchiseId

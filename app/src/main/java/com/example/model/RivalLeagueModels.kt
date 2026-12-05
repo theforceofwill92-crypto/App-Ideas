@@ -189,6 +189,46 @@ data class HistoricalMergerOutcome(
     val keepSeparateConferencesAndRules: Boolean = false
 )
 
+enum class GenerationalPoachWindow(val label: String) {
+    PRE_ROOKIE_CONTRACT("Pre-Draft Breakaway Raid"),
+    POST_ROOKIE_CONTRACT("Post-Rookie Contract Poach")
+}
+
+data class GenerationalRivalPoachAttempt(
+    val id: String,
+    val prospectOrPlayerId: String,
+    val playerName: String,
+    val position: String,
+    val archetype: String,
+    val overallRating: Int,
+    val age: Int,
+    val mediaHype: Int = 90,
+    val window: GenerationalPoachWindow,
+    val seasonYear: Int,
+    val incumbentFranchiseId: String? = null,
+    val incumbentFranchiseName: String? = null,
+    val rivalOfferMillions: Long,
+    val counterCostMillions: Long,
+    val headline: String,
+    val description: String
+)
+
+data class GenerationalPoachResolutionOutcome(
+    val retainedInParentLeague: Boolean,
+    val updatedRivalLeague: RivalLeague,
+    val removedProspectId: String? = null,
+    val updatedFranchises: List<Franchise>,
+    val updatedFreeAgentPool: List<FreeAgentPlayer>,
+    val cashDeltaMillions: Long = 0L,
+    val fanSentimentDelta: Int = 0,
+    val ownerApprovalDelta: Int = 0,
+    val unionSatisfactionDelta: Int = 0,
+    val headline: String,
+    val defectionMilestone: PlayerCareerMilestone? = null,
+    val retainedTeamId: String? = null,
+    val retainedPlayerId: String? = null
+)
+
 data class RivalLeague(
     val isActive: Boolean = true,
     val name: String = "Apex Rogue Association",
@@ -208,6 +248,8 @@ data class RivalLeague(
     val activeAbsorptionNegotiation: RivalAbsorptionNegotiationEvent? = null,
     val lastMergerOutcomeType: HistoricalMergerOutcomeType? = null,
     val dualCircuitTruceActive: Boolean = false,
+    val activeGenerationalPoachAttempt: GenerationalRivalPoachAttempt? = null,
+    val resolvedGenerationalPoachIds: Set<String> = emptySet(),
     val lastOffseasonPoachSummary: String = "Breakaway investors scouting high-rated free agents ahead of offseason.",
     val lastActionFeedback: String = "Monitoring insurgent league capitalization and broadcast buzz.",
     val historyLog: List<String> = emptyList()
@@ -318,15 +360,21 @@ object RivalLeagueEngine {
     fun defaultNameForSport(sportType: SportType): String = when (sportType) {
         SportType.BASKETBALL -> "Continental Hoops Alliance"
         SportType.FOOTBALL -> "North American Blitz League"
+        SportType.BASEBALL -> "Continental Diamond League"
         SportType.HOCKEY -> "Northern Breakaway Circuit"
         SportType.SOCCER -> "Atlantic Rebel Super League"
     }
 
-    fun createDefaultRivalLeague(sportType: SportType): RivalLeague = RivalLeague(
-        isActive = true,
+    fun createDefaultRivalLeague(
+        sportType: SportType,
+        startActive: Boolean = true,
+        initialCapital: Long = 120L,
+        initialHype: Int = 58
+    ): RivalLeague = RivalLeague(
+        isActive = startActive,
         name = defaultNameForSport(sportType),
-        capital = 120L,
-        hype = 58,
+        capital = if (startActive) initialCapital else 0L,
+        hype = if (startActive) initialHype else 0,
         poachedPlayers = emptyList(),
         sportType = sportType,
         blacklistedPlayerIds = emptySet(),
@@ -339,9 +387,17 @@ object RivalLeagueEngine {
         hasResolvedAbsorptionEvent = false,
         absorbedTeamNames = emptyList(),
         activeAbsorptionNegotiation = null,
-        lastOffseasonPoachSummary = "Breakaway financiers hold \$120M war chest targeting prime free agents.",
-        lastActionFeedback = "Rival Watch desk online.",
-        historyLog = listOf("Breakaway syndicate '${defaultNameForSport(sportType)}' incorporated with \$120M backing.")
+        lastOffseasonPoachSummary = if (startActive) {
+            "Breakaway financiers hold \$${initialCapital}M war chest targeting prime free agents."
+        } else {
+            "No active rival breakaway syndicate threatening the league."
+        },
+        lastActionFeedback = if (startActive) "Rival Watch desk online." else "Monopoly intact — no rival challenger.",
+        historyLog = if (startActive) {
+            listOf("Breakaway syndicate '${defaultNameForSport(sportType)}' incorporated with \$${initialCapital}M backing.")
+        } else {
+            listOf("League launched without an active rival breakaway challenger.")
+        }
     )
 
     fun determineOffseasonPoachTargetCount(capital: Long, hype: Int): Int {
@@ -1369,10 +1425,231 @@ object RivalLeagueEngine {
             hype = 0,
             poachedPlayers = emptyList(),
             activeAbsorptionNegotiation = null,
+            activeGenerationalPoachAttempt = null,
             lastOffseasonPoachSummary = reasonHeadline,
             lastActionFeedback = reasonHeadline,
             historyLog = (listOf(reasonHeadline) + rivalLeague.historyLog).take(16)
         )
         return foldedRival to restoredPool
+    }
+
+    fun evaluateGenerationalPoachPreDraft(
+        rivalLeague: RivalLeague,
+        prospects: List<RookieProspect>,
+        seasonYear: Int
+    ): GenerationalRivalPoachAttempt? {
+        if (!rivalLeague.isActive || rivalLeague.capital < 15L) return null
+        if (rivalLeague.activeGenerationalPoachAttempt != null) return rivalLeague.activeGenerationalPoachAttempt
+        val wonderkid = prospects.firstOrNull {
+            it.isGenerational && "${it.id}_pre" !in rivalLeague.resolvedGenerationalPoachIds
+        } ?: return null
+
+        val rivalOffer = (28L + (rivalLeague.hype / 6)).coerceIn(28L, 46L)
+        val counterCost = (12L + (rivalLeague.hype / 12)).coerceIn(12L, 20L)
+        return GenerationalRivalPoachAttempt(
+            id = "gen_poach_pre_${wonderkid.id}_$seasonYear",
+            prospectOrPlayerId = wonderkid.id,
+            playerName = wonderkid.name,
+            position = wonderkid.position,
+            archetype = wonderkid.archetype,
+            overallRating = wonderkid.overallRating,
+            age = wonderkid.age,
+            mediaHype = wonderkid.mediaHype,
+            window = GenerationalPoachWindow.PRE_ROOKIE_CONTRACT,
+            seasonYear = seasonYear,
+            incumbentFranchiseId = null,
+            incumbentFranchiseName = null,
+            rivalOfferMillions = rivalOffer,
+            counterCostMillions = counterCost,
+            headline = "${rivalLeague.name} Targets ${wonderkid.name} Before Draft!",
+            description = "${rivalLeague.name} wired a \$${rivalOffer}M/yr pre-rookie breakaway contract to generational wonderkid ${wonderkid.name} (${wonderkid.archetype}, ${wonderkid.overallRating} OVR, Hype ${wonderkid.mediaHype}). Approve a \$${counterCost}M Rookie NIL & Guarantee match to keep them in the draft pool, or risk losing them to the rival circuit."
+        )
+    }
+
+    fun evaluateGenerationalPoachPostRookieContract(
+        rivalLeague: RivalLeague,
+        franchises: List<Franchise>,
+        expiringPlayerIds: List<String>,
+        seasonYear: Int
+    ): GenerationalRivalPoachAttempt? {
+        if (!rivalLeague.isActive || rivalLeague.capital < 15L) return null
+        if (rivalLeague.activeGenerationalPoachAttempt != null) return rivalLeague.activeGenerationalPoachAttempt
+        if (expiringPlayerIds.isEmpty()) return null
+        val expiringSet = expiringPlayerIds.toSet()
+
+        val match = franchises.asSequence()
+            .flatMap { team -> team.roster.map { player -> player to team } }
+            .firstOrNull { (player, _) ->
+                player.id in expiringSet &&
+                    player.isGenerational &&
+                    "${player.id}_post" !in rivalLeague.resolvedGenerationalPoachIds
+            } ?: return null
+
+        val (star, team) = match
+        val rivalOffer = (38L + (rivalLeague.hype / 5)).coerceIn(38L, 62L)
+        val counterCost = (18L + (star.overallRating - 88).coerceAtLeast(0)).coerceIn(18L, 30L)
+        return GenerationalRivalPoachAttempt(
+            id = "gen_poach_post_${star.id}_$seasonYear",
+            prospectOrPlayerId = star.id,
+            playerName = star.name,
+            position = star.position,
+            archetype = star.archetype,
+            overallRating = star.overallRating,
+            age = star.age,
+            mediaHype = star.mediaHype,
+            window = GenerationalPoachWindow.POST_ROOKIE_CONTRACT,
+            seasonYear = seasonYear,
+            incumbentFranchiseId = team.id,
+            incumbentFranchiseName = team.teamFullName,
+            rivalOfferMillions = rivalOffer,
+            counterCostMillions = counterCost,
+            headline = "Rookie Deal Over: ${rivalLeague.name} Swoops For ${star.name}!",
+            description = "With ${star.name}'s rookie contract expired, ${rivalLeague.name} tabled a \$${rivalOffer}M/yr supermax offer to pry the ${star.overallRating}-OVR ${star.archetype} from ${team.teamFullName}. Fund a \$${counterCost}M Supermax Retention Exemption or lose a Generational Icon!"
+        )
+    }
+
+    fun resolveGenerationalPoachAttempt(
+        rivalLeague: RivalLeague,
+        attempt: GenerationalRivalPoachAttempt,
+        matchAndRetain: Boolean,
+        franchises: List<Franchise>,
+        freeAgentPool: List<FreeAgentPlayer>
+    ): GenerationalPoachResolutionOutcome {
+        val resolvedKey = when (attempt.window) {
+            GenerationalPoachWindow.PRE_ROOKIE_CONTRACT -> "${attempt.prospectOrPlayerId}_pre"
+            GenerationalPoachWindow.POST_ROOKIE_CONTRACT -> "${attempt.prospectOrPlayerId}_post"
+        }
+
+        if (matchAndRetain) {
+            val updatedFranchises = if (attempt.window == GenerationalPoachWindow.POST_ROOKIE_CONTRACT &&
+                attempt.incumbentFranchiseId != null
+            ) {
+                franchises.map { team ->
+                    if (team.id != attempt.incumbentFranchiseId) team
+                    else {
+                        val nextRoster = team.roster.map { p ->
+                            if (p.id != attempt.prospectOrPlayerId) p
+                            else p.copy(
+                                contractYearsRemaining = 5,
+                                isRookieContract = false,
+                                salaryMillions = maxOf(p.salaryMillions, (attempt.rivalOfferMillions * 0.85).roundToInt().toLong())
+                            )
+                        }
+                        team.copy(
+                            roster = nextRoster,
+                            annualPayrollMillions = nextRoster.sumOf { it.salaryMillions }
+                        )
+                    }
+                }
+            } else {
+                franchises
+            }
+
+            val nextCapital = (rivalLeague.capital - 10L).coerceAtLeast(5L)
+            val nextHype = (rivalLeague.hype - 4).coerceIn(15, 100)
+            val msg = if (attempt.window == GenerationalPoachWindow.PRE_ROOKIE_CONTRACT) {
+                "RETAINED PROSPECT: Matched ${rivalLeague.name}'s raid with \$${attempt.counterCostMillions}M rookie guarantee—${attempt.playerName} stays in the Draft Pool!"
+            } else {
+                "SUPERMAX LOCKED: ${attempt.incumbentFranchiseName ?: "Incumbent team"} retained Generational Icon ${attempt.playerName} on a 5-year supermax (-\$${attempt.counterCostMillions}M league subsidy)."
+            }
+            val updatedRival = rivalLeague.copy(
+                capital = nextCapital,
+                hype = nextHype,
+                activeGenerationalPoachAttempt = null,
+                resolvedGenerationalPoachIds = rivalLeague.resolvedGenerationalPoachIds + resolvedKey,
+                lastActionFeedback = msg,
+                historyLog = (listOf(msg) + rivalLeague.historyLog).take(16)
+            )
+            return GenerationalPoachResolutionOutcome(
+                retainedInParentLeague = true,
+                updatedRivalLeague = updatedRival,
+                removedProspectId = null,
+                updatedFranchises = updatedFranchises,
+                updatedFreeAgentPool = freeAgentPool,
+                cashDeltaMillions = -attempt.counterCostMillions,
+                fanSentimentDelta = +4,
+                ownerApprovalDelta = +3,
+                unionSatisfactionDelta = +4,
+                headline = msg,
+                defectionMilestone = null,
+                retainedTeamId = attempt.incumbentFranchiseId,
+                retainedPlayerId = attempt.prospectOrPlayerId
+            )
+        }
+
+        // Poach succeeds: move generational star into RivalLeague.poachedPlayers
+        val poachedEntry = FreeAgentPlayer(
+            id = attempt.prospectOrPlayerId,
+            name = attempt.playerName,
+            position = attempt.position,
+            overallRating = attempt.overallRating,
+            age = attempt.age,
+            archetype = attempt.archetype,
+            experienceYears = if (attempt.window == GenerationalPoachWindow.PRE_ROOKIE_CONTRACT) 0 else 4,
+            askingSalaryMillions = attempt.rivalOfferMillions,
+            preferredYears = 4,
+            formerFranchiseName = attempt.incumbentFranchiseName ?: "Draft Class ${attempt.seasonYear}",
+            bioTag = "Generational Breakaway Signing (${attempt.archetype})"
+        )
+        val updatedFranchises = if (attempt.window == GenerationalPoachWindow.POST_ROOKIE_CONTRACT &&
+            attempt.incumbentFranchiseId != null
+        ) {
+            franchises.map { team ->
+                if (team.id != attempt.incumbentFranchiseId) team
+                else {
+                    val remaining = team.roster.filterNot { it.id == attempt.prospectOrPlayerId }
+                        .mapIndexed { idx, rp -> rp.copy(depthOrder = idx, isStarter = idx < 5) }
+                    val topAvg = remaining.sortedByDescending { it.overallRating }.take(5).map { it.overallRating }.average()
+                    val refreshedOvr = if (topAvg.isNaN()) team.rosterRating else topAvg.roundToInt().coerceIn(68, 96)
+                    team.copy(
+                        roster = remaining,
+                        rosterRating = refreshedOvr,
+                        annualPayrollMillions = remaining.sumOf { it.salaryMillions }
+                    )
+                }
+            }
+        } else {
+            franchises
+        }
+        val cleanedPool = freeAgentPool.filterNot { it.id == attempt.prospectOrPlayerId }
+        val nextRivalCapital = (rivalLeague.capital - 20L).coerceAtLeast(10L)
+        val nextRivalHype = (rivalLeague.hype + 15).coerceIn(0, 100)
+        val msg = "GENERATIONAL DEFECTION: ${rivalLeague.name} poached ${attempt.playerName} (${attempt.archetype}, ${attempt.overallRating} OVR) on a \$${attempt.rivalOfferMillions}M/yr deal! Rival Hype surges to $nextRivalHype."
+        val updatedRival = rivalLeague.copy(
+            capital = nextRivalCapital,
+            hype = nextRivalHype,
+            poachedPlayers = (listOf(poachedEntry) + rivalLeague.poachedPlayers.filterNot { it.id == poachedEntry.id }),
+            lastPoachedSeasonYear = attempt.seasonYear,
+            totalPoachesCount = rivalLeague.totalPoachesCount + 1,
+            activeGenerationalPoachAttempt = null,
+            resolvedGenerationalPoachIds = rivalLeague.resolvedGenerationalPoachIds + resolvedKey,
+            lastOffseasonPoachSummary = msg,
+            lastActionFeedback = msg,
+            historyLog = (listOf(msg) + rivalLeague.historyLog).take(16)
+        )
+        val milestone = PlayerCareerMilestone(
+            id = "ms_gen_defect_${attempt.prospectOrPlayerId}_${attempt.seasonYear}",
+            year = attempt.seasonYear,
+            type = MilestoneType.RIVAL_DEFECTION,
+            title = "Signed Generational Breakaway Deal (${rivalLeague.name})",
+            detail = "Accepted \$${attempt.rivalOfferMillions}M/yr offer to jump to ${rivalLeague.name} (${attempt.window.label}).",
+            teamName = "${rivalLeague.name} Select",
+            leagueName = rivalLeague.name
+        )
+        return GenerationalPoachResolutionOutcome(
+            retainedInParentLeague = false,
+            updatedRivalLeague = updatedRival,
+            removedProspectId = if (attempt.window == GenerationalPoachWindow.PRE_ROOKIE_CONTRACT) attempt.prospectOrPlayerId else null,
+            updatedFranchises = updatedFranchises,
+            updatedFreeAgentPool = cleanedPool,
+            cashDeltaMillions = 0L,
+            fanSentimentDelta = -6,
+            ownerApprovalDelta = -5,
+            unionSatisfactionDelta = +2,
+            headline = msg,
+            defectionMilestone = milestone,
+            retainedTeamId = null,
+            retainedPlayerId = attempt.prospectOrPlayerId
+        )
     }
 }

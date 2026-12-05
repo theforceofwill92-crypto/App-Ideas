@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -877,7 +878,7 @@ fun LaborUnionNegotiationsScreen(
                                 Switch(checked = concussionProtocol, onCheckedChange = { concussionProtocol = it }, modifier = Modifier.testTag("toggle_concussion_protocol"))
                             }
 
-                            Divider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -891,7 +892,7 @@ fun LaborUnionNegotiationsScreen(
                                 Switch(checked = hybridTurfMandate, onCheckedChange = { hybridTurfMandate = it }, modifier = Modifier.testTag("toggle_hybrid_turf"))
                             }
 
-                            Divider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -944,7 +945,7 @@ fun LaborUnionNegotiationsScreen(
                                 Switch(checked = privateCharters, onCheckedChange = { privateCharters = it }, modifier = Modifier.testTag("toggle_private_charters"))
                             }
 
-                            Divider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -958,7 +959,7 @@ fun LaborUnionNegotiationsScreen(
                                 Switch(checked = backToBackLimits, onCheckedChange = { backToBackLimits = it }, modifier = Modifier.testTag("toggle_back_to_back_limits"))
                             }
 
-                            Divider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1054,7 +1055,7 @@ fun LaborUnionNegotiationsScreen(
                                         Text("REVENUE AT RISK PER STRIKE WEEK", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                                         Text("-\$18.5M / wk in lost media & gate receipts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = CrimsonAlert)
                                     }
-                                    Icon(Icons.Default.TrendingDown, contentDescription = null, tint = CrimsonAlert)
+                                    Icon(Icons.AutoMirrored.Filled.TrendingDown, contentDescription = null, tint = CrimsonAlert)
                                 }
                             }
                         }
@@ -1105,7 +1106,7 @@ fun LaborUnionNegotiationsScreen(
                                 }
                             }
 
-                            Divider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                             // Action 2: Call Emergency Summit
                             Row(
@@ -1127,7 +1128,7 @@ fun LaborUnionNegotiationsScreen(
                                 }
                             }
 
-                            Divider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                             // Action 3: Threaten Lockout
                             Row(
@@ -1295,9 +1296,9 @@ fun LaborUnionNegotiationsScreen(
         }
         }
 
-        if (uiState.activeLaborNegotiationOverlay != null) {
+        uiState.activeLaborNegotiationOverlay?.let { session ->
             LaborUnionNegotiationOverlay(
-                session = uiState.activeLaborNegotiationOverlay!!,
+                session = session,
                 onSelectChoice = { choiceId -> viewModel.resolveLaborNegotiationChoice(choiceId) },
                 onDismiss = { viewModel.dismissLaborNegotiationOverlay() },
                 onOpenCbaTable = null

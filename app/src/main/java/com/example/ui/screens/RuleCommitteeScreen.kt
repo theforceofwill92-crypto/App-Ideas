@@ -182,7 +182,7 @@ fun RuleCommitteeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = statusFeedback!!,
+                            text = statusFeedback.orEmpty(),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = EmeraldAccent,
@@ -207,6 +207,15 @@ fun RuleCommitteeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (selectedTab == 0) {
+                    uiState.headCoachingState.activeRuleLoophole?.let { loophole ->
+                        item(key = "rc_coach_rule_loophole") {
+                            com.example.ui.components.CoachRuleLoopholeAlertCard(
+                                event = loophole,
+                                onSelectChoice = { choice -> viewModel.resolveRuleLoopholeEvent(choice) }
+                            )
+                        }
+                    }
+
                     uiState.leagueSponsors.activeBreachWarning?.let { warning ->
                         item(key = "rc_sponsor_breach_warning") {
                             SponsorBreachWarningCard(
@@ -245,6 +254,38 @@ fun RuleCommitteeScreen(
                                 onVote = { ruleId, approve ->
                                     val res = viewModel.voteOnSponsorRuleDemand(ruleId, approve)
                                     statusFeedback = res.message
+                                }
+                            )
+                        }
+                    }
+
+                    item(key = "rc_playoff_series_format_vote") {
+                        com.example.ui.components.PlayoffFormatCommitteeCard(
+                            playoffSystemState = uiState.playoffSystemState,
+                            onVoteFormat = { format ->
+                                val outcome = viewModel.votePlayoffSeriesFormatInCommittee(format)
+                                statusFeedback = outcome.headline
+                            },
+                            onToggleAsymmetricRules = { enabled ->
+                                viewModel.toggleAsymmetricConferenceRules(enabled)
+                                statusFeedback = if (enabled) {
+                                    "Asymmetric Conference Home Rules enabled for Best-of-7 series."
+                                } else {
+                                    "Unified League Playoff Rules restored."
+                                }
+                            }
+                        )
+                    }
+
+                    if (uiState.playoffSystemState.seriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL &&
+                        uiState.playoffSystemState.hostCityBids.isNotEmpty()
+                    ) {
+                        item(key = "rc_super_bowl_host_bids") {
+                            com.example.ui.components.SuperBowlHostSelectionCard(
+                                playoffSystemState = uiState.playoffSystemState,
+                                onSelectBid = { bidId ->
+                                    viewModel.selectSuperBowlHostBid(bidId)
+                                    statusFeedback = "Super Bowl Host City locked."
                                 }
                             )
                         }
@@ -300,12 +341,19 @@ fun RuleCommitteeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val scoreLabel = if (sport == SportType.SOCCER || sport == SportType.HOCKEY) {
-                                        val s = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
-                                        "$s${String.format(Locale.US, "%.2f", modifiers.scoringDeltaPerTeam)} G/Gm"
-                                    } else {
-                                        val s = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
-                                        "$s${String.format(Locale.US, "%.1f", modifiers.scoringDeltaPerTeam)} PPG"
+                                    val scoreLabel = when (sport) {
+                                        SportType.SOCCER, SportType.HOCKEY -> {
+                                            val s = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
+                                            "$s${String.format(Locale.US, "%.2f", modifiers.scoringDeltaPerTeam)} G/Gm"
+                                        }
+                                        SportType.BASEBALL -> {
+                                            val s = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
+                                            "$s${String.format(Locale.US, "%.2f", modifiers.scoringDeltaPerTeam)} R/Gm"
+                                        }
+                                        else -> {
+                                            val s = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
+                                            "$s${String.format(Locale.US, "%.1f", modifiers.scoringDeltaPerTeam)} PPG"
+                                        }
                                     }
                                     CommitteeMetricPill(
                                         label = "SCORING SHIFT",

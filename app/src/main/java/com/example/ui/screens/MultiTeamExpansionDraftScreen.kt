@@ -1142,7 +1142,7 @@ fun MultiTeamExpansionSetupDialog(
                         openCities.forEach { city ->
                             val isChecked = city.id in selectedCityIds
                             val canSelectMore = selectedCityIds.size < 4
-                            val brandHex = colorMap[city.id] ?: colorPalette.first().hex
+                            val brandHex = colorMap[city.id] ?: (colorPalette.firstOrNull()?.hex ?: 0xFF0EA5E9L)
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (isChecked) GoldPrimary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
@@ -1252,7 +1252,7 @@ fun MultiTeamExpansionSetupDialog(
                         onClick = {
                             val orderedCities = openCities.filter { it.id in selectedCityIds }
                             val entries = orderedCities.map { city ->
-                                val colorHex = colorMap[city.id] ?: colorPalette.first().hex
+                                val colorHex = colorMap[city.id] ?: (colorPalette.firstOrNull()?.hex ?: 0xFF0EA5E9L)
                                 MultiTeamExpansionEntryRequest(
                                     targetCityId = city.id,
                                     nickname = nicknameMap[city.id]?.trim()?.ifBlank { "${city.name} Expansion" }

@@ -8,9 +8,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,8 +22,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -421,9 +429,20 @@ fun LeagueNewsComponent(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    filteredNews.take(maxDisplayCount).forEachIndexed { index, item ->
+                    filteredNews.take(maxDisplayCount).forEach { item ->
+                        val mentionedPlayers = remember(item.headline, item.summary, uiState.playerCareers, uiState.franchises) {
+                            PlayerCareerEngine.findMentionedPlayersInText(
+                                text = "${item.headline} ${item.summary}",
+                                careers = uiState.playerCareers,
+                                franchises = uiState.franchises
+                            )
+                        }
                         NewsCardItem(
                             item = item,
+                            mentionedPlayers = mentionedPlayers,
+                            onPlayerClick = { ref ->
+                                viewModel.openPlayerCareerModal(ref.playerId, ref.playerName)
+                            },
                             onClick = { selectedNewsItemForDetail = item },
                             onExecuteAction = { actionType ->
                                 when (actionType) {
@@ -444,8 +463,7 @@ fun LeagueNewsComponent(
     }
 
     // Detail Dialog for Full Press Dispatch
-    if (selectedNewsItemForDetail != null) {
-        val item = selectedNewsItemForDetail!!
+    selectedNewsItemForDetail?.let { item ->
         AlertDialog(
             onDismissRequest = { selectedNewsItemForDetail = null },
             modifier = Modifier.testTag("dialog_news_dossier"),
@@ -479,20 +497,64 @@ fun LeagueNewsComponent(
                 }
             },
             text = {
+                val detailPlayers = remember(item.headline, item.summary, uiState.playerCareers, uiState.franchises) {
+                    PlayerCareerEngine.findMentionedPlayersInText(
+                        text = "${item.headline} ${item.summary}",
+                        careers = uiState.playerCareers,
+                        franchises = uiState.franchises
+                    )
+                }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = item.headline,
+                        text = buildClickablePlayerAnnotatedString(
+                            text = item.headline,
+                            mentionedPlayers = detailPlayers,
+                            onPlayerClick = { ref ->
+                                selectedNewsItemForDetail = null
+                                viewModel.openPlayerCareerModal(ref.playerId, ref.playerName)
+                            }
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = item.summary,
+                        text = buildClickablePlayerAnnotatedString(
+                            text = item.summary,
+                            mentionedPlayers = detailPlayers,
+                            onPlayerClick = { ref ->
+                                selectedNewsItemForDetail = null
+                                viewModel.openPlayerCareerModal(ref.playerId, ref.playerName)
+                            }
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 20.sp
                     )
+                    if (detailPlayers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            itemsIndexed(detailPlayers, key = { idx, ref -> "${idx}_${ref.playerId}" }) { _, ref ->
+                                AssistChip(
+                                    onClick = {
+                                        selectedNewsItemForDetail = null
+                                        viewModel.openPlayerCareerModal(ref.playerId, ref.playerName)
+                                    },
+                                    label = { Text("${ref.playerName} Career", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = null,
+                                            tint = CyanAccent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("btn_news_detail_player_${ref.playerId}")
+                                )
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     Spacer(modifier = Modifier.height(10.dp))
@@ -568,7 +630,9 @@ fun NewsCardItem(
     item: LeagueNewsItem,
     onClick: () -> Unit,
     onExecuteAction: (NewsActionType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    mentionedPlayers: List<PlayerReferenceLink> = emptyList(),
+    onPlayerClick: (PlayerReferenceLink) -> Unit = {}
 ) {
     Card(
         modifier = modifier
@@ -650,9 +714,13 @@ fun NewsCardItem(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Headline
+            // Headline (clickable player links when players are mentioned)
             Text(
-                text = item.headline,
+                text = buildClickablePlayerAnnotatedString(
+                    text = item.headline,
+                    mentionedPlayers = mentionedPlayers,
+                    onPlayerClick = onPlayerClick
+                ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -670,6 +738,51 @@ fun NewsCardItem(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+
+            if (mentionedPlayers.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    itemsIndexed(mentionedPlayers, key = { idx, ref -> "${idx}_${ref.playerId}" }) { _, ref ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onPlayerClick(ref) }
+                                .testTag("btn_news_player_${ref.playerId}")
+                        ) {
+                            Surface(
+                                color = CyanAccent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(6.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f))
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Person,
+                                        contentDescription = "Open ${ref.playerName} career",
+                                        tint = CyanAccent,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = ref.playerName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CyanAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -722,7 +835,7 @@ fun NewsCardItem(
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Icon(
-                            imageVector = Icons.Default.ArrowForward,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
                             modifier = Modifier.size(12.dp)
                         )
@@ -742,5 +855,53 @@ private fun getCategoryIcon(category: NewsCategory): ImageVector {
         NewsCategory.FINANCIALS -> Icons.Default.AttachMoney
         NewsCategory.FREE_AGENCY -> Icons.Default.PersonAdd
         NewsCategory.COMPETITION -> Icons.Default.EmojiEvents
+    }
+}
+
+private fun buildClickablePlayerAnnotatedString(
+    text: String,
+    mentionedPlayers: List<PlayerReferenceLink>,
+    onPlayerClick: (PlayerReferenceLink) -> Unit
+) = buildAnnotatedString {
+    if (mentionedPlayers.isEmpty()) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    var cursor = 0
+    while (cursor < text.length) {
+        var bestIdx = Int.MAX_VALUE
+        var bestRef: PlayerReferenceLink? = null
+        mentionedPlayers.forEach { ref ->
+            val found = text.indexOf(ref.playerName, startIndex = cursor, ignoreCase = true)
+            if (found in 0 until bestIdx) {
+                bestIdx = found
+                bestRef = ref
+            }
+        }
+        val matchRef = bestRef
+        if (matchRef == null || bestIdx == Int.MAX_VALUE) {
+            append(text.substring(cursor))
+            break
+        }
+        if (bestIdx > cursor) {
+            append(text.substring(cursor, bestIdx))
+        }
+        val matchedSlice = text.substring(bestIdx, bestIdx + matchRef.playerName.length)
+        withLink(
+            LinkAnnotation.Clickable(
+                tag = "player_${matchRef.playerId}",
+                styles = TextLinkStyles(
+                    style = SpanStyle(
+                        color = CyanAccent,
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = TextDecoration.Underline
+                    )
+                ),
+                linkInteractionListener = { onPlayerClick(matchRef) }
+            )
+        ) {
+            append(matchedSlice)
+        }
+        cursor = bestIdx + matchRef.playerName.length
     }
 }

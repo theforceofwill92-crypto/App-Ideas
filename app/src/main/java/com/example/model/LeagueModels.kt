@@ -1,16 +1,42 @@
 package com.example.model
 
 enum class SportType(val displayName: String, val baseScoreScale: Int, val description: String) {
-    BASKETBALL("Pro Basketball", 100, "High tempo, star player driven, massive digital hype"),
+    BASKETBALL("Basketball", 100, "High tempo, star player driven, massive digital hype"),
     FOOTBALL("Gridiron Football", 24, "Massive stadium gate receipts and record TV ratings"),
     SOCCER("Global Football", 2, "Ultimate international market reach and global fanbase"),
-    HOCKEY("Ice Hockey", 3, "Intense regional loyalty, high arena merchandise revenue");
+    BASEBALL("Baseball", 5, "Summer pastime classic, deep farm systems, and daily pennant races"),
+    HOCKEY("Hockey", 3, "Intense regional loyalty, high arena merchandise revenue");
+
+    val defaultSeasonWeeks: Int
+        get() = when (this) {
+            FOOTBALL -> 17
+            SOCCER -> 20
+            BASKETBALL -> 18
+            BASEBALL -> 22
+            HOCKEY -> 18
+        }
+
+    val defaultPlayoffFormat: PlayoffSeriesFormat
+        get() = when (this) {
+            FOOTBALL, SOCCER -> PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL
+            BASKETBALL, BASEBALL, HOCKEY -> PlayoffSeriesFormat.BEST_OF_7_SERIES
+        }
+
+    val boxScoreColumnsSummary: String
+        get() = when (this) {
+            BASKETBALL -> "MIN • PTS • REB • AST • STL • BLK • FG • 3PT • FT • TO • +/-"
+            FOOTBALL -> "MIN • PTS • TD • PASS • RUSH • REC • RYDS • TKL • SCK • INT"
+            SOCCER -> "MIN • G • A • SH • SOT • KP • TKL • SV"
+            BASEBALL -> "AB • R • H • HR • RBI • BB • SO • AVG • IP • K"
+            HOCKEY -> "TOI • G • A • PTS • SOG • HIT • BLK • SV • PIM • +/-"
+        }
 
     val starterPositions: List<String>
         get() = when (this) {
             BASKETBALL -> listOf("PG", "SG", "SF", "PF", "C")
             FOOTBALL -> listOf("QB", "RB", "WR", "EDGE", "CB")
             SOCCER -> listOf("ST", "CAM", "WNG", "CB", "GK")
+            BASEBALL -> listOf("SP", "C", "SS", "OF", "1B")
             HOCKEY -> listOf("C", "LW", "RW", "D", "G")
         }
 
@@ -19,6 +45,7 @@ enum class SportType(val displayName: String, val baseScoreScale: Int, val descr
             BASKETBALL -> listOf("PG", "SF", "C")
             FOOTBALL -> listOf("QB", "WR", "EDGE")
             SOCCER -> listOf("ST", "CAM", "CB")
+            BASEBALL -> listOf("SP", "SS", "OF")
             HOCKEY -> listOf("C", "RW", "D")
         }
 
@@ -51,6 +78,15 @@ enum class SportType(val displayName: String, val baseScoreScale: Int, val descr
                 "Box-to-Box Engine",
                 "Clinical Poacher"
             )
+            BASEBALL -> listOf(
+                "Five-Tool Phenom",
+                "Flame-Throwing Ace",
+                "Cleanup Power Slugger",
+                "Gold Glove Shortstop",
+                "Shutdown Closer",
+                "On-Base Sparkplug",
+                "Crafty Control Lefty"
+            )
             HOCKEY -> listOf(
                 "Pure Sniper",
                 "Two-Way Center",
@@ -67,6 +103,7 @@ enum class SportType(val displayName: String, val baseScoreScale: Int, val descr
             BASKETBALL -> "Apex G-Circuit"
             FOOTBALL -> "Apex Spring Gridiron"
             SOCCER -> "Apex Reserve Premier"
+            BASEBALL -> "Apex Triple-A Circuit"
             HOCKEY -> "Apex AHL Affiliate Circuit"
         }
 
@@ -306,7 +343,9 @@ data class MarketCity(
     val investorGroupProfile: String = "Regional Investment Consortium",
     val hasBuiltExpansionArena: Boolean = false,
     val arenaBuildCostSpentMillions: Long = 0L,
-    val expansionArenaTierName: String = ""
+    val expansionArenaTierName: String = "",
+    val continentBloc: String = TravelFatigueMarketEngine.inferContinentBloc(name, country),
+    val timeZoneBelt: String = TravelFatigueMarketEngine.inferTimeZoneBelt(name)
 ) {
     val overallViabilityScore: Int
         get() = ((sportsAppetite * 0.45) + (populationMillions.coerceAtMost(10.0) * 3.5) + (annualGrowthRatePct * 4.0)).toInt().coerceIn(40, 99)
@@ -654,7 +693,16 @@ data class RosterPlayer(
     val isAssignedToMinorLeague: Boolean = false,
     val minorLeagueOvrProgress: Int = 0,
     val suspendedGamesRemaining: Int = 0,
-    val potentialRating: Int = (overallRating + 6).coerceIn(overallRating, 99)
+    val potentialRating: Int = (overallRating + 6).coerceIn(overallRating, 99),
+    val draftYear: Int = 2024,
+    val draftPick: Int = 0,
+    val seasonLogs: List<PlayerSeasonLogEntry> = emptyList(),
+    val milestones: List<PlayerCareerMilestone> = emptyList(),
+    val isRetired: Boolean = false,
+    val retiredYear: Int? = null,
+    val isGenerational: Boolean = false,
+    val mediaHype: Int = 55,
+    val isRookieContract: Boolean = false
 ) {
     val isInjured: Boolean
         get() = activeInjury != null && activeInjury.weeksRemaining > 0
@@ -673,20 +721,23 @@ data class RosterPlayer(
             isSuspended -> 0
             !isInjured -> overallRating
             isMedicallyOut -> 0
-            else -> (overallRating + activeInjury!!.type.ovrPenalty).coerceIn(55, 99)
+            else -> (overallRating + (activeInjury?.type?.ovrPenalty ?: 0)).coerceIn(55, 99)
         }
 
     val statProductionMultiplier: Double
         get() = if (isSuspended) 0.0 else (activeInjury?.statMultiplier ?: 1.0)
 
     val healthStatusLabel: String
-        get() = when {
-            isSuspended && isMedicallyOut -> "SUSP (${suspendedGamesRemaining}G) + OUT"
-            isSuspended -> "SUSP (${suspendedGamesRemaining}G)"
-            !isInjured -> "Healthy"
-            activeInjury!!.isOnInjuredReserve -> "IR (${activeInjury.weeksRemaining}W)"
-            !activeInjury.type.severity.canPlayThrough -> "OUT (${activeInjury.weeksRemaining}W)"
-            else -> "${activeInjury.type.severity.label.substringBefore(" (")} (${activeInjury.weeksRemaining}W)"
+        get() {
+            val injury = activeInjury
+            return when {
+                isSuspended && isMedicallyOut -> "SUSP (${suspendedGamesRemaining}G) + OUT"
+                isSuspended -> "SUSP (${suspendedGamesRemaining}G)"
+                injury == null -> "Healthy"
+                injury.isOnInjuredReserve -> "IR (${injury.weeksRemaining}W)"
+                !injury.type.severity.canPlayThrough -> "OUT (${injury.weeksRemaining}W)"
+                else -> "${injury.type.severity.label.substringBefore(" (")} (${injury.weeksRemaining}W)"
+            }
         }
 
     val tradeValue: Int
@@ -708,7 +759,8 @@ data class DraftPick(
     val acquiredFromFranchiseName: String? = null,
     val acquiredInWeek: Int? = null,
     val acquiredTradeId: String? = null,
-    val deferredFromYear: Int? = null
+    val deferredFromYear: Int? = null,
+    val isForfeited: Boolean = false
 ) {
     val isTraded: Boolean
         get() = currentFranchiseId != originalFranchiseId
@@ -901,8 +953,27 @@ data class Franchise(
     val initialValuationMillions: Long? = null,
     val marketTier: Int = TravelFatigueMarketEngine.MARKET_TIER_MID, // 1 = Small, 2 = Mid, 3 = Big
     val region: String = TravelFatigueMarketEngine.REGION_EAST, // 'East', 'Central', 'West', 'International'
-    val fatigue: Int = 0 // 0-100 travel/schedule fatigue
+    val fatigue: Int = 0, // 0-100 travel/schedule fatigue
+    val permanentGenerationalHypeBonus: Int = 0, // +15 permanent game hypeScore boost once team drafts a generational prospect
+    val headCoach: HeadCoach = HeadCoachEngine.defaultCoachFor(id, rosterRating),
+    val isLeagueOwned: Boolean = false,
+    val ownerScandalRisk: Int = 18,
+    val tvHypeBonus: Int = 0,
+    val conflictMeter: Double = 0.0,
+    val weeksHeld: Int = 0,
+    val hasBlindTrust: Boolean = false,
+    val recusedFromDraftLottery: Boolean = false,
+    val continentBloc: String = TravelFatigueMarketEngine.inferContinentBloc(cityName, conference = conference),
+    val timeZoneBelt: String = TravelFatigueMarketEngine.inferTimeZoneBelt(cityName)
 ) {
+    val resolvedContinentBloc: String
+        get() = continentBloc.takeIf { it in TravelFatigueMarketEngine.VALID_CONTINENT_BLOCS }
+            ?: TravelFatigueMarketEngine.inferContinentBloc(cityName, conference = conference)
+    val resolvedTimeZoneBelt: String
+        get() = timeZoneBelt.takeIf { it.isNotBlank() }
+            ?: TravelFatigueMarketEngine.inferTimeZoneBelt(cityName, resolvedContinentBloc)
+    val isOverseasTeam: Boolean
+        get() = resolvedContinentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA
     val normalizedMarketTier: Int
         get() = TravelFatigueMarketEngine.normalizeMarketTier(marketTier)
 
@@ -1110,7 +1181,8 @@ data class PlayoffRules(
     val divisionWinnersAutoBerth: Boolean = true,
     val seedingMethod: PlayoffSeedingMethod = PlayoffSeedingMethod.DIVISION_WINNERS_FIRST,
     val firstRoundByesCount: Int = 0, // 0, 1, 2, 4, or 6
-    val playInTournamentEnabled: Boolean = false
+    val playInTournamentEnabled: Boolean = false,
+    val seriesFormat: PlayoffSeriesFormat = PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL
 ) {
     val wildCardsCount: Int
         get() = (fieldSize - (if (divisionWinnersAutoBerth) 2 else 0)).coerceAtLeast(0)
@@ -1129,7 +1201,7 @@ data class PlayoffRules(
     }
 
     val formatSummary: String
-        get() = "$fieldSize Teams • ${if (firstRoundByesCount > 0) "$firstRoundByesCount Byes • " else ""}${if (divisionWinnersAutoBerth) "Div Winners Guaranteed • " else ""}${qualificationMode.displayName}"
+        get() = "$fieldSize Teams • ${seriesFormat.shortBadge} • ${if (firstRoundByesCount > 0) "$firstRoundByesCount Byes • " else ""}${if (divisionWinnersAutoBerth) "Div Winners Guaranteed • " else ""}${qualificationMode.displayName}"
 }
 
 data class PlayoffStructureOption(
@@ -1730,7 +1802,11 @@ data class GameMatch(
     val hypeScore: Int = 55,
     val isFlexedGame: Boolean = false,
     val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS,
-    val boxScore: GameBoxScore? = null
+    val boxScore: GameBoxScore? = null,
+    val seriesId: String? = null,
+    val seriesGameNumber: Int? = null,
+    val weatherCondition: String? = null,
+    val conferenceRuleNote: String? = null
 ) {
     val broadcastSlotKey: String
         get() = broadcastSlot.key
@@ -1999,7 +2075,7 @@ fun Franchise.calculateFinancialStatement(
 
     val loyaltySponsorMult = FanLoyaltyEngine.sponsorLoyaltyMultiplier(fanLoyalty)
     val suitePremium = facilities.annualSuitePremiumMillions * stadiumCapMult * marketMult
-    val namingRightsRev = stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble() * stadiumCapMult * marketMult
+    val namingRightsRev = stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble() * stadiumCapMult
     val localSponsor = ((localSponsorRevenueMillions.toDouble() * marketMult) + suitePremium) * loyaltySponsorMult + namingRightsRev
     val totalRevenue = ticketRevenue + merchandiseRevenue + broadcastRevenue + localSponsor
 
@@ -2126,6 +2202,7 @@ object ExpansionDraftPoolGenerator {
         SportType.BASKETBALL to listOf("Sharpshooter", "Lockdown Defender", "Floor General", "Rim Protector", "Athletic Slasher", "Pick & Pop Specialist"),
         SportType.FOOTBALL to listOf("Gunslinger", "Power Rusher", "Deep Threat", "Ball Hawk", "Pocket Passer", "Zone Buster"),
         SportType.SOCCER to listOf("Target Striker", "Midfield Maestro", "Wing Wizard", "Ball-Playing CB", "Shot Stopper", "Box-to-Box Engine"),
+        SportType.BASEBALL to listOf("Five-Tool Slugger", "Power Ace", "Gold Glove Defender", "Table-Setter", "High-Leverage Reliever"),
         SportType.HOCKEY to listOf("Sniper", "Two-Way Forward", "Offensive Defenseman", "Shutdown Enforcer", "Puck-Handling Goalie")
     )
 
@@ -2137,7 +2214,8 @@ object ExpansionDraftPoolGenerator {
     fun generatePool(
         sportType: SportType,
         existingFranchises: List<Franchise>,
-        freeAgentPool: List<FreeAgentPlayer> = emptyList()
+        freeAgentPool: List<FreeAgentPlayer> = emptyList(),
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED
     ): List<ExpansionDraftPlayer> {
         val positions = sportType.starterPositions
         val archetypes = sportType.archetypes
@@ -2182,8 +2260,8 @@ object ExpansionDraftPoolGenerator {
                 // Fallback for synthetic teams without populated rosters
                 for (i in 0 until 3) {
                     playerIndex++
-                    val fName = firstNames[(playerIndex * 7 + i) % firstNames.size]
-                    val lName = lastNames[(playerIndex * 11 + i) % lastNames.size]
+                    val fName = ProceduralNamePools.pickFirstName(playerMakeup, playerIndex + i, team.id.hashCode().toLong())
+                    val lName = ProceduralNamePools.pickLastName(playerIndex + i, team.cityName.hashCode().toLong())
                     val pos = positions[(i + team.id.hashCode().let { if (it < 0) -it else it }) % positions.size]
                     val ovr = when (i) {
                         0 -> 80 + (playerIndex % 6)
@@ -2221,7 +2299,7 @@ object ExpansionDraftPoolGenerator {
         val effectiveFreeAgents = if (freeAgentPool.isNotEmpty()) {
             freeAgentPool
         } else {
-            FreeAgencyEngine.generateInitialFreeAgentPool(sportType, 2026)
+            FreeAgencyEngine.generateInitialFreeAgentPool(sportType, 2026, playerMakeup = playerMakeup)
         }
         effectiveFreeAgents.forEach { fa ->
             pool.add(
@@ -2763,7 +2841,9 @@ data class RookieProspect(
     val draftedByFranchiseId: String? = null,
     val draftedPickNumber: Int? = null,
     val overallRating: Int = scoutingReport.projectedOverall,
-    val potentialRating: Int = 88
+    val potentialRating: Int = 88,
+    val isGenerational: Boolean = false,
+    val mediaHype: Int = 55
 ) {
     val upsidePoints: Int
         get() = (potentialRating - overallRating).coerceAtLeast(0)
@@ -2816,7 +2896,9 @@ data class DraftPickRecord(
     val originalFranchiseId: String = franchiseId,
     val originalFranchiseName: String = franchiseName,
     val acquiredViaTrade: Boolean = false,
-    val sourcePickId: String = ""
+    val sourcePickId: String = "",
+    val isGenerational: Boolean = false,
+    val mediaHype: Int = 55
 )
 
 data class FreeAgencySigning(
@@ -2863,7 +2945,53 @@ data class OffSeasonSession(
     val hofClassRatified: Boolean = false,
     val initialParityScore: Int = 80,
     val finalParityScore: Int = 86,
-    val teamMovements: List<TeamParityMovement> = emptyList()
+    val teamMovements: List<TeamParityMovement> = emptyList(),
+    val tankAThonEvent: TankAThonFrenzyEvent? = null,
+    val coachTurnovers: List<CoachTurnoverRecord> = emptyList()
+)
+
+enum class TankAThonChoice(
+    val title: String,
+    val badge: String,
+    val fanSentimentDelta: Int,
+    val smallMarketApprovalDelta: Int,
+    val description: String
+) {
+    FLATTEN_ODDS(
+        title = "Flatten Draft Lottery Odds",
+        badge = "+8 Fan Sentiment • -8 Small Market Approval",
+        fanSentimentDelta = 8,
+        smallMarketApprovalDelta = -8,
+        description = "Compress bottom-team lottery odds to curb blatant tanking across the standings."
+    ),
+    KEEP_STANDARD_ODDS(
+        title = "Keep Standard Odds",
+        badge = "+6 Small Market Approval • -5 Fan Sentiment",
+        fanSentimentDelta = -5,
+        smallMarketApprovalDelta = 6,
+        description = "Maintain traditional weighted lottery odds protecting small-market rebuild pathways."
+    )
+}
+
+data class TankAThonFrenzyEvent(
+    val id: String,
+    val seasonYear: Int,
+    val prospectId: String,
+    val prospectName: String,
+    val prospectPosition: String,
+    val prospectArchetype: String,
+    val mediaHype: Int = 90,
+    val isResolved: Boolean = false,
+    val chosenOption: TankAThonChoice? = null,
+    val resolutionSummary: String = ""
+)
+
+data class TankAThonResolutionResult(
+    val updatedSession: OffSeasonSession,
+    val updatedFranchises: List<Franchise>,
+    val fanSentimentDelta: Int,
+    val smallMarketApprovalDelta: Int,
+    val headline: String
 )
 
 object OffSeasonEngine {
@@ -2933,12 +3061,16 @@ object OffSeasonEngine {
         year: Int,
         poolSize: Int,
         sportType: SportType,
-        seed: Long? = null
+        seed: Long? = null,
+        forceGenerational: Boolean? = null,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED
     ): List<RookieProspect> = DraftClassGenerator.generateProceduralClass(
         year = year,
         poolSize = poolSize,
         sportType = sportType,
-        seed = seed
+        seed = seed,
+        forceGenerational = forceGenerational,
+        playerMakeup = playerMakeup
     )
 
     fun getTeamDraftNeeds(
@@ -2974,7 +3106,7 @@ object OffSeasonEngine {
     ): Pair<RookieProspect, String>? {
         if (availableProspects.isEmpty()) return null
         val teamNeeds = getTeamDraftNeeds(team, retirements, freeAgencySignings, sportType)
-        val best = availableProspects.maxByOrNull { it.evaluateTeamFitScore(teamNeeds, draftSlot) } ?: availableProspects.first()
+        val best = availableProspects.maxByOrNull { it.evaluateTeamFitScore(teamNeeds, draftSlot) } ?: availableProspects.firstOrNull() ?: return null
         val fitScore = best.evaluateTeamFitScore(teamNeeds, draftSlot)
         val metNeed = best.position in teamNeeds
         val needPhrase = if (metNeed) "Addresses ${best.position} post-FA roster need" else "Best overall talent on board"
@@ -3056,8 +3188,9 @@ object OffSeasonEngine {
             }
         }
 
+        val rookieId = "rookie_${session.year}_${chosen.id}"
         val rookiePlayer = RosterPlayer(
-            id = "rookie_${session.year}_${chosen.id}",
+            id = rookieId,
             name = chosen.name,
             franchiseId = team.id,
             position = chosen.position,
@@ -3066,7 +3199,28 @@ object OffSeasonEngine {
             salaryMillions = rookieSalary,
             contractYearsRemaining = if (round >= 2) 3 else 4,
             archetype = chosen.archetype,
-            potentialRating = chosen.potentialRating
+            potentialRating = chosen.potentialRating,
+            draftYear = session.year,
+            draftPick = pickNumber,
+            isGenerational = chosen.isGenerational,
+            mediaHype = chosen.mediaHype,
+            isRookieContract = true,
+            milestones = listOf(
+                PlayerCareerMilestone(
+                    id = "ms_draft_$rookieId",
+                    year = session.year,
+                    type = MilestoneType.DRAFTED,
+                    title = if (chosen.isGenerational) {
+                        "Generational #${pickNumber} Pick (${chosen.archetype})"
+                    } else {
+                        "Drafted #$pickNumber Overall (${session.year})"
+                    },
+                    detail = "Selected in Round $round (#$pickNumber) by ${team.teamFullName} out of ${chosen.collegiateMetrics.schoolName}." +
+                        if (chosen.isGenerational) " Arrives with ${chosen.mediaHype} Media Hype." else "",
+                    teamName = team.teamFullName,
+                    leagueName = "Apex Premier League"
+                )
+            )
         )
 
         val newRecord = DraftPickRecord(
@@ -3093,7 +3247,9 @@ object OffSeasonEngine {
             originalFranchiseId = origId,
             originalFranchiseName = origName,
             acquiredViaTrade = acquiredViaTrade,
-            sourcePickId = slot?.sourcePickId ?: ""
+            sourcePickId = slot?.sourcePickId ?: "",
+            isGenerational = chosen.isGenerational,
+            mediaHype = chosen.mediaHype
         )
 
         val updatedPool = session.draftProspectPool.map { p ->
@@ -3240,8 +3396,13 @@ object OffSeasonEngine {
             val holderId = heldPair?.first ?: origId
             val pickObj = heldPair?.second
 
+            if (pickObj?.isForfeited == true) {
+                adjustments.add("R1 #${lotteryItem.finalDraftPick}: $origName Pick FORFEITED (Coaching Scandal sanction)")
+                return@forEach
+            }
+
             val wasTradedAway = pickObj != null && holderId != origId && franchiseMap.containsKey(holderId)
-            val protectionTriggered = wasTradedAway && pickObj!!.isProtected && lotteryItem.finalDraftPick <= 3
+            val protectionTriggered = wasTradedAway && (pickObj?.isProtected == true) && lotteryItem.finalDraftPick <= 3
             val actualOwnerId = if (protectionTriggered || !wasTradedAway) origId else holderId
             val actualOwnerName = franchiseMap[actualOwnerId]?.teamFullName ?: origName
             val isSlotTraded = actualOwnerId != origId
@@ -3298,6 +3459,10 @@ object OffSeasonEngine {
                 val heldPair = heldPicksByOrigAndRound[origId to 2]
                 val holderId = heldPair?.first ?: origId
                 val pickObj = heldPair?.second
+                if (pickObj?.isForfeited == true) {
+                    adjustments.add("R2 #${idx + 1}: $origName Pick FORFEITED (Coaching Scandal sanction)")
+                    return@forEachIndexed
+                }
                 val isSlotTraded = holderId != origId && franchiseMap.containsKey(holderId)
                 val actualOwnerId = if (isSlotTraded) holderId else origId
                 val actualOwnerName = franchiseMap[actualOwnerId]?.teamFullName ?: origName
@@ -3334,6 +3499,103 @@ object OffSeasonEngine {
         )
     }
 
+    fun buildTankAThonEvent(year: Int, prospect: RookieProspect): TankAThonFrenzyEvent =
+        TankAThonFrenzyEvent(
+            id = "tankathon_${year}_${prospect.id}",
+            seasonYear = year,
+            prospectId = prospect.id,
+            prospectName = prospect.name,
+            prospectPosition = prospect.position,
+            prospectArchetype = prospect.archetype,
+            mediaHype = prospect.mediaHype,
+            isResolved = false
+        )
+
+    fun resolveTankAThonChoice(
+        session: OffSeasonSession,
+        franchises: List<Franchise>,
+        choice: TankAThonChoice,
+        includeRound2Always: Boolean = false
+    ): TankAThonResolutionResult {
+        val existingEvent = session.tankAThonEvent
+        val prospect = session.draftProspectPool.firstOrNull { it.isGenerational }
+        val baseEvent = existingEvent ?: prospect?.let { buildTankAThonEvent(session.year, it) }
+
+        val updatedLotteryAndSlots: Pair<List<DraftLotteryResult>, DraftOrderResolution?> =
+            if (choice == TankAThonChoice.FLATTEN_ODDS && session.lotteryResults.isNotEmpty()) {
+                val sortedByPreSeed = session.lotteryResults.sortedBy { it.preLotterySeed }
+                val totalTeams = sortedByPreSeed.size
+                val flatOdds = kotlin.math.round((100.0 / totalTeams.coerceAtLeast(1)) * 10.0) / 10.0
+                val flattenedPicks = if (session.draftPicks.isEmpty() && totalTeams >= 3) {
+                    val jumpSeedIdx = (totalTeams / 2).coerceIn(1, totalTeams - 1)
+                    val reorderedRaw = listOf(sortedByPreSeed[jumpSeedIdx]) +
+                        sortedByPreSeed.filterIndexed { i, _ -> i != jumpSeedIdx }
+                    val recusedIds = franchises.filter { it.isLeagueOwned && it.recusedFromDraftLottery }.map { it.id }.toSet()
+                    val reordered = applyRecusalDraftCapToLotteryEntries(reorderedRaw, recusedIds)
+                    reordered.mapIndexed { pickIdx, entry ->
+                        val pickNum = pickIdx + 1
+                        entry.copy(
+                            lotteryOddsPct = flatOdds,
+                            finalDraftPick = pickNum,
+                            spotMovement = entry.preLotterySeed - pickNum
+                        )
+                    }
+                } else {
+                    sortedByPreSeed.map { it.copy(lotteryOddsPct = flatOdds) }.sortedBy { it.finalDraftPick }
+                }
+                val resolution = if (session.draftPicks.isEmpty()) {
+                    resolveDraftOrderFromPicks(
+                        year = session.year,
+                        sortedLottery = flattenedPicks,
+                        franchises = franchises,
+                        includeRound2Always = includeRound2Always
+                    )
+                } else null
+                (resolution?.updatedLotteryResults ?: flattenedPicks) to resolution
+            } else {
+                session.lotteryResults to null
+            }
+
+        val updatedFranchises = OwnerGovernanceEngine.applyLeagueOwnerApprovalDelta(
+            franchises = franchises,
+            delta = 0,
+            smallMarketDelta = choice.smallMarketApprovalDelta,
+            bigMarketDelta = 0
+        )
+
+        val prospectLabel = baseEvent?.let { "${it.prospectName} ('${it.prospectArchetype}')" } ?: "generational prospect"
+        val summary = when (choice) {
+            TankAThonChoice.FLATTEN_ODDS ->
+                "Lottery odds flattened across clubs ahead of $prospectLabel draft (+8 Fan Sentiment, -8 Small Market Owner Approval)."
+            TankAThonChoice.KEEP_STANDARD_ODDS ->
+                "Standard bottom-weighted lottery odds preserved for $prospectLabel (+6 Small Market Approval, -5 Fan Sentiment)."
+        }
+
+        val resolvedEvent = baseEvent?.copy(
+            isResolved = true,
+            chosenOption = choice,
+            resolutionSummary = summary
+        )
+
+        val resolution = updatedLotteryAndSlots.second
+        val updatedSession = session.copy(
+            lotteryResults = updatedLotteryAndSlots.first,
+            draftOrderSlots = resolution?.slots ?: session.draftOrderSlots,
+            draftOrderFranchiseIds = resolution?.slots?.map { it.ownerFranchiseId } ?: session.draftOrderFranchiseIds,
+            tradedPickAdjustments = resolution?.tradeAdjustments ?: session.tradedPickAdjustments,
+            tankAThonEvent = resolvedEvent
+        )
+
+        val headline = "TANK-A-THON FRENZY RULING: ${choice.title} enacted for $prospectLabel (${choice.badge})."
+        return TankAThonResolutionResult(
+            updatedSession = updatedSession,
+            updatedFranchises = updatedFranchises,
+            fanSentimentDelta = choice.fanSentimentDelta,
+            smallMarketApprovalDelta = choice.smallMarketApprovalDelta,
+            headline = headline
+        )
+    }
+
     fun createOffSeasonSession(
         year: Int,
         franchises: List<Franchise>,
@@ -3345,7 +3607,10 @@ object OffSeasonEngine {
         weeklyAwards: List<WeeklyPlayerAward> = emptyList(),
         champion: Franchise? = null,
         autoCompleteDraft: Boolean = true,
-        includeRound2Always: Boolean = false
+        includeRound2Always: Boolean = false,
+        forceGenerational: Boolean? = null,
+        preGeneratedProspectPool: List<RookieProspect>? = null,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED
     ): OffSeasonSession {
         val positions = sportType.starterPositions
 
@@ -3353,7 +3618,7 @@ object OffSeasonEngine {
         val retirements = mutableListOf<RetiredPlayer>()
         val sortedByRatingDesc = franchises.sortedByDescending { it.rosterRating }
         sortedByRatingDesc.take(4).forEachIndexed { idx, team ->
-            val pName = "${firstNames[(idx * 7 + year) % firstNames.size]} ${lastNames[(idx * 11 + year) % lastNames.size]}"
+            val pName = "${ProceduralNamePools.pickFirstName(playerMakeup, idx, year.toLong())} ${ProceduralNamePools.pickLastName(idx, year.toLong())}"
             val age = 35 + (idx % 4)
             val peak = 85 + (idx % 5)
             val fin = 75 + (idx % 3)
@@ -3400,6 +3665,21 @@ object OffSeasonEngine {
         val jumpIndex = if (seedOrder.size >= 3) (year % 3) else 0
         lotteryPicksOrder.add(seedOrder[jumpIndex])
         seedOrder.filter { it != seedOrder[jumpIndex] }.forEach { lotteryPicksOrder.add(it) }
+
+        // Enforce League Receivership Draft Lottery Recusal: recused league-owned teams are capped at pick #5 or later
+        if (lotteryPicksOrder.size >= 5) {
+            val recusedSeedIndices = lotteryPicksOrder.filter { idx ->
+                val team = sortedByWinAsc.getOrNull(idx)
+                team != null && team.isLeagueOwned && team.recusedFromDraftLottery
+            }
+            if (recusedSeedIndices.isNotEmpty()) {
+                val nonRecused = lotteryPicksOrder.filterNot { it in recusedSeedIndices }.toMutableList()
+                val insertAt = 4.coerceAtMost(nonRecused.size)
+                nonRecused.addAll(insertAt, recusedSeedIndices)
+                lotteryPicksOrder.clear()
+                lotteryPicksOrder.addAll(nonRecused)
+            }
+        }
 
         val lotteryResults = mutableListOf<DraftLotteryResult>()
         sortedByWinAsc.forEachIndexed { seedIdx, team ->
@@ -3480,6 +3760,7 @@ object OffSeasonEngine {
                 SportType.BASKETBALL -> 19.5 + (ret.peakRating - 84).coerceAtLeast(0) * 1.1
                 SportType.FOOTBALL -> 10.5
                 SportType.SOCCER -> 1.1
+                SportType.BASEBALL -> 1.4
                 SportType.HOCKEY -> 1.3
             }
             val careerPts = matchedCareer?.totalPoints ?: (games * ptsPerGame).toInt()
@@ -3517,11 +3798,20 @@ object OffSeasonEngine {
         )
         val draftOrderSlots = draftOrderResolution.slots
         val draftOrderIds = draftOrderSlots.map { it.ownerFranchiseId }
-        val prospectPool = generateDraftProspectPool(
-            year = year,
-            poolSize = maxOf(draftOrderSlots.size + 6, 14),
-            sportType = sportType
-        )
+        val prospectPool = if (!preGeneratedProspectPool.isNullOrEmpty()) {
+            preGeneratedProspectPool
+        } else {
+            generateDraftProspectPool(
+                year = year,
+                poolSize = maxOf(draftOrderSlots.size + 6, 14),
+                sportType = sportType,
+                forceGenerational = forceGenerational
+            )
+        }
+        val generationalProspect = prospectPool.firstOrNull { it.isGenerational && !it.isDrafted }
+        val tankAThonEvent = if (!autoCompleteDraft && generationalProspect != null) {
+            buildTankAThonEvent(year, generationalProspect)
+        } else null
 
         // 0. Yearly Awards Gala (Placed at the start of the off-season, tied directly to player/team stats)
         val awardsCeremony = RecordBookEngine.computeYearlyAwards(
@@ -3532,6 +3822,8 @@ object OffSeasonEngine {
             weeklyAwards = weeklyAwards,
             champion = champion
         )
+
+        val coachCarouselPreview = HeadCoachEngine.runOffseasonCoachingCarousel(franchises, year)
 
         val baseSession = OffSeasonSession(
             year = year,
@@ -3552,7 +3844,9 @@ object OffSeasonEngine {
             hofClassRatified = false,
             initialParityScore = initialParity,
             finalParityScore = initialParity,
-            teamMovements = emptyList()
+            teamMovements = emptyList(),
+            tankAThonEvent = tankAThonEvent,
+            coachTurnovers = coachCarouselPreview.turnoverRecords
         )
 
         val computedSession = if (autoCompleteDraft) {
@@ -3562,6 +3856,19 @@ object OffSeasonEngine {
         }
 
         return computedSession
+    }
+
+    private fun applyRecusalDraftCapToLotteryEntries(
+        entries: List<DraftLotteryResult>,
+        recusedIds: Set<String>
+    ): List<DraftLotteryResult> {
+        if (recusedIds.isEmpty() || entries.size < 5) return entries
+        val recused = entries.filter { it.franchiseId in recusedIds }
+        if (recused.isEmpty()) return entries
+        val remaining = entries.filterNot { it.franchiseId in recusedIds }.toMutableList()
+        val insertIdx = 4.coerceAtMost(remaining.size)
+        remaining.addAll(insertIdx, recused)
+        return remaining
     }
 }
 

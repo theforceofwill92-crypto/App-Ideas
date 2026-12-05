@@ -183,6 +183,11 @@ object FanSentimentEngine {
             PersonaSpec("Derby Day Streamer", "@90thMinuteHype"),
             PersonaSpec("Matchday Casual", "@GoalLineClips")
         )
+        SportType.BASEBALL -> listOf(
+            PersonaSpec("Seventh-Inning Streaker", "@BatFlipDaily"),
+            PersonaSpec("Walkoff Highlight Fan", "@LaunchAngleVibes"),
+            PersonaSpec("Ballpark Summer Casual", "@HotDogAndNineInnings")
+        )
         SportType.HOCKEY -> listOf(
             PersonaSpec("Overtime Thrills", "@BarDownClips"),
             PersonaSpec("Weekend Rink Fan", "@HatTrickEnergy"),
@@ -205,6 +210,11 @@ object FanSentimentEngine {
             PersonaSpec("North Terrace Supporter", "@SupportersTrust12"),
             PersonaSpec("Tactics & xG Purist", "@LowBlockChronicle"),
             PersonaSpec("Matchday BadgeHolder", "@HeritageClubSC")
+        )
+        SportType.BASEBALL -> listOf(
+            PersonaSpec("Scorecard & Pencil Purist", "@DiamondTradition1903"),
+            PersonaSpec("Sabermetrics Bullpen", "@WARAndPitchCount"),
+            PersonaSpec("Bleacher Creature Original", "@OldBallparkFaithful")
         )
         SportType.HOCKEY -> listOf(
             PersonaSpec("Original Six Purist", "@BlueLineTraditional"),

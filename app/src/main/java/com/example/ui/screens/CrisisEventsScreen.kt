@@ -293,7 +293,7 @@ fun CrisisEventsScreen(
                                                 text = if (uiState.activeDilemma != null) {
                                                     "Review Pending Active Crisis Ruling"
                                                 } else if (selectedArchetype != null) {
-                                                    "Convene Emergency Briefing (${selectedArchetype!!.categoryLabel})"
+                                                    "Convene Emergency Briefing (${selectedArchetype?.categoryLabel.orEmpty()})"
                                                 } else {
                                                     "Trigger Branching Crisis Briefing"
                                                 },

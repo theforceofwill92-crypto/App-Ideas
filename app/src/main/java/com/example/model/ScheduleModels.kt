@@ -735,6 +735,7 @@ object ScheduleCalendarEngine {
         val defaultVenue = when (sportType) {
             SportType.FOOTBALL, SportType.SOCCER -> InternationalVenueCatalog.allVenues[0] // London
             SportType.BASKETBALL -> InternationalVenueCatalog.allVenues[3] // Paris
+            SportType.BASEBALL -> InternationalVenueCatalog.allVenues[4] // Tokyo Dome Showcase
             SportType.HOCKEY -> InternationalVenueCatalog.allVenues[7] // Montreal / International
         }
         val intlIdx = mutable.indexOfFirst { it.week == intlWeek && !it.isHolidayGame }
@@ -1146,9 +1147,14 @@ object ScheduleCalendarEngine {
         awayTeam: Franchise?
     ): Int {
         if (homeTeam == null || awayTeam == null) return 50
+        val genBoost = maxOf(
+            homeTeam.permanentGenerationalHypeBonus,
+            awayTeam.permanentGenerationalHypeBonus,
+            if (homeTeam.roster.any { it.isGenerational } || awayTeam.roster.any { it.isGenerational }) 15 else 0
+        ) + maxOf(homeTeam.tvHypeBonus, awayTeam.tvHypeBonus)
         val homeGames = homeTeam.wins + homeTeam.losses
         val awayGames = awayTeam.wins + awayTeam.losses
-        if (homeGames == 0 && awayGames == 0) return 55
+        if (homeGames == 0 && awayGames == 0) return (55 + genBoost).coerceIn(5, 99)
         val homePct = if (homeGames > 0) homeTeam.wins.toDouble() / homeGames else 0.5
         val awayPct = if (awayGames > 0) awayTeam.wins.toDouble() / awayGames else 0.5
         val avgPct = (homePct + awayPct) / 2.0
@@ -1162,7 +1168,7 @@ object ScheduleCalendarEngine {
             diff >= 0.45 -> -6.0
             else -> (1.0 - diff) * 3.0
         }
-        return (winBase + matchupModifier).roundToInt().coerceIn(5, 99)
+        return (winBase + matchupModifier + genBoost).roundToInt().coerceIn(5, 99)
     }
 
     fun isWithinFlexWindow(week: Int, regularSeasonWeeks: Int): Boolean {
@@ -1222,6 +1228,14 @@ object ScheduleCalendarEngine {
         val natAwayRec = natAway?.let { "${it.wins}-${it.losses}" } ?: "0-0"
         val regHomeRec = regHome?.let { "${it.wins}-${it.losses}" } ?: "0-0"
         val regAwayRec = regAway?.let { "${it.wins}-${it.losses}" } ?: "0-0"
+        val genStar = listOfNotNull(regHome, regAway)
+            .flatMap { it.roster }
+            .firstOrNull { it.isGenerational }
+        val spotlightReason = if (genStar != null) {
+            "features Generational Icon ${genStar.name} (${genStar.archetype}) & must-see TV buzz"
+        } else {
+            "features a marquee playoff race"
+        }
 
         return NetworkFlexDemand(
             id = "flex_${currentYear}_w${currentWeek}_${natSlot.id}_${regSlot.id}",
@@ -1245,7 +1259,7 @@ object ScheduleCalendarEngine {
             regionalAwayRecord = regAwayRec,
             regionalHypeScore = regHype,
             headline = "Week $currentWeek Network Flex Demand (${natSlot.broadcastSlot.displayName})",
-            description = "Broadcast partners are demanding a late-season flex before Week $currentWeek kicks off: $natTitle (${natSlot.broadcastSlot.key}, Hype $natHype) is dragging national ratings below 45 while $regTitle (regional, Hype $regHype) features a marquee playoff race."
+            description = "Broadcast partners are demanding a late-season flex before Week $currentWeek kicks off: $natTitle (${natSlot.broadcastSlot.key}, Hype $natHype) is dragging national ratings below 45 while $regTitle (regional, Hype $regHype) $spotlightReason."
         )
     }
 

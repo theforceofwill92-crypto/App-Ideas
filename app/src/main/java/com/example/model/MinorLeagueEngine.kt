@@ -414,7 +414,17 @@ object MinorLeagueEngine {
                     supplementalProspects = supplemental
                 )
             } else {
-                val market = chosenMarket!!
+                val market = chosenMarket ?: MinorMarketCity(
+                    id = "mm_dyn_${team.id}",
+                    cityName = "${team.cityName} Metro",
+                    region = team.conference.regionLabel,
+                    preferredConference = team.conference,
+                    populationMillions = 0.85,
+                    sportsAppetite = 78,
+                    arenaName = "${team.nickname} Development Center",
+                    arenaCapacity = 6200,
+                    marketTierLabel = "Regional Dev Hub"
+                )
                 val nick = feederNicknames[Math.floorMod(idx * 3 + safeSeed, feederNicknames.size)]
                 val isExp = existingByParent.isNotEmpty()
                 val ticket = when {
@@ -639,7 +649,8 @@ object MinorLeagueEngine {
             )
 
             listOfNotNull(homeLeaders, awayLeaders).forEach { cand ->
-                if (weeklyBestStat == null || cand.second > weeklyBestStat!!.second) {
+                val currentBest = weeklyBestStat
+                if (currentBest == null || cand.second > currentBest.second) {
                     weeklyBestStat = cand
                 }
             }
@@ -771,9 +782,9 @@ object MinorLeagueEngine {
             val roundWinners = mutableListOf<MinorLeagueAffiliate>()
             var lastRunnerUp: MinorLeagueAffiliate? = null
 
-            val playedRound = unplayed.map { m ->
-                val home = updatedAffiliates.find { it.id == m.homeAffiliateId }!!
-                val away = updatedAffiliates.find { it.id == m.awayAffiliateId }!!
+            val playedRound = unplayed.mapNotNull { m ->
+                val home = updatedAffiliates.find { it.id == m.homeAffiliateId } ?: return@mapNotNull null
+                val away = updatedAffiliates.find { it.id == m.awayAffiliateId } ?: return@mapNotNull null
                 val homeParent = parentMap[home.parentFranchiseId]
                 val awayParent = parentMap[away.parentFranchiseId]
                 val (hScore, aScore) = simulateScores(
@@ -829,10 +840,10 @@ object MinorLeagueEngine {
             }
 
             val mergedPlayoffMatches = state.playoffMatches.map { old -> playedRound.find { it.id == old.id } ?: old }
-            val currentRoundName = unplayed.first().roundName
+            val currentRoundName = unplayed.firstOrNull()?.roundName ?: break
 
-            if (currentRoundName == "Minor Finals" || unplayed.size == 1 && mergedPlayoffMatches.size >= 1 && roundWinners.size == 1) {
-                val champ = roundWinners.first()
+            if (currentRoundName == "Minor Finals" || (unplayed.size == 1 && mergedPlayoffMatches.isNotEmpty() && roundWinners.size <= 1)) {
+                val champ = roundWinners.firstOrNull() ?: break
                 val runnerUp = lastRunnerUp
                 val boostedAffiliates = updatedAffiliates.map { aff ->
                     if (aff.id == champ.id) {
@@ -1136,6 +1147,13 @@ object MinorLeagueEngine {
                 val finalH = if (h == a) h + 1 else h
                 finalH to a
             }
+            SportType.BASEBALL -> {
+                val h = ((4.3 + (homeStrength - 70) * 0.12 + random.nextDouble(-2.0, 3.0)) * lengthScale).roundToInt().coerceIn(1, 11)
+                val rawA = ((3.9 + (awayStrength - 70) * 0.12 + random.nextDouble(-2.0, 2.8)) * lengthScale).roundToInt().coerceIn(0, 10)
+                val a = if (rawA == h) (if (homeStrength >= awayStrength) maxOf(0, rawA - 1) else rawA + 1) else rawA
+                val finalH = if (h == a) h + 1 else h
+                finalH to a
+            }
             SportType.HOCKEY -> {
                 val h = ((3.1 + (homeStrength - 70) * 0.08 + random.nextDouble(-1.5, 2.2)) * lengthScale).roundToInt().coerceIn(1, 7)
                 val rawA = ((2.7 + (awayStrength - 70) * 0.08 + random.nextDouble(-1.5, 2.1)) * lengthScale).roundToInt().coerceIn(1, 6)
@@ -1195,6 +1213,7 @@ object MinorLeagueEngine {
                 SportType.BASKETBALL -> ((teamScore / 5.2) + ovrFactor * 0.45 + random.nextInt(-3, 7)).roundToInt().coerceIn(6, 36)
                 SportType.FOOTBALL -> (6 + (ovrFactor / 2) + random.nextInt(0, 10)).coerceIn(0, 24)
                 SportType.SOCCER, SportType.HOCKEY -> if (idx == 0 || random.nextInt(100) < 35) 1 + if (teamScore >= 3 && random.nextBoolean()) 1 else 0 else 0
+                SportType.BASEBALL -> if (idx <= 1 || random.nextInt(100) < 40) 1 + if (teamScore >= 5 && random.nextBoolean()) 1 else 0 else 0
             }
             val sec = when (sportType) {
                 SportType.BASKETBALL -> (3 + ovrFactor / 4 + random.nextInt(0, 6)).coerceIn(1, 15)
@@ -1269,7 +1288,8 @@ object MinorLeagueEngine {
                 else -> prim * 10 + tert * 7 + sec * 2 + def * 2 + if (won) 5 else 0
             }
             val summary = "${actor.name}: $prim ${labels.primaryShort} • $sec ${labels.secondaryShort} • $tert ${labels.tertiaryShort}"
-            if (bestCandidate == null || impact > bestCandidate!!.second) {
+            val currentBest = bestCandidate
+            if (currentBest == null || impact > currentBest.second) {
                 bestCandidate = Triple(updatedStat, impact, summary)
             }
         }

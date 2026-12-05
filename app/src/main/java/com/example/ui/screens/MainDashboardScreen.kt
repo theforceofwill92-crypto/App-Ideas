@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -464,7 +466,7 @@ fun MainDashboardMetricsPanel(
                     label = "Total Revenue",
                     value = "\$${totalRevenueM}M/yr",
                     subLabel = "TV \$${broadcastRevM}M • Naming \$${namingRevM}M",
-                    icon = Icons.Default.TrendingUp,
+                    icon = Icons.AutoMirrored.Filled.TrendingUp,
                     accent = EmeraldAccent,
                     onClick = onBankBalanceClick,
                     modifier = Modifier.weight(1f),
@@ -854,7 +856,7 @@ private fun UpcomingKeyDecisionsCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.EventNote,
+                        imageVector = Icons.AutoMirrored.Filled.EventNote,
                         contentDescription = "Upcoming Key Decisions",
                         tint = GoldPrimary,
                         modifier = Modifier.size(18.dp)

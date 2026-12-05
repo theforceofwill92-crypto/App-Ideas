@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -225,7 +226,7 @@ fun TradeDeskScreen(
                     selected = selectedDeskTab == 3,
                     onClick = { selectedDeskTab = 3 },
                     text = { Text("Ledger (${uiState.completedTrades.size})") },
-                    icon = { Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.testTag("tab_trade_ledger")
                 )
             }
@@ -266,8 +267,7 @@ fun TradeDeskScreen(
     }
 
     // Reject / Veto Dialog
-    if (showRejectDialogForProposal != null) {
-        val proposal = showRejectDialogForProposal!!
+    showRejectDialogForProposal?.let { proposal ->
         AlertDialog(
             onDismissRequest = { showRejectDialogForProposal = null },
             icon = { Icon(Icons.Default.Gavel, contentDescription = null, tint = CrimsonAlert) },
@@ -1050,16 +1050,16 @@ fun TradeMachineContent(
         }
 
         // Feedback Banner
-        if (executionFeedback != null) {
+        executionFeedback?.let { fb ->
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = if (executionFeedback!!.first) EmeraldAccent.copy(alpha = 0.2f) else CrimsonAlert.copy(alpha = 0.2f),
+                    color = if (fb.first) EmeraldAccent.copy(alpha = 0.2f) else CrimsonAlert.copy(alpha = 0.2f),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
-                        text = executionFeedback!!.second,
-                        color = if (executionFeedback!!.first) EmeraldAccent else CrimsonAlert,
+                        text = fb.second,
+                        color = if (fb.first) EmeraldAccent else CrimsonAlert,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(12.dp)

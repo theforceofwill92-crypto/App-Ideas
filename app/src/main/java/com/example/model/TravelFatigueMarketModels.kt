@@ -25,6 +25,31 @@ object TravelFatigueMarketEngine {
     const val REGION_WEST = "West"
     const val REGION_INTERNATIONAL = "International"
 
+    const val CONTINENT_NORTH_AMERICA = "NorthAmerica"
+    const val CONTINENT_EUROPE = "Europe"
+    const val CONTINENT_SOUTH_AMERICA = "SouthAmerica"
+    const val CONTINENT_ASIA_OCEANIA = "AsiaOceania"
+
+    val VALID_CONTINENT_BLOCS = listOf(
+        CONTINENT_NORTH_AMERICA,
+        CONTINENT_EUROPE,
+        CONTINENT_SOUTH_AMERICA,
+        CONTINENT_ASIA_OCEANIA
+    )
+
+    const val TZ_ET = "ET"
+    const val TZ_CT = "CT"
+    const val TZ_MT = "MT"
+    const val TZ_PT = "PT"
+    const val TZ_WET = "WET"
+    const val TZ_CET = "CET"
+    const val TZ_EET = "EET"
+    const val TZ_ART = "ART"
+    const val TZ_COT = "COT"
+    const val TZ_JST = "JST"
+    const val TZ_SGT = "SGT"
+    const val TZ_AEST = "AEST"
+
     val VALID_REGIONS = listOf(REGION_EAST, REGION_CENTRAL, REGION_WEST, REGION_INTERNATIONAL)
 
     const val SHORT_REST_DAYS_THRESHOLD = 5
@@ -70,6 +95,104 @@ object TravelFatigueMarketEngine {
             else -> 0
         }
 
+    fun inferContinentBloc(
+        cityName: String,
+        country: String = "",
+        conference: Conference = Conference.EASTERN
+    ): String {
+        val cityLower = cityName.trim().lowercase()
+        val countryLower = country.trim().lowercase()
+        return when {
+            cityLower in setOf(
+                "london", "paris", "berlin", "madrid", "rome", "amsterdam", "dublin",
+                "munich", "barcelona", "prague", "reykjavik", "milan", "athens", "lisbon"
+            ) || countryLower in setOf(
+                "united kingdom", "uk", "france", "germany", "spain", "italy",
+                "netherlands", "ireland", "czech republic", "iceland", "greece", "portugal"
+            ) -> CONTINENT_EUROPE
+
+            cityLower in setOf(
+                "são paulo", "sao paulo", "rio de janeiro", "buenos aires", "bogotá", "bogota",
+                "santiago", "lima"
+            ) || countryLower in setOf(
+                "brazil", "argentina", "colombia", "chile", "peru"
+            ) -> CONTINENT_SOUTH_AMERICA
+
+            cityLower in setOf(
+                "tokyo", "seoul", "sydney", "melbourne", "singapore", "dubai", "manila",
+                "auckland", "osaka", "taipei", "jakarta", "bangkok", "shanghai", "mumbai"
+            ) || countryLower in setOf(
+                "japan", "south korea", "korea", "australia", "singapore", "uae",
+                "united arab emirates", "philippines", "new zealand", "taiwan",
+                "indonesia", "thailand", "china", "india"
+            ) -> CONTINENT_ASIA_OCEANIA
+
+            cityLower in setOf(
+                "mexico city", "monterrey", "toronto", "montreal", "vancouver", "calgary",
+                "new york", "los angeles", "chicago", "austin", "las vegas", "seattle",
+                "boston", "philadelphia", "miami", "atlanta", "charlotte", "orlando",
+                "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville",
+                "detroit", "cleveland", "indianapolis", "milwaukee", "minneapolis",
+                "st. louis", "kansas city", "dallas", "houston", "san antonio", "nashville",
+                "memphis", "new orleans", "oklahoma city", "omaha", "columbus", "cincinnati",
+                "louisville", "san francisco", "portland", "denver", "phoenix", "san diego",
+                "salt lake city", "sacramento", "honolulu", "albuquerque", "boise"
+            ) || countryLower in setOf("usa", "united states", "canada", "mexico") -> CONTINENT_NORTH_AMERICA
+
+            conference == Conference.EUROPEAN -> CONTINENT_EUROPE
+            conference == Conference.SOUTH_AMERICAN -> CONTINENT_SOUTH_AMERICA
+            conference == Conference.ASIA_OCEANIA -> CONTINENT_ASIA_OCEANIA
+            else -> CONTINENT_NORTH_AMERICA
+        }
+    }
+
+    fun inferTimeZoneBelt(
+        cityName: String,
+        continentBloc: String = inferContinentBloc(cityName)
+    ): String {
+        val cityLower = cityName.trim().lowercase()
+        return when (cityLower) {
+            "new york", "boston", "philadelphia", "miami", "atlanta", "charlotte", "orlando",
+            "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville",
+            "toronto", "montreal", "indianapolis", "detroit", "cleveland", "columbus",
+            "cincinnati", "louisville" -> TZ_ET
+
+            "chicago", "milwaukee", "minneapolis", "st. louis", "kansas city", "austin",
+            "dallas", "houston", "san antonio", "nashville", "memphis", "new orleans",
+            "oklahoma city", "omaha", "mexico city", "monterrey" -> TZ_CT
+
+            "denver", "phoenix", "salt lake city", "calgary", "albuquerque", "boise" -> TZ_MT
+
+            "los angeles", "san francisco", "las vegas", "seattle", "portland",
+            "san diego", "sacramento", "vancouver", "honolulu" -> TZ_PT
+
+            "london", "dublin", "lisbon", "reykjavik" -> TZ_WET
+            "paris", "berlin", "madrid", "rome", "amsterdam", "munich", "barcelona",
+            "prague", "milan" -> TZ_CET
+            "athens" -> TZ_EET
+
+            "buenos aires", "são paulo", "sao paulo", "rio de janeiro", "santiago" -> TZ_ART
+            "bogotá", "bogota", "lima" -> TZ_COT
+
+            "tokyo", "seoul", "osaka" -> TZ_JST
+            "singapore", "manila", "taipei", "shanghai", "jakarta", "bangkok", "dubai", "mumbai" -> TZ_SGT
+            "sydney", "melbourne", "auckland" -> TZ_AEST
+
+            else -> when (continentBloc) {
+                CONTINENT_EUROPE -> TZ_CET
+                CONTINENT_SOUTH_AMERICA -> TZ_ART
+                CONTINENT_ASIA_OCEANIA -> TZ_JST
+                else -> TZ_ET
+            }
+        }
+    }
+
+    fun coastalNaAttachmentDivisionIds(continentBloc: String): List<String> = when (continentBloc) {
+        CONTINENT_EUROPE, CONTINENT_SOUTH_AMERICA -> listOf("ATLANTIC", "SOUTHEAST", "METRO_EAST")
+        CONTINENT_ASIA_OCEANIA -> listOf("PACIFIC", "NORTHWEST", "MOUNTAIN_WEST")
+        else -> emptyList()
+    }
+
     fun normalizeRegion(
         rawRegion: String?,
         cityName: String = "",
@@ -78,26 +201,31 @@ object TravelFatigueMarketEngine {
     ): String {
         val trimmed = rawRegion?.trim().orEmpty()
         VALID_REGIONS.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
-        if (isInternationalHint || conference.isContinentalInternational) return REGION_INTERNATIONAL
+        if (isInternationalHint || conference.isContinentalInternational) {
+            val bloc = inferContinentBloc(cityName, conference = conference)
+            if (bloc != CONTINENT_NORTH_AMERICA) return REGION_INTERNATIONAL
+        }
 
         return when (cityName.trim().lowercase()) {
             "london", "tokyo", "paris", "berlin", "madrid", "rome", "milan", "sydney",
-            "melbourne", "singapore", "manila", "seoul", "mexico city", "monterrey",
-            "são paulo", "sao paulo", "rio de janeiro", "buenos aires", "bogotá", "bogota",
-            "santiago", "montreal", "toronto", "vancouver", "calgary", "dubai", "mumbai" ->
-                if (conference.isContinentalInternational || cityName.lowercase() !in setOf("toronto", "montreal", "vancouver", "calgary")) {
-                    REGION_INTERNATIONAL
-                } else if (cityName.lowercase() in setOf("toronto", "montreal")) REGION_EAST else REGION_WEST
+            "melbourne", "singapore", "manila", "seoul", "são paulo", "sao paulo",
+            "rio de janeiro", "buenos aires", "bogotá", "bogota", "santiago",
+            "dubai", "mumbai", "amsterdam", "dublin", "munich", "barcelona",
+            "prague", "reykjavik", "athens", "lisbon", "lima", "auckland",
+            "osaka", "taipei", "jakarta", "bangkok", "shanghai" -> REGION_INTERNATIONAL
 
             "new york", "boston", "philadelphia", "miami", "atlanta", "charlotte", "orlando",
-            "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville" -> REGION_EAST
+            "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville",
+            "toronto", "montreal" -> REGION_EAST
 
             "chicago", "detroit", "cleveland", "indiana", "indianapolis", "milwaukee", "minneapolis",
             "st. louis", "kansas city", "austin", "dallas", "houston", "san antonio", "nashville",
-            "memphis", "new orleans", "oklahoma city", "omaha", "columbus", "cincinnati", "louisville" -> REGION_CENTRAL
+            "memphis", "new orleans", "oklahoma city", "omaha", "columbus", "cincinnati", "louisville",
+            "mexico city", "monterrey" -> REGION_CENTRAL
 
             "los angeles", "san francisco", "las vegas", "seattle", "portland", "denver",
-            "phoenix", "san diego", "salt lake city", "sacramento", "honolulu", "albuquerque", "boise" -> REGION_WEST
+            "phoenix", "san diego", "salt lake city", "sacramento", "honolulu", "albuquerque",
+            "boise", "vancouver", "calgary" -> REGION_WEST
 
             else -> when (conference) {
                 Conference.EASTERN -> REGION_EAST
@@ -116,11 +244,12 @@ object TravelFatigueMarketEngine {
         marketTierHint: MarketTier? = null,
         initialValuationMillions: Long? = null
     ): Pair<Int, String> {
+        val bloc = inferContinentBloc(cityName, conference = conference)
         val region = normalizeRegion(
             rawRegion = null,
             cityName = cityName,
             conference = conference,
-            isInternationalHint = isInternational
+            isInternationalHint = isInternational && bloc != CONTINENT_NORTH_AMERICA
         )
         val cityLower = cityName.trim().lowercase()
         val inferredTier = when {
@@ -198,6 +327,13 @@ object TravelFatigueMarketEngine {
             reasons.add("Division geo mismatch: +${RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY}")
         }
 
+        val coachFatigueDelta = HeadCoachEngine.weeklyFatigueDelta(team)
+        if (coachFatigueDelta != 0) {
+            delta += coachFatigueDelta
+            val sign = if (coachFatigueDelta > 0) "+" else ""
+            reasons.add("${team.headCoach.scheme.displayName} coach: $sign$coachFatigueDelta")
+        }
+
         return delta to reasons.joinToString(" • ")
     }
 
@@ -223,13 +359,19 @@ object TravelFatigueMarketEngine {
             val isMismatched = team.id in mismatchedTeamIds
             val match = matchByTeamId[team.id]
             val (delta, reason) = if (match == null) {
-                val baseDelta = BYE_WEEK_FATIGUE_DELTA + if (isMismatched) RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY else 0
-                val baseReason = if (isMismatched) {
-                    "Bye week recovery: $BYE_WEEK_FATIGUE_DELTA • Division geo mismatch: +${RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY}"
-                } else {
-                    "Bye week recovery: $BYE_WEEK_FATIGUE_DELTA"
+                val coachDelta = HeadCoachEngine.weeklyFatigueDelta(team)
+                val baseDelta = BYE_WEEK_FATIGUE_DELTA +
+                    (if (isMismatched) RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY else 0) +
+                    coachDelta
+                val parts = mutableListOf("Bye week recovery: $BYE_WEEK_FATIGUE_DELTA")
+                if (isMismatched) {
+                    parts.add("Division geo mismatch: +${RealignmentPlayoffEngine.GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY}")
                 }
-                baseDelta to baseReason
+                if (coachDelta != 0) {
+                    val sign = if (coachDelta > 0) "+" else ""
+                    parts.add("${team.headCoach.scheme.displayName} coach: $sign$coachDelta")
+                }
+                baseDelta to parts.joinToString(" • ")
             } else {
                 val oppId = if (match.homeTeamId == team.id) match.awayTeamId else match.homeTeamId
                 computeMatchFatigueDelta(team, match, byId[oppId], isGeographicallyMismatched = isMismatched)

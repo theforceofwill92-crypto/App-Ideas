@@ -482,6 +482,7 @@ object AllStarEngine {
             SportType.BASKETBALL -> "34 PTS • 7 AST • 6 REB • Clutch Winner"
             SportType.FOOTBALL -> "385 YDS • 4 TD • 0 INT"
             SportType.SOCCER -> "2 GOALS • 1 AST • MOTM"
+            SportType.BASEBALL -> "3-4 • 2 HR • 5 RBI • Walkoff Blast"
             SportType.HOCKEY -> "2 G • 2 A • +4 +/- Rating"
         }
 

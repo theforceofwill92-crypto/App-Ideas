@@ -279,7 +279,7 @@ object AnnualRandomEventEngine {
 
         when (chosenEntry.category) {
             AnnualEventCategory.CRISIS_EVENT -> {
-                val arch = chosenEntry.crisisArchetype!!
+                val arch = chosenEntry.crisisArchetype ?: return noTrigger()
                 val (updatedCrisis, dilemma) = CrisisEngine.triggerFreshCrisis(
                     crisisState = crisisState,
                     sportType = sportType,
@@ -303,7 +303,8 @@ object AnnualRandomEventEngine {
             }
 
             AnnualEventCategory.CRISIS_STORYLINE -> {
-                when (chosenEntry.storylineType!!) {
+                val storyline = chosenEntry.storylineType ?: return noTrigger()
+                when (storyline) {
                     AnnualStorylineType.ENDORSEMENT_REVOLT -> {
                         val eval = EndorsementCrisisEngine.evaluateRegularSeasonWeek(
                             state = endorsementCrisis,

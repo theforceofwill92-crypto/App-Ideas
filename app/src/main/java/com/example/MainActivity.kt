@@ -26,16 +26,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
 import com.example.data.DatabaseModule
 import com.example.model.DashboardSnackbarEvent
+import com.example.ui.components.BlockbusterTradeVetoModal
 import com.example.ui.components.DashboardSnackbarEffect
 import com.example.ui.components.DashboardSnackbarHost
 import com.example.ui.components.DilemmaDialog
 import com.example.ui.components.EndorsementCrisisModal
+import com.example.ui.components.FiredForConflictGameOverScreen
 import com.example.ui.components.FranchiseManagementModal
+import com.example.ui.components.FranchiseSaleAuctionModal
+import com.example.ui.components.HalftimeAdAuctionModal
+import com.example.ui.components.HallOfCommissionersModal
+import com.example.ui.components.InterimOwnerModal
 import com.example.ui.components.LaborUnionNegotiationOverlay
+import com.example.ui.components.LeagueTakeoverCrisisModal
 import com.example.ui.components.MediaRightsAuctionModal
 import com.example.ui.components.NamingRightsOfferModal
 import com.example.ui.components.NetworkFlexDemandModal
 import com.example.ui.components.NewLeagueDialog
+import com.example.ui.components.OwnerNoConfidenceTribunalModal
 import com.example.ui.components.PrDamageControlModal
 import com.example.ui.components.RelocationVoteModal
 import com.example.ui.components.RivalAbsorptionNegotiationModal
@@ -75,6 +83,7 @@ class MainActivity : ComponentActivity() {
 fun MainAppContent(viewModel: LeagueViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val persistedFranchises by viewModel.persistedFranchises.collectAsStateWithLifecycle()
+    val hallOfCommissioners by viewModel.hallOfCommissioners.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var activeSnackbarAlert by remember { mutableStateOf<DashboardSnackbarEvent?>(null) }
 
@@ -85,6 +94,38 @@ fun MainAppContent(viewModel: LeagueViewModel) {
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
+        if (uiState.receivershipState.isFiredForConflictOfInterest) {
+            FiredForConflictGameOverScreen(
+                leagueName = uiState.leagueName,
+                seasonYear = uiState.currentYear,
+                summaryHeadline = uiState.receivershipState.firedSummaryHeadline,
+                onStartNewLeague = { viewModel.toggleNewLeagueDialog(true) }
+            )
+            if (uiState.showNewLeagueDialog) {
+                NewGameSetupScreen(
+                    initialCommissionerName = uiState.commissionerName,
+                    initialLeagueName = uiState.leagueName,
+                    savedRunsCount = hallOfCommissioners.size,
+                    onDismiss = { viewModel.toggleNewLeagueDialog(false) },
+                    onOpenHallOfCommissioners = { viewModel.openHallOfCommissionersModal(true) },
+                    onCreateLeague = { config ->
+                        viewModel.startNewLeagueGame(config)
+                    }
+                )
+            }
+            if (uiState.showHallOfCommissionersModal) {
+                HallOfCommissionersModal(
+                    entries = hallOfCommissioners,
+                    activeCommissionerName = uiState.commissionerName,
+                    activeLeagueName = uiState.leagueName,
+                    onSaveCurrentRun = { viewModel.saveCurrentRunToHallOfCommissioners() },
+                    onDeleteRun = { runId -> viewModel.deleteHallOfCommissionersRun(runId) },
+                    onDismiss = { viewModel.openHallOfCommissionersModal(false) }
+                )
+            }
+            return@Box
+        }
+
         ActiveScreenContent(
             uiState = uiState,
             viewModel = viewModel,
@@ -92,8 +133,7 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             activeSnackbarAlert = activeSnackbarAlert
         )
 
-        if (uiState.activeBoardVoteModal != null) {
-            val voteModal = uiState.activeBoardVoteModal!!
+        uiState.activeBoardVoteModal?.let { voteModal ->
             com.example.ui.components.BoardOfGovernorsVoteDialog(
                 voteResult = voteModal,
                 onDismiss = { viewModel.dismissBoardVoteModal() },
@@ -112,23 +152,24 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             )
         }
 
-        if (uiState.stadiumDealState.activeRelocationVote == null &&
-            uiState.stadiumDealState.activeBankruptcyScandal != null
-        ) {
-            SponsorBankruptcyScandalModal(
-                scandal = uiState.stadiumDealState.activeBankruptcyScandal!!,
-                onPickReplacement = { viewModel.acknowledgeSponsorBankruptcyScandal() }
-            )
+        if (uiState.stadiumDealState.activeRelocationVote == null) {
+            uiState.stadiumDealState.activeBankruptcyScandal?.let { scandal ->
+                SponsorBankruptcyScandalModal(
+                    scandal = scandal,
+                    onPickReplacement = { viewModel.acknowledgeSponsorBankruptcyScandal() }
+                )
+            }
         }
 
         if (uiState.stadiumDealState.activeRelocationVote == null &&
-            uiState.stadiumDealState.activeBankruptcyScandal == null &&
-            uiState.stadiumDealState.activeNamingRightsOffer != null
+            uiState.stadiumDealState.activeBankruptcyScandal == null
         ) {
-            NamingRightsOfferModal(
-                session = uiState.stadiumDealState.activeNamingRightsOffer!!,
-                onSelectSponsor = { offerId -> viewModel.selectNamingRightsOffer(offerId) }
-            )
+            uiState.stadiumDealState.activeNamingRightsOffer?.let { session ->
+                NamingRightsOfferModal(
+                    session = session,
+                    onSelectSponsor = { offerId -> viewModel.selectNamingRightsOffer(offerId) }
+                )
+            }
         }
 
         uiState.rivalLeague.activeAbsorptionNegotiation?.let { negotiationEvent ->
@@ -235,14 +276,119 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             }
         }
 
+        uiState.playoffSystemState.activeHalftimeAdEvent?.let { halftimeEvent ->
+            if (!uiState.endorsementCrisis.isModalActive &&
+                !uiState.rsnCrisis.isModalActive &&
+                uiState.receivershipState.activeTribunal == null
+            ) {
+                HalftimeAdAuctionModal(
+                    event = halftimeEvent,
+                    onSelectChoice = { choice -> viewModel.resolveHalftimeAdAuction(choice) }
+                )
+            }
+        }
+
         uiState.selectedBoxScoreMatch?.let { boxMatch ->
             boxMatch.boxScore?.let { box ->
                 com.example.ui.components.BoxScoreModal(
                     match = boxMatch,
                     boxScore = box,
+                    onPlayerClick = { id, name -> viewModel.openPlayerCareerModal(id, name) },
                     onDismiss = { viewModel.openBoxScoreModal(null) }
                 )
             }
+        }
+
+        uiState.selectedPlayerCareerProfile?.let { profile ->
+            com.example.ui.components.PlayerCareerModal(
+                profile = profile,
+                sportType = uiState.sportType,
+                countRivalLeagueSeasons = uiState.countRivalLeagueSeasonsInHof,
+                onDismiss = { viewModel.closePlayerCareerModal() }
+            )
+        }
+
+        val activeTribunal = uiState.receivershipState.activeTribunal
+        val interimTargetId = uiState.receivershipState.showInterimOwnerFranchiseId
+        val interimFranchise = interimTargetId?.let { id ->
+            uiState.franchises.firstOrNull { it.id == id && it.isLeagueOwned }
+        }
+        if (activeTribunal != null) {
+            OwnerNoConfidenceTribunalModal(
+                tribunal = activeTribunal,
+                cashReservesMillions = uiState.cashReservesMillions,
+                onResolve = { choice -> viewModel.resolveOwnerNoConfidenceTribunal(choice) }
+            )
+        } else if (interimFranchise != null) {
+            InterimOwnerModal(
+                franchise = interimFranchise,
+                record = uiState.receivershipState.recordsByFranchiseId[interimFranchise.id],
+                cashReservesMillions = uiState.cashReservesMillions,
+                fullSeasonWeeks = uiState.ruleBook.regularSeasonWeeks,
+                activeBlockbusterVeto = uiState.receivershipState.activeBlockbusterVeto,
+                onSlashPayroll = { viewModel.slashReceivershipPayroll(interimFranchise.id) },
+                onAppointBlindTrust = { viewModel.appointIndependentBlindTrust(interimFranchise.id) },
+                onRecuseFromDraftLottery = { viewModel.recuseFromDraftLottery(interimFranchise.id) },
+                onTriggerPoachCheck = { viewModel.triggerBlockbusterPoachForTeam(interimFranchise.id) },
+                onResolveBlockbusterVeto = { choice -> viewModel.resolveBlockbusterVeto(choice) },
+                onOpenSaleAuction = { viewModel.openSaleAuctionForTeam(interimFranchise.id) },
+                onDismiss = { viewModel.openInterimOwnerModal(null) }
+            )
+        } else if (uiState.receivershipState.activeSaleAuction != null) {
+            uiState.receivershipState.activeSaleAuction?.let { auction ->
+                FranchiseSaleAuctionModal(
+                    auction = auction,
+                    onSelectRelocationCity = { cityId -> viewModel.selectAuctionRelocationCity(cityId) },
+                    onSelectBuyer = { buyer -> viewModel.resolveFranchiseSaleAuction(buyer) }
+                )
+            }
+        } else if (uiState.receivershipState.activeBlockbusterVeto != null &&
+            !uiState.endorsementCrisis.isModalActive &&
+            !uiState.rsnCrisis.isModalActive
+        ) {
+            uiState.receivershipState.activeBlockbusterVeto?.let { veto ->
+                BlockbusterTradeVetoModal(
+                    event = veto,
+                    onSelectChoice = { choice -> viewModel.resolveBlockbusterVeto(choice) }
+                )
+            }
+        } else if (uiState.receivershipState.activeTakeoverCrisis != null &&
+            !uiState.endorsementCrisis.isModalActive &&
+            !uiState.rsnCrisis.isModalActive &&
+            uiState.stadiumDealState.activeRelocationVote == null &&
+            uiState.rivalLeague.activeAbsorptionNegotiation == null
+        ) {
+            uiState.receivershipState.activeTakeoverCrisis?.let { crisis ->
+                LeagueTakeoverCrisisModal(
+                    event = crisis,
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    onAssumeReceivership = { viewModel.assumeLeagueReceivership() }
+                )
+            }
+        }
+
+        if (uiState.showNewLeagueDialog) {
+            NewGameSetupScreen(
+                initialCommissionerName = uiState.commissionerName,
+                initialLeagueName = uiState.leagueName,
+                savedRunsCount = hallOfCommissioners.size,
+                onDismiss = { viewModel.toggleNewLeagueDialog(false) },
+                onOpenHallOfCommissioners = { viewModel.openHallOfCommissionersModal(true) },
+                onCreateLeague = { config ->
+                    viewModel.startNewLeagueGame(config)
+                }
+            )
+        }
+
+        if (uiState.showHallOfCommissionersModal) {
+            HallOfCommissionersModal(
+                entries = hallOfCommissioners,
+                activeCommissionerName = uiState.commissionerName,
+                activeLeagueName = uiState.leagueName,
+                onSaveCurrentRun = { viewModel.saveCurrentRunToHallOfCommissioners() },
+                onDeleteRun = { runId -> viewModel.deleteHallOfCommissionersRun(runId) },
+                onDismiss = { viewModel.openHallOfCommissionersModal(false) }
+            )
         }
     }
 }
@@ -524,27 +670,18 @@ private fun ActiveScreenContent(
                 5 -> StandingsScheduleScreen(uiState = uiState, viewModel = viewModel)
             }
 
-            if (uiState.activeDilemma != null) {
+            uiState.activeDilemma?.let { dilemma ->
                 DilemmaDialog(
-                    dilemma = uiState.activeDilemma!!,
+                    dilemma = dilemma,
                     onChoiceSelected = { choiceIndex ->
                         viewModel.resolveDilemma(choiceIndex)
                     }
                 )
             }
 
-            if (uiState.showNewLeagueDialog) {
-                NewLeagueDialog(
-                    onDismiss = { viewModel.toggleNewLeagueDialog(false) },
-                    onCreateLeague = { name, sport, bg ->
-                        viewModel.createNewCustomLeague(name, sport, bg)
-                    }
-                )
-            }
-
-            if (uiState.activeLaborNegotiationOverlay != null) {
+            uiState.activeLaborNegotiationOverlay?.let { session ->
                 LaborUnionNegotiationOverlay(
-                    session = uiState.activeLaborNegotiationOverlay!!,
+                    session = session,
                     onSelectChoice = { choiceId -> viewModel.resolveLaborNegotiationChoice(choiceId) },
                     onDismiss = { viewModel.dismissLaborNegotiationOverlay() },
                     onOpenCbaTable = {
@@ -563,6 +700,7 @@ private fun ActiveScreenContent(
                     freeAgentPoolSize = uiState.freeAgentPool.size,
                     onExecuteAction = { action -> viewModel.performRivalWatchAction(action) },
                     onOpenMergerNegotiation = { viewModel.openMergerNegotiationModal(true) },
+                    onResolveGenerationalPoach = { match -> viewModel.resolveGenerationalRivalPoach(match) },
                     onDismiss = { viewModel.openRivalWatchModal(false) }
                 )
             }

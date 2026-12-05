@@ -329,9 +329,67 @@ fun StandingsScheduleScreen(
         }
 
         // Playoff Bracket Section (if in playoffs or concluded)
-        if (uiState.playoffMatches.isNotEmpty()) {
+        uiState.playoffSystemState.activeGame7JackpotAlert?.let { alert ->
+            item(key = "standings_game7_jackpot") {
+                com.example.ui.components.Game7RatingsJackpotBanner(
+                    alert = alert,
+                    onDismiss = { viewModel.dismissGame7JackpotAlert() },
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+            }
+        }
+
+        if (uiState.playoffMatches.isNotEmpty() || uiState.playoffSystemState.activeSeries.isNotEmpty()) {
             item {
-                SectionHeader(title = "Championship Playoff Bracket", modifier = Modifier.padding(top = 8.dp))
+                SectionHeader(
+                    title = "Championship Playoff Bracket • ${uiState.playoffSystemState.seriesFormat.shortBadge}",
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            if (uiState.playoffSystemState.seriesFormat == com.example.model.PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL) {
+                uiState.playoffSystemState.selectedHostBid?.let { host ->
+                    item(key = "standings_sb_host_banner") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .testTag("banner_standings_sb_host"),
+                            color = Color(host.archetype.accentHex).copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(host.archetype.accentHex).copy(alpha = 0.5f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "NEUTRAL-SITE SUPER BOWL HOST: ${host.cityName.uppercase()} • ${host.stadiumName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color(host.archetype.accentHex)
+                                )
+                                Text(
+                                    text = "${host.archetype.perkSummary}${if (uiState.playoffSystemState.superBowlByeWeeksRemaining > 0) " • 2-Week Bye Pending" else ""}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (uiState.playoffSystemState.activeSeries.isNotEmpty()) {
+                itemsIndexed(
+                    uiState.playoffSystemState.activeSeries,
+                    key = { _, s -> "series_${s.seriesId}" }
+                ) { _, series ->
+                    com.example.ui.components.BestOf7SeriesSummaryCard(
+                        series = series,
+                        playoffMatches = uiState.playoffMatches,
+                        onOpenBoxScore = { viewModel.openBoxScoreModal(it) },
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
             }
             if (byeTeams.isNotEmpty() && uiState.playoffMatches.any { it.roundName.contains("Wild Card", ignoreCase = true) && !it.isPlayed }) {
                 item {
@@ -423,6 +481,28 @@ fun StandingsScheduleScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Black,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            val weatherText = match.weatherCondition.orEmpty()
+                            val confRuleText = match.conferenceRuleNote.orEmpty()
+                            if (weatherText.isNotBlank() || confRuleText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val detailText = listOfNotNull(
+                                    weatherText.takeIf { it.isNotBlank() }?.let { "Weather: $it" },
+                                    confRuleText.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                Surface(
+                                    color = CyanAccent.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = detailText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CyanAccent,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
                             }

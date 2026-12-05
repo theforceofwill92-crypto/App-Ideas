@@ -86,6 +86,10 @@ object DraftClassGenerator {
         "Defensive Cornerstone & Transition Catalyst"
     )
 
+    const val GENERATIONAL_SPAWN_CHANCE = 0.18
+    const val GENERATIONAL_MEDIA_HYPE = 90
+    val legendaryArchetypes = listOf("The Chosen One", "The Unicorn", "The Prodigy")
+
     fun potentialGradeFor(potentialRating: Int): String = when {
         potentialRating >= 94 -> "A+"
         potentialRating >= 89 -> "A"
@@ -99,9 +103,13 @@ object DraftClassGenerator {
         year: Int,
         poolSize: Int,
         sportType: SportType,
-        seed: Long? = null
+        seed: Long? = null,
+        forceGenerational: Boolean? = null,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED
     ): List<RookieProspect> {
         val rng = Random(seed ?: (year * 7919L + sportType.ordinal * 313L + poolSize * 41L))
+        val rolledGenerational = rng.nextDouble() < GENERATIONAL_SPAWN_CHANCE
+        val spawnGenerational = forceGenerational ?: rolledGenerational
         val positions = sportType.starterPositions
         val archetypes = sportType.archetypes
 
@@ -109,6 +117,7 @@ object DraftClassGenerator {
             SportType.BASKETBALL -> Triple("PPG", "RPG", "APG")
             SportType.FOOTBALL -> Triple("YPG", "TD/G", "QBR/TKL")
             SportType.SOCCER -> Triple("G/30", "SOT/G", "KP/90")
+            SportType.BASEBALL -> Triple("OPS", "HR", "RBI")
             SportType.HOCKEY -> Triple("PTS/G", "SOG/G", "+/-")
         }
 
@@ -116,20 +125,19 @@ object DraftClassGenerator {
         val draftEntries = mutableListOf<RookieProspect>()
 
         for (idx in 0 until poolSize) {
-            var attempts = 0
-            var fullName: String
-            do {
-                val fName = firstNames[rng.nextInt(firstNames.size)]
-                val lName = lastNames[rng.nextInt(lastNames.size)]
-                fullName = "$fName $lName"
-                attempts++
-            } while (!usedNames.add(fullName) && attempts < 40)
-            if (!usedNames.contains(fullName)) {
-                fullName = "${firstNames[idx % firstNames.size]} ${lastNames[(idx + 7) % lastNames.size]} Jr."
-                usedNames.add(fullName)
-            }
+            val isGenerationalTop = spawnGenerational && idx == 0
+            val fullName = ProceduralNamePools.generateUniqueName(
+                playerMakeup = playerMakeup,
+                index = idx,
+                random = rng,
+                usedNames = usedNames
+            )
 
-            val cYear = classYears[rng.nextInt(classYears.size)]
+            val cYear = if (isGenerationalTop) {
+                if (rng.nextBoolean()) "Freshman" else "Int'l Pro"
+            } else {
+                classYears[rng.nextInt(classYears.size)]
+            }
             val age = when (cYear) {
                 "Freshman" -> 19
                 "Sophomore", "Int'l Pro" -> 20
@@ -140,6 +148,7 @@ object DraftClassGenerator {
             // Tiered base overall with procedural variation + age-linked potential upside
             val tierRatio = idx.toDouble() / poolSize.coerceAtLeast(1).toDouble()
             val baseOvr = when {
+                isGenerationalTop -> rng.nextInt(86, 90)
                 idx == 0 -> rng.nextInt(82, 87)
                 idx in 1..2 -> rng.nextInt(79, 85)
                 tierRatio < 0.35 -> rng.nextInt(75, 82)
@@ -147,8 +156,8 @@ object DraftClassGenerator {
                 else -> rng.nextInt(67, 75)
             }
             // Younger raw prospects get higher upside variance; seniors get higher current OVR floor
-            val ageOvrAdj = if (age >= 22) rng.nextInt(1, 4) else if (age == 19) rng.nextInt(-2, 2) else 0
-            val overallRating = (baseOvr + ageOvrAdj).coerceIn(66, 87)
+            val ageOvrAdj = if (isGenerationalTop) 0 else if (age >= 22) rng.nextInt(1, 4) else if (age == 19) rng.nextInt(-2, 2) else 0
+            val overallRating = if (isGenerationalTop) baseOvr.coerceIn(86, 89) else (baseOvr + ageOvrAdj).coerceIn(66, 87)
 
             val rawUpsideBonus = when (age) {
                 19 -> rng.nextInt(10, 21)
@@ -157,26 +166,40 @@ object DraftClassGenerator {
                 else -> rng.nextInt(3, 9)
             }
             val tierCeilingBoost = if (idx < 3) rng.nextInt(3, 7) else rng.nextInt(0, 4)
-            val potentialRating = (overallRating + rawUpsideBonus + tierCeilingBoost).coerceIn(overallRating + 2, 99)
+            val potentialRating = if (isGenerationalTop) {
+                rng.nextInt(97, 100)
+            } else {
+                (overallRating + rawUpsideBonus + tierCeilingBoost).coerceIn(overallRating + 2, 99)
+            }
             val potentialGrade = potentialGradeFor(potentialRating)
 
-            val scoutBase = ((overallRating * 0.55) + (potentialRating * 0.45) + rng.nextInt(-2, 3))
-                .roundToInt()
-                .coerceIn(70, 99)
+            val scoutBase = if (isGenerationalTop) {
+                rng.nextInt(97, 100)
+            } else {
+                ((overallRating * 0.55) + (potentialRating * 0.45) + rng.nextInt(-2, 3))
+                    .roundToInt()
+                    .coerceIn(70, 99)
+            }
 
             val pos = positions[(idx + rng.nextInt(positions.size)) % positions.size]
-            val archetype = archetypes[rng.nextInt(archetypes.size)]
+            val archetype = if (isGenerationalTop) {
+                legendaryArchetypes[rng.nextInt(legendaryArchetypes.size)]
+            } else {
+                archetypes[rng.nextInt(archetypes.size)]
+            }
+            val mediaHype = if (isGenerationalTop) GENERATIONAL_MEDIA_HYPE else (45 + ((scoutBase - 70).coerceAtLeast(0) * 1.1).roundToInt()).coerceIn(42, 78)
             val (school, conf) = collegesAndClubs[rng.nextInt(collegesAndClubs.size)]
 
-            val collegeScore = (scoutBase - 1 + rng.nextInt(-3, 4)).coerceIn(70, 98)
-            val combineScore = (scoutBase + rng.nextInt(-4, 6)).coerceIn(72, 99)
-            val defGrade = (overallRating + rng.nextInt(-5, 9)).coerceIn(68, 96)
-            val iqGrade = (overallRating + rng.nextInt(-3, 10)).coerceIn(70, 97)
+            val collegeScore = if (isGenerationalTop) rng.nextInt(96, 99) else (scoutBase - 1 + rng.nextInt(-3, 4)).coerceIn(70, 98)
+            val combineScore = if (isGenerationalTop) rng.nextInt(96, 100) else (scoutBase + rng.nextInt(-4, 6)).coerceIn(72, 99)
+            val defGrade = if (isGenerationalTop) rng.nextInt(90, 97) else (overallRating + rng.nextInt(-5, 9)).coerceIn(68, 96)
+            val iqGrade = if (isGenerationalTop) rng.nextInt(93, 99) else (overallRating + rng.nextInt(-3, 10)).coerceIn(70, 97)
 
             val games = when (sportType) {
                 SportType.BASKETBALL -> 30 + rng.nextInt(9)
                 SportType.FOOTBALL -> 11 + rng.nextInt(4)
                 SportType.SOCCER -> 26 + rng.nextInt(10)
+                SportType.BASEBALL -> 52 + rng.nextInt(14)
                 SportType.HOCKEY -> 32 + rng.nextInt(8)
             }
 
@@ -217,6 +240,18 @@ object DraftClassGenerator {
                         (effVal * 10.0).roundToInt() / 10.0
                     )
                 }
+                SportType.BASEBALL -> {
+                    val baseOps = 0.78 + ((collegeScore - 70) * 0.015)
+                    val baseHr = (10.0 + (collegeScore - 70) * 0.65)
+                    val baseRbi = (36.0 + (collegeScore - 70) * 1.45)
+                    val effVal = 52.0 + (collegeScore - 70) * 0.5
+                    listOf(
+                        (baseOps * 100.0).roundToInt() / 100.0,
+                        (baseHr * 10.0).roundToInt() / 10.0,
+                        (baseRbi * 10.0).roundToInt() / 10.0,
+                        (effVal * 10.0).roundToInt() / 10.0
+                    )
+                }
                 SportType.HOCKEY -> {
                     val basePts = 0.90 + (collegeScore - 70) * 0.042
                     val baseSog = 3.0 + (collegeScore - 70) * 0.09
@@ -235,8 +270,8 @@ object DraftClassGenerator {
             val s2 = strengthTags[(idx + 3 + rng.nextInt(3)) % strengthTags.size]
             val s3 = strengthTags[(idx + 6 + rng.nextInt(3)) % strengthTags.size]
             val risk = riskNotes[rng.nextInt(riskNotes.size)]
-            val comp = proComps[rng.nextInt(proComps.size)]
-            val accolade = accoladesList[rng.nextInt(accoladesList.size)]
+            val comp = if (isGenerationalTop) "Once-in-a-Generation Franchise Cornerstone ($archetype)" else proComps[rng.nextInt(proComps.size)]
+            val accolade = if (isGenerationalTop) "Generational Wonderkid ($archetype) • Unanimous National POY" else accoladesList[rng.nextInt(accoladesList.size)]
 
             val colMetrics = CollegiateMetrics(
                 schoolName = school,
@@ -255,7 +290,11 @@ object DraftClassGenerator {
             )
 
             val upsideDelta = potentialRating - overallRating
-            val execSummary = "$cYear $pos out of $school ($conf). Rated $overallRating OVR with $potentialRating POT (+$upsideDelta upside, $potentialGrade). Scout Grade $scoutBase • ${colMetrics.formattedStatLine}."
+            val execSummary = if (isGenerationalTop) {
+                "GENERATIONAL PHENOM ($archetype • Media Hype $mediaHype): $cYear $pos from $school ($conf). Rated $overallRating OVR / $potentialRating POT (+$upsideDelta upside, $potentialGrade). Projected 96+ superstar by age 22."
+            } else {
+                "$cYear $pos out of $school ($conf). Rated $overallRating OVR with $potentialRating POT (+$upsideDelta upside, $potentialGrade). Scout Grade $scoutBase • ${colMetrics.formattedStatLine}."
+            }
 
             val report = ScoutingReport(
                 scoutGrade = scoutBase,
@@ -281,7 +320,9 @@ object DraftClassGenerator {
                     collegiateMetrics = colMetrics,
                     scoutingReport = report,
                     overallRating = overallRating,
-                    potentialRating = potentialRating
+                    potentialRating = potentialRating,
+                    isGenerational = isGenerationalTop,
+                    mediaHype = mediaHype
                 )
             )
         }

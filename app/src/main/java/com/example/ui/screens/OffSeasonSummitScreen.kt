@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.*
+import com.example.ui.components.GenerationalRivalPoachAlertCard
 import com.example.ui.components.ProgressBarWithLabel
 import com.example.ui.components.StadiumUltimatumCard
 import com.example.ui.theme.*
@@ -105,7 +109,7 @@ fun OffSeasonSummitScreen(
                         modifier = Modifier.testTag("btn_close_offseason_summit")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -179,6 +183,30 @@ fun OffSeasonSummitScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Tank-a-Thon Frenzy Event Card (if generational prospect spawned & unresolved outside lottery panel)
+            session.tankAThonEvent?.let { frenzy ->
+                if (!frenzy.isResolved && currentStep != OffSeasonStep.DRAFT_LOTTERY) {
+                    item {
+                        TankAThonFrenzyCard(
+                            event = frenzy,
+                            isReviewMode = isReviewMode,
+                            onSelectChoice = { choice -> viewModel.resolveTankAThonFrenzy(choice) }
+                        )
+                    }
+                }
+            }
+
+            // Active Rival League Generational Poach Alert
+            uiState.rivalLeague.activeGenerationalPoachAttempt?.let { attempt ->
+                item {
+                    GenerationalRivalPoachAlertCard(
+                        attempt = attempt,
+                        onMatchAndRetain = { viewModel.resolveGenerationalRivalPoach(true) },
+                        onAllowRivalPoach = { viewModel.resolveGenerationalRivalPoach(false) }
+                    )
                 }
             }
 
@@ -287,7 +315,7 @@ fun OffSeasonSummitScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
-                                    imageVector = Icons.Default.ArrowForward,
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = null,
                                     tint = EmeraldAccent,
                                     modifier = Modifier.size(16.dp)
@@ -344,6 +372,9 @@ fun OffSeasonSummitScreen(
                     item {
                         DraftLotteryPanel(
                             lotteryResults = session.lotteryResults,
+                            tankAThonEvent = session.tankAThonEvent,
+                            isReviewMode = isReviewMode,
+                            onResolveTankAThon = { choice -> viewModel.resolveTankAThonFrenzy(choice) },
                             onProceedNext = { viewModel.setOffSeasonStep(OffSeasonStep.FREE_AGENCY) }
                         )
                     }
@@ -436,11 +467,15 @@ fun OffSeasonSummitScreen(
                         OffSeasonSponsorRulesCommitteePanel(
                             pendingVotes = uiState.leagueSponsors.pendingOffseasonRuleVotes,
                             sponsorContracts = uiState.leagueSponsors.allActiveContracts(),
+                            playoffSystemState = uiState.playoffSystemState,
                             sponsorRulesBlockedUntilYear = if (uiState.prDamageControlState.isSponsorRulePassingBlocked(uiState.currentYear)) {
                                 uiState.prDamageControlState.sponsorRulesBlockedUntilYear
                             } else 0,
                             isReviewMode = isReviewMode,
                             onVoteRule = { ruleId, approve -> viewModel.voteOnSponsorRuleDemand(ruleId, approve) },
+                            onVotePlayoffFormat = { format -> viewModel.votePlayoffSeriesFormatInCommittee(format) },
+                            onToggleAsymmetricRules = { enabled -> viewModel.toggleAsymmetricConferenceRules(enabled) },
+                            onSelectHostBid = { bidId -> viewModel.selectSuperBowlHostBid(bidId) },
                             onOpenFullCommittee = { viewModel.openRuleCommitteeScreen(true) },
                             onProceedNext = { viewModel.setOffSeasonStep(OffSeasonStep.SUMMARY) }
                         )
@@ -945,6 +980,9 @@ private fun RetirementsPanel(
 @Composable
 private fun DraftLotteryPanel(
     lotteryResults: List<DraftLotteryResult>,
+    tankAThonEvent: TankAThonFrenzyEvent? = null,
+    isReviewMode: Boolean = false,
+    onResolveTankAThon: (TankAThonChoice) -> Unit = {},
     onProceedNext: () -> Unit
 ) {
     val winner = lotteryResults.firstOrNull { it.finalDraftPick == 1 }
@@ -1015,6 +1053,15 @@ private fun DraftLotteryPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            tankAThonEvent?.let { frenzy ->
+                Spacer(modifier = Modifier.height(12.dp))
+                TankAThonFrenzyCard(
+                    event = frenzy,
+                    isReviewMode = isReviewMode,
+                    onSelectChoice = onResolveTankAThon
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -1604,7 +1651,23 @@ private fun LeagueDraftPanel(
                                             }
                                         }
 
-                                        if (isNeedMatch) {
+                                        if (prospect.isGenerational) {
+                                            Surface(
+                                                color = GoldPrimary.copy(alpha = 0.22f),
+                                                shape = RoundedCornerShape(4.dp),
+                                                border = BorderStroke(1.dp, GoldPrimary),
+                                                modifier = Modifier.testTag("badge_prospect_generational_${prospect.id}")
+                                            ) {
+                                                Text(
+                                                    text = "GEN ICON • HYPE ${prospect.mediaHype}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = GoldPrimary,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 9.sp,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        } else if (isNeedMatch) {
                                             Surface(
                                                 color = EmeraldAccent.copy(alpha = 0.18f),
                                                 shape = RoundedCornerShape(4.dp)
@@ -2523,7 +2586,15 @@ private fun SummaryParityPanel(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (session.coachTurnovers.isNotEmpty()) {
+                com.example.ui.components.OffseasonCoachCarouselCard(
+                    turnovers = session.coachTurnovers,
+                    seasonYear = session.year
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+            }
 
             if (upcomingPlan != null) {
                 val schedColor = if (upcomingPlan.isApproved) EmeraldAccent else GoldPrimary
@@ -2747,9 +2818,13 @@ private fun SummaryParityPanel(
 private fun OffSeasonSponsorRulesCommitteePanel(
     pendingVotes: List<OffseasonSponsorRuleVoteItem>,
     sponsorContracts: List<LeagueSponsorContract>,
+    playoffSystemState: PlayoffSystemState,
     sponsorRulesBlockedUntilYear: Int = 0,
     isReviewMode: Boolean,
     onVoteRule: (ruleId: String, approve: Boolean) -> Unit,
+    onVotePlayoffFormat: (PlayoffSeriesFormat) -> Unit,
+    onToggleAsymmetricRules: (Boolean) -> Unit,
+    onSelectHostBid: (String) -> Unit,
     onOpenFullCommittee: () -> Unit,
     onProceedNext: () -> Unit
 ) {
@@ -2905,7 +2980,7 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                 }
 
                 demandContracts.filter { c -> pendingVotes.none { it.ruleId == c.ruleDemand?.ruleId } }.forEach { contract ->
-                    val demand = contract.ruleDemand!!
+                    val demand = contract.ruleDemand ?: return@forEach
                     val accent = if (demand.isBreached) CrimsonAlert else EmeraldAccent
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
@@ -2942,6 +3017,20 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                 }
             }
 
+            if (!isReviewMode) {
+                com.example.ui.components.PlayoffFormatCommitteeCard(
+                    playoffSystemState = playoffSystemState,
+                    onVoteFormat = onVotePlayoffFormat,
+                    onToggleAsymmetricRules = onToggleAsymmetricRules
+                )
+                if (playoffSystemState.seriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL) {
+                    com.example.ui.components.SuperBowlHostSelectionCard(
+                        playoffSystemState = playoffSystemState,
+                        onSelectBid = onSelectHostBid
+                    )
+                }
+            }
+
             Button(
                 onClick = onProceedNext,
                 colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
@@ -2956,3 +3045,126 @@ private fun OffSeasonSponsorRulesCommitteePanel(
         }
     }
 }
+
+@Composable
+fun TankAThonFrenzyCard(
+    event: TankAThonFrenzyEvent,
+    isReviewMode: Boolean,
+    onSelectChoice: (TankAThonChoice) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("card_tank_a_thon_frenzy")
+            .border(1.5.dp, GoldPrimary, RoundedCornerShape(14.dp)),
+        colors = CardDefaults.cardColors(containerColor = GoldPrimary.copy(alpha = 0.12f)),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = GoldPrimary,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "TANK-A-THON FRENZY",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Surface(
+                    color = VioletAccent.copy(alpha = 0.2f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "HYPE ${event.mediaHype} • ${event.seasonYear} DRAFT",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                        color = VioletAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = "${event.prospectName} (${event.prospectPosition}) — '${event.prospectArchetype}'",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "A generational prospect ('${event.prospectArchetype}', Media Hype ${event.mediaHype}) has sparked a league-wide Tank-a-Thon Frenzy. Choose whether to flatten Draft Lottery odds or preserve standard weighting.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (!event.isResolved && !isReviewMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onSelectChoice(TankAThonChoice.FLATTEN_ODDS) },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_tankathon_flatten_odds")
+                    ) {
+                        Text(
+                            text = "Flatten Draft Lottery Odds (+8 Fan Sentiment, -8 Small Market)",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onSelectChoice(TankAThonChoice.KEEP_STANDARD_ODDS) },
+                        border = BorderStroke(1.dp, CyanAccent),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_tankathon_standard_odds")
+                    ) {
+                        Text(
+                            text = "Keep Standard Odds (+6 Small Market, -5 Fan Sentiment)",
+                            color = CyanAccent,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            } else if (event.isResolved) {
+                Surface(
+                    color = EmeraldAccent.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("text_tankathon_resolved_summary")
+                ) {
+                    Text(
+                        text = event.resolutionSummary.ifBlank {
+                            "Lottery Ruling Applied: ${event.chosenOption?.title ?: "Completed"}"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldAccent,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

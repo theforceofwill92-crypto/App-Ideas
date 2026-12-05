@@ -382,6 +382,7 @@ object RivalryEngine {
 
         val closeMarginThreshold = when (sportType) {
             SportType.SOCCER, SportType.HOCKEY -> 1
+            SportType.BASEBALL -> 2
             SportType.FOOTBALL -> 6
             SportType.BASKETBALL -> 6
         }

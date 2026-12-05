@@ -331,7 +331,7 @@ fun ExpansionRequestsScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = actionFeedback!!,
+                                    text = actionFeedback.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface

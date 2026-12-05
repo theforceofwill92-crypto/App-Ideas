@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.model.Conference
 import com.example.model.MarketCity
 import com.example.ui.theme.*
@@ -60,7 +61,7 @@ fun FranchiseManagementModal(
     val clubColors = remember {
         listOf(0xFF0EA5E9L, 0xFF10B981L, 0xFFF59E0BL, 0xFFEF4444L, 0xFF8B5CF6L, 0xFFEC4899L)
     }
-    var selectedColorHex by remember { mutableStateOf(clubColors.first()) }
+    var selectedColorHex by remember { mutableStateOf(clubColors.firstOrNull() ?: 0xFF0EA5E9L) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val parsedValuation = initialValuationText.trim().toLongOrNull()
@@ -74,18 +75,24 @@ fun FranchiseManagementModal(
         "$previewCity $previewName"
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Card(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 560.dp)
+                .fillMaxHeight(0.9f)
                 .padding(vertical = 8.dp)
-                .testTag("franchise_management_modal_card")
-                .border(1.5.dp, GoldPrimary.copy(alpha = 0.85f), RoundedCornerShape(20.dp)),
+                .border(1.5.dp, GoldPrimary.copy(alpha = 0.85f), RoundedCornerShape(20.dp))
+                .testTag("franchise_management_modal_card"),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(20.dp)
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .padding(18.dp)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -386,7 +393,7 @@ fun FranchiseManagementModal(
                     }
                 }
 
-                if (errorMessage != null) {
+                errorMessage?.let { msg ->
                     Spacer(modifier = Modifier.height(10.dp))
                     Surface(
                         color = CrimsonAlert.copy(alpha = 0.14f),
@@ -397,7 +404,7 @@ fun FranchiseManagementModal(
                             .testTag("franchise_management_error")
                     ) {
                         Text(
-                            text = errorMessage!!,
+                            text = msg,
                             style = MaterialTheme.typography.labelMedium,
                             color = CrimsonAlert,
                             fontWeight = FontWeight.Bold,

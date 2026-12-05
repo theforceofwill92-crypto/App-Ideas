@@ -174,6 +174,16 @@ fun LeagueRulesScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
+        uiState.headCoachingState.activeRuleLoophole?.let { loophole ->
+            item(key = "rules_coach_rule_loophole") {
+                com.example.ui.components.CoachRuleLoopholeAlertCard(
+                    event = loophole,
+                    onSelectChoice = { choice -> viewModel.resolveRuleLoopholeEvent(choice) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+
         uiState.leagueSponsors.activeBreachWarning?.let { warning ->
             item(key = "rules_sponsor_breach_warning") {
                 SponsorBreachWarningCard(
@@ -190,12 +200,19 @@ fun LeagueRulesScreen(
             val modifiers = remember(committee, uiState.sportType) {
                 com.example.model.RuleCommitteeEngine.computeSimulationModifiers(committee, uiState.sportType)
             }
-            val scoreDeltaText = if (uiState.sportType == com.example.model.SportType.SOCCER || uiState.sportType == com.example.model.SportType.HOCKEY) {
-                val sign = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
-                "$sign${String.format(java.util.Locale.US, "%.2f", modifiers.scoringDeltaPerTeam)} G/Gm"
-            } else {
-                val sign = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
-                "$sign${String.format(java.util.Locale.US, "%.1f", modifiers.scoringDeltaPerTeam)} PPG"
+            val scoreDeltaText = when (uiState.sportType) {
+                com.example.model.SportType.SOCCER, com.example.model.SportType.HOCKEY -> {
+                    val sign = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
+                    "$sign${String.format(java.util.Locale.US, "%.2f", modifiers.scoringDeltaPerTeam)} G/Gm"
+                }
+                com.example.model.SportType.BASEBALL -> {
+                    val sign = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
+                    "$sign${String.format(java.util.Locale.US, "%.2f", modifiers.scoringDeltaPerTeam)} R/Gm"
+                }
+                else -> {
+                    val sign = if (modifiers.scoringDeltaPerTeam >= 0) "+" else ""
+                    "$sign${String.format(java.util.Locale.US, "%.1f", modifiers.scoringDeltaPerTeam)} PPG"
+                }
             }
             Card(
                 modifier = Modifier
@@ -1470,9 +1487,9 @@ fun LeagueRulesScreen(
         }
     }
 
-    if (inspectedBoardVote != null) {
+    inspectedBoardVote?.let { voteResult ->
         com.example.ui.components.BoardOfGovernorsVoteDialog(
-            voteResult = inspectedBoardVote!!,
+            voteResult = voteResult,
             onDismiss = { inspectedBoardVote = null },
             franchises = uiState.franchises
         )
@@ -1562,14 +1579,14 @@ fun LeagueRulesScreen(
     }
 
     // Team Move Realignment Dialog
-    if (selectedTeamForMove != null) {
+    selectedTeamForMove?.let { moveTeam ->
         RealignmentTeamMoveDialog(
-            franchise = selectedTeamForMove!!,
+            franchise = moveTeam,
             enabledConferences = ruleBook.enabledConferences,
             enabledDivisions = ruleBook.enabledDivisions,
             franchises = franchises,
             onConfirm = { conf, div ->
-                viewModel.reassignFranchiseConferenceDivision(selectedTeamForMove!!.id, conf, div)
+                viewModel.reassignFranchiseConferenceDivision(moveTeam.id, conf, div)
                 selectedTeamForMove = null
             },
             onDismiss = {
@@ -1912,7 +1929,7 @@ fun RealignmentWorkbenchDialog(
                     }
 
                     // Conference Sections
-                    val shownConfs = if (selectedConferenceTab == null) activeConferences else listOf(selectedConferenceTab!!)
+                    val shownConfs = selectedConferenceTab?.let { listOf(it) } ?: activeConferences
                     items(shownConfs) { conf ->
                         val confDivs = Division.values().filter { div ->
                             div.conference == conf && (div in enabledDivisions || franchises.any { it.division == div })
@@ -2106,7 +2123,7 @@ fun RealignmentTeamMoveDialog(
     var selectedDivision by remember {
         val availableDivs = Division.values().filter { it.conference == selectedConference && (it in enabledDivisions || it == franchise.division) }
             .ifEmpty { Division.values().filter { it.conference == selectedConference } }
-        mutableStateOf(if (franchise.division in availableDivs) franchise.division else availableDivs.first())
+        mutableStateOf(if (franchise.division in availableDivs) franchise.division else availableDivs.firstOrNull() ?: franchise.division)
     }
 
     val (recConf, recDiv) = remember(franchise.cityName, enabledConferences, enabledDivisions) {
@@ -2197,7 +2214,7 @@ fun RealignmentTeamMoveDialog(
                                                 it.conference == conf && (it in enabledDivisions || it == franchise.division)
                                             }.ifEmpty { Division.values().filter { it.conference == conf } }
                                             if (selectedDivision !in available) {
-                                                selectedDivision = available.first()
+                                                available.firstOrNull()?.let { selectedDivision = it }
                                             }
                                         }
                                         .border(

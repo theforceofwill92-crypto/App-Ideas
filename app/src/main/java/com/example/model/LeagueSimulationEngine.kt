@@ -190,8 +190,13 @@ object LeagueSimulationEngine {
             ((activeBroadcast.annualPayoutMillions / teamCount) / 8L).coerceIn(1L, 4L)
         }
 
-        val capIncrease = (baseOrganicCapGrowth + namingRightsCapBoost + leagueSponsorsCapBoost + broadcastDealsCapBoost).coerceAtLeast(0L)
-        val nextCap = (unionAgreement.salaryCapMillions + capIncrease).coerceIn(60L, 320L)
+        val rawCapIncrease = (baseOrganicCapGrowth + namingRightsCapBoost + leagueSponsorsCapBoost + broadcastDealsCapBoost).coerceAtLeast(0L)
+        val capIncrease = if (unionAgreement.salaryCapMillions < 60L) {
+            (rawCapIncrease / 4L).coerceIn(if (unionAgreement.isLockoutActive) 0L else 1L, 4L)
+        } else {
+            rawCapIncrease
+        }
+        val nextCap = (unionAgreement.salaryCapMillions + capIncrease).coerceIn(8L, 650L)
 
         return AnnualRevenueAndCapProjection(
             totalNamingRightsRevenueMillions = totalNamingRights,
@@ -461,7 +466,8 @@ object LeagueSimulationEngine {
         rivalries: List<TeamRivalry>,
         cities: List<MarketCity>,
         committeeModifiers: RuleCommitteeModifierSummary = RuleCommitteeModifierSummary.NONE,
-        seasonYear: Int = 2026
+        seasonYear: Int = 2026,
+        unpatchedExploitTeamId: String? = null
     ): List<GameMatch> {
         val baseScore = sport.baseScoreScale
         val isSalaryCapEnacted = ruleBook.isRuleEnacted("rule_salary_cap")
@@ -500,8 +506,10 @@ object LeagueSimulationEngine {
             )
 
             val specialBoost = (if (match.isHolidayMarquee) 2 else 0) + (if (match.isInternationalShowcase) 1 else 0)
-            val rawHomeStrength = home.effectiveLineupRating + (home.fanMorale / 10) + (if (match.isInternationalShowcase) 1 else 3) + specialBoost + rivalryImpact.crowdHypeBoost + homeBigMarketBonus + homeSmallMarketBonus + homeUnderdogAdj + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
-            val rawAwayStrength = away.effectiveLineupRating + (away.fanMorale / 10) + awayBigMarketBonus + awaySmallMarketBonus + awayUnderdogAdj + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
+            val homeCoachStrength = HeadCoachEngine.hardlinerStrengthBonus(home)
+            val awayCoachStrength = HeadCoachEngine.hardlinerStrengthBonus(away)
+            val rawHomeStrength = home.effectiveLineupRating + (home.fanMorale / 10) + (if (match.isInternationalShowcase) 1 else 3) + specialBoost + rivalryImpact.crowdHypeBoost + homeBigMarketBonus + homeSmallMarketBonus + homeUnderdogAdj + homeCoachStrength + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
+            val rawAwayStrength = away.effectiveLineupRating + (away.fanMorale / 10) + awayBigMarketBonus + awaySmallMarketBonus + awayUnderdogAdj + awayCoachStrength + Random.nextInt(-6 - commVariance.coerceAtLeast(0), 7 + commVariance.coerceAtLeast(0))
             val homeStrength = if (home.fatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) {
                 rawHomeStrength * TravelFatigueMarketEngine.HIGH_FATIGUE_PERFORMANCE_MULTIPLIER
             } else {
@@ -513,6 +521,10 @@ object LeagueSimulationEngine {
                 rawAwayStrength.toDouble()
             }
 
+            val homeScoringMult = HeadCoachEngine.offensiveScoringMultiplier(home, away, unpatchedExploitTeamId)
+            val awayScoringMult = HeadCoachEngine.offensiveScoringMultiplier(away, home, unpatchedExploitTeamId)
+            val hardlinerOddsAdj = HeadCoachEngine.hardlinerWinOddsAdjustment(home, away)
+
             var homeScore: Int
             var awayScore: Int
             var shootoutDecided = false
@@ -521,8 +533,8 @@ object LeagueSimulationEngine {
             when (sport) {
                 SportType.BASKETBALL -> {
                     val spread = (8 + commVariance).coerceIn(4, 16)
-                    val rawHome = (adjustedBaseScore + (homeStrength * 0.4) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale
-                    val rawAway = (adjustedBaseScore + (awayStrength * 0.4) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale
+                    val rawHome = (adjustedBaseScore + (homeStrength * 0.4) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (adjustedBaseScore + (awayStrength * 0.4) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(45, rawHome.toInt())
                     awayScore = maxOf(45, rawAway.toInt()).let {
                         if (it == homeScore) it + if (homeStrength >= awayStrength) -1 else 1 else it
@@ -535,8 +547,8 @@ object LeagueSimulationEngine {
                 }
                 SportType.FOOTBALL -> {
                     val spread = (7 + commVariance).coerceIn(4, 14)
-                    val rawHome = (adjustedBaseScore + ((homeStrength - 75) * 0.3) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale
-                    val rawAway = (adjustedBaseScore + ((awayStrength - 75) * 0.3) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale
+                    val rawHome = (adjustedBaseScore + ((homeStrength - 75) * 0.3) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (adjustedBaseScore + ((awayStrength - 75) * 0.3) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(3, rawHome.toInt())
                     awayScore = maxOf(3, rawAway.toInt()).let {
                         if (it == homeScore) it + if (homeStrength >= awayStrength) -3 else 3 else it
@@ -548,8 +560,8 @@ object LeagueSimulationEngine {
                 }
                 SportType.SOCCER -> {
                     val goalJitter = (1 + commVariance.coerceAtLeast(0).coerceAtMost(2))
-                    val rawHome = (baseScore + ((homeStrength - 75) * 0.05) + commScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale
-                    val rawAway = (baseScore + ((awayStrength - 75) * 0.05) + commScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale
+                    val rawHome = (baseScore + ((homeStrength - 75) * 0.05) + commScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (baseScore + ((awayStrength - 75) * 0.05) + commScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(0, kotlin.math.round(rawHome).toInt())
                     awayScore = maxOf(0, kotlin.math.round(rawAway).toInt())
                     if (homeScore == awayScore) {
@@ -561,10 +573,10 @@ object LeagueSimulationEngine {
                         }
                     }
                 }
-                SportType.HOCKEY -> {
-                    val goalJitter = (2 + commVariance.coerceAtLeast(0).coerceAtMost(2))
-                    val rawHome = (baseScore + ((homeStrength - 75) * 0.1) + commScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale
-                    val rawAway = (baseScore + ((awayStrength - 75) * 0.1) + commScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale
+                SportType.BASEBALL -> {
+                    val runJitter = (3 + commVariance.coerceAtLeast(0).coerceAtMost(3))
+                    val rawHome = (4.4 + ((homeStrength - 75) * 0.14) + commScoreDelta + Random.nextInt(-3, runJitter + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (4.1 + ((awayStrength - 75) * 0.14) + commScoreDelta + Random.nextInt(-3, runJitter + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(1, kotlin.math.round(rawHome).toInt())
                     awayScore = maxOf(1, kotlin.math.round(rawAway).toInt())
                     if (homeScore == awayScore) {
@@ -572,6 +584,36 @@ object LeagueSimulationEngine {
                             shootoutDecided = true
                         }
                         if (homeStrength >= awayStrength) homeScore += 1 else awayScore += 1
+                    }
+                }
+                SportType.HOCKEY -> {
+                    val goalJitter = (2 + commVariance.coerceAtLeast(0).coerceAtMost(2))
+                    val rawHome = (baseScore + ((homeStrength - 75) * 0.1) + commScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (baseScore + ((awayStrength - 75) * 0.1) + commScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale * awayScoringMult
+                    homeScore = maxOf(1, kotlin.math.round(rawHome).toInt())
+                    awayScore = maxOf(1, kotlin.math.round(rawAway).toInt())
+                    if (homeScore == awayScore) {
+                        if (committeeModifiers.convertDrawsToShootout || commClutchSwing > 0) {
+                            shootoutDecided = true
+                        }
+                        if (homeStrength >= awayStrength) homeScore += 1 else awayScore += 1
+                    }
+                }
+            }
+
+            // Hardliner +5% win odds edge in coin-flip finishes
+            if (hardlinerOddsAdj != 0.0 && Random.nextDouble() < kotlin.math.abs(hardlinerOddsAdj)) {
+                val closeThreshold = when (sport) {
+                    SportType.BASKETBALL -> 4
+                    SportType.FOOTBALL -> 4
+                    SportType.BASEBALL -> 2
+                    SportType.SOCCER, SportType.HOCKEY -> 1
+                }
+                if (kotlin.math.abs(homeScore - awayScore) <= closeThreshold) {
+                    if (hardlinerOddsAdj > 0 && homeScore <= awayScore) {
+                        homeScore = awayScore + 1
+                    } else if (hardlinerOddsAdj < 0 && awayScore <= homeScore) {
+                        awayScore = homeScore + 1
                     }
                 }
             }
@@ -610,6 +652,7 @@ object LeagueSimulationEngine {
             val ruleBadgeNote = when {
                 committeeModifiers.activeRuleCount == 0 -> ""
                 shootoutDecided && sport == SportType.SOCCER -> "Rule Effect: Penalty Shootout Decider"
+                shootoutDecided && sport == SportType.BASEBALL -> "Rule Effect: Extra-Inning Runner Rule"
                 shootoutDecided && sport == SportType.HOCKEY -> "Rule Effect: Continuous 3v3 OT"
                 clutchTriggered -> "Rule Effect: ${committeeModifiers.activeRuleTitles.firstOrNull() ?: "Clutch Reform"} Rally"
                 kotlin.math.abs(commScoreDelta) >= 0.5 -> {
@@ -819,6 +862,11 @@ object LeagueSimulationEngine {
                     GameMatch("playoff_finals", week, qualifiedTeams[0].id, qualifiedTeams[1].id, roundName = "Championship Finals")
                 )
             }
+            seeds.size == 3 -> {
+                initialMatches.add(
+                    GameMatch("playoff_semi_2v3", week, qualifiedTeams[1].id, qualifiedTeams[2].id, roundName = "Championship Semifinals")
+                )
+            }
             seeds.size == 4 -> {
                 if (byesCount >= 1) {
                     initialMatches.add(
@@ -832,6 +880,11 @@ object LeagueSimulationEngine {
                         )
                     )
                 }
+            }
+            seeds.size == 5 -> {
+                initialMatches.add(
+                    GameMatch("playoff_wc_4v5", week, qualifiedTeams[3].id, qualifiedTeams[4].id, roundName = "Wild Card Opening Round")
+                )
             }
             seeds.size == 6 -> {
                 initialMatches.addAll(
@@ -867,7 +920,7 @@ object LeagueSimulationEngine {
                 for (i in 0 until prelimGamesCount) {
                     val highIdx = qfByeCount + i
                     val lowIdx = seeds.size - 1 - i
-                    if (highIdx < lowIdx) {
+                    if (highIdx in qualifiedTeams.indices && lowIdx in qualifiedTeams.indices && highIdx < lowIdx) {
                         initialMatches.add(
                             GameMatch(
                                 id = "playoff_global_wc_${i + 1}",

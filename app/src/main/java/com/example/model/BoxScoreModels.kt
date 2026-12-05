@@ -51,10 +51,19 @@ data class BoxScorePlayerStat(
     val saves: Int = 0,
     val hits: Int = 0,
     val penaltyMinutes: Int = 0,
+    // Baseball
+    val atBats: Int = 0,
+    val hitsBaseball: Int = 0,
+    val homeRuns: Int = 0,
+    val rbi: Int = 0,
+    val walks: Int = 0,
+    val strikeoutsBatting: Int = 0,
+    val inningsPitchedTenths: Int = 0,
+    val strikeoutsPitching: Int = 0,
     val statSummary: String = ""
 ) {
     fun primaryTeamScoreContribution(sportType: SportType): Int = when (sportType) {
-        SportType.BASKETBALL, SportType.FOOTBALL -> points
+        SportType.BASKETBALL, SportType.FOOTBALL, SportType.BASEBALL -> points
         SportType.SOCCER, SportType.HOCKEY -> goals
     }
 }
@@ -104,22 +113,26 @@ data class GameBoxScore(
                 SportType.BASKETBALL -> p.rebounds
                 SportType.FOOTBALL -> p.passingYards + p.rushingYards + p.receivingYards
                 SportType.SOCCER -> p.shotsOnTarget
+                SportType.BASEBALL -> p.hitsBaseball
                 SportType.HOCKEY -> p.shotsOnTarget
             }
             val ast = when (sportType) {
                 SportType.FOOTBALL -> p.touchdowns
+                SportType.BASEBALL -> p.rbi
                 else -> p.assists
             }
             val def = when (sportType) {
                 SportType.BASKETBALL -> p.steals + p.blocks
                 SportType.FOOTBALL -> p.tackles + p.sacks + p.interceptions
                 SportType.SOCCER -> p.tackles + p.saves
+                SportType.BASEBALL -> p.strikeoutsPitching
                 SportType.HOCKEY -> p.hits + p.blocks
             }
             val eff = when (sportType) {
                 SportType.BASKETBALL -> pts + (reb * 1.2).roundToInt() + (ast * 1.5).roundToInt() + (def * 2) + if (won) 5 else 0
                 SportType.FOOTBALL -> (pts * 2) + (reb / 14) + (ast * 5) + (def * 3) + if (won) 6 else 0
                 SportType.SOCCER -> (pts * 12) + (ast * 7) + (reb * 2) + (p.saves * 2) + (def) + if (won) 6 else 0
+                SportType.BASEBALL -> (pts * 4) + (reb * 3) + (p.homeRuns * 6) + (ast * 3) + (def * 2) + if (won) 5 else 0
                 SportType.HOCKEY -> (pts * 10) + (ast * 7) + (reb * 2) + (p.saves / 3) + (def) + if (won) 6 else 0
             }
             val lineSummary = p.statSummary.ifBlank {
@@ -166,14 +179,34 @@ object BoxScoreEngine {
         ruleBook: LeagueRuleBook,
         committeeModifiers: RuleCommitteeModifierSummary,
         homeFatigue: Int,
-        awayFatigue: Int
+        awayFatigue: Int,
+        home: Franchise? = null,
+        away: Franchise? = null,
+        snowGameApplied: Boolean = false,
+        conferenceRuleProfile: ConferenceRuleProfile? = null,
+        internationalSuperBowlFatigue: Int = 0
     ): String {
         val parts = mutableListOf<String>()
+        if (snowGameApplied) parts.add("Snow Game (-14% Scoring, +25% Defense/Grit)")
+        if (internationalSuperBowlFatigue > 0) parts.add("Intl Host Travel (+$internationalSuperBowlFatigue Fatigue)")
+        if (conferenceRuleProfile != null) {
+            parts.add("${conferenceRuleProfile.conference.shortCode} Home Rules: ${conferenceRuleProfile.ruleTitle}")
+        }
         if (ruleBook.isRuleEnacted("rule_shot_clock")) parts.add("Tempo Pace +")
         if (ruleBook.isRuleEnacted("rule_freedom_of_movement")) parts.add("Freedom of Movement +")
-        if (committeeModifiers.sportType == sportType && abs(committeeModifiers.scoringDeltaPerTeam) >= 0.5) {
+        if (committeeModifiers.sportType == sportType && kotlin.math.abs(committeeModifiers.scoringDeltaPerTeam) >= 0.5) {
             val sign = if (committeeModifiers.scoringDeltaPerTeam > 0) "+" else ""
             parts.add("Rule Committee (${sign}${committeeModifiers.scoringDeltaPerTeam.roundToInt()})")
+        }
+        if (home?.headCoach?.effectiveScheme == CoachingScheme.PACE_AND_SPACE ||
+            away?.headCoach?.effectiveScheme == CoachingScheme.PACE_AND_SPACE
+        ) {
+            parts.add("Pace & Space (+8% Scoring)")
+        }
+        if (home?.headCoach?.effectiveScheme == CoachingScheme.GRIND_IT_OUT ||
+            away?.headCoach?.effectiveScheme == CoachingScheme.GRIND_IT_OUT
+        ) {
+            parts.add("Grind-It-Out (-8% Opp Scoring)")
         }
         if (homeFatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) parts.add("Home Fatigue Penalty")
         if (awayFatigue > TravelFatigueMarketEngine.HIGH_FATIGUE_THRESHOLD) parts.add("Away Fatigue Penalty")
@@ -193,11 +226,13 @@ object BoxScoreEngine {
         val regCount = when (sportType) {
             SportType.BASKETBALL, SportType.FOOTBALL -> 4
             SportType.SOCCER -> 2
+            SportType.BASEBALL -> 9
             SportType.HOCKEY -> 3
         }
         val labels = when (sportType) {
             SportType.BASKETBALL, SportType.FOOTBALL -> listOf("Q1", "Q2", "Q3", "Q4")
             SportType.SOCCER -> listOf("1H", "2H")
+            SportType.BASEBALL -> listOf("1", "2", "3", "4", "5", "6", "7", "8", "9")
             SportType.HOCKEY -> listOf("P1", "P2", "P3")
         }
 
@@ -206,6 +241,7 @@ object BoxScoreEngine {
             SportType.BASKETBALL -> closeMargin in 1..4 && minOf(homeScore, awayScore) >= 75 && random.nextInt(100) < 20
             SportType.FOOTBALL -> closeMargin in listOf(3, 6) && minOf(homeScore, awayScore) >= 14 && random.nextInt(100) < 16
             SportType.HOCKEY -> closeMargin == 1 && minOf(homeScore, awayScore) >= 1 && random.nextInt(100) < 22
+            SportType.BASEBALL -> closeMargin in 1..2 && minOf(homeScore, awayScore) >= 2 && random.nextInt(100) < 18
             SportType.SOCCER -> false
         }
 
@@ -215,7 +251,7 @@ object BoxScoreEngine {
             val otDiff = when (sportType) {
                 SportType.BASKETBALL -> closeMargin.coerceAtLeast(1)
                 SportType.FOOTBALL -> closeMargin.coerceAtMost(6).coerceAtLeast(1)
-                SportType.HOCKEY, SportType.SOCCER -> 1
+                SportType.HOCKEY, SportType.SOCCER, SportType.BASEBALL -> 1
             }
             val loserOt = when (sportType) {
                 SportType.BASKETBALL -> if (loserScore >= 10) random.nextInt(4, 10) else 0
@@ -246,7 +282,11 @@ object BoxScoreEngine {
                 val periods = (0 until regCount).map { idx ->
                     PeriodLineScore(labels[idx], regAwayArr[idx], regHomeArr[idx], isOvertime = false)
                 }.toMutableList()
-                val otLabel = if (sportType == SportType.SOCCER) "ET" else "OT"
+                val otLabel = when (sportType) {
+                    SportType.SOCCER -> "ET"
+                    SportType.BASEBALL -> "EI"
+                    else -> "OT"
+                }
                 periods.add(PeriodLineScore(otLabel, otAway, otHome, isOvertime = true))
                 return periods
             }
@@ -317,7 +357,7 @@ object BoxScoreEngine {
             return result
         }
 
-        if (sportType == SportType.SOCCER || sportType == SportType.HOCKEY) {
+        if (sportType == SportType.SOCCER || sportType == SportType.HOCKEY || sportType == SportType.BASEBALL) {
             repeat(total) {
                 val chosen = pickWeightedIndex(periodWeights, random)
                 result[chosen] += 1
@@ -357,10 +397,16 @@ object BoxScoreEngine {
         seasonYear: Int = 2026,
         isPlayoffs: Boolean = false,
         overtimeTriggered: Boolean = false,
+        snowGameApplied: Boolean = match.weatherCondition?.contains("Snow", ignoreCase = true) == true,
+        conferenceRuleProfile: ConferenceRuleProfile? = null,
+        internationalSuperBowlFatigue: Int = 0,
         random: Random = Random.Default
     ): GameBoxScore {
         val commDelta = if (committeeModifiers.sportType == sportType) committeeModifiers.scoringDeltaPerTeam else 0.0
+        val confDelta = conferenceRuleProfile?.scoringDeltaPerTeam ?: 0.0
         val offenseBoost = commDelta +
+            confDelta +
+            (if (snowGameApplied) -4.0 else 0.0) +
             (if (ruleBook.isRuleEnacted("rule_shot_clock")) 2.5 else 0.0) +
             (if (ruleBook.isRuleEnacted("rule_freedom_of_movement")) 1.5 else 0.0)
 
@@ -375,8 +421,12 @@ object BoxScoreEngine {
             random = random
         )
 
-        val defMult = if (committeeModifiers.sportType == sportType) committeeModifiers.defenseStatMultiplier else 1.0
-        val rebMult = if (committeeModifiers.sportType == sportType) committeeModifiers.reboundStatMultiplier else 1.0
+        val baseDefMult = if (committeeModifiers.sportType == sportType) committeeModifiers.defenseStatMultiplier else 1.0
+        val baseRebMult = if (committeeModifiers.sportType == sportType) committeeModifiers.reboundStatMultiplier else 1.0
+        val confDefMult = conferenceRuleProfile?.defenseStatMultiplier ?: 1.0
+        val confRebMult = conferenceRuleProfile?.reboundStatMultiplier ?: 1.0
+        val defMult = baseDefMult * confDefMult * (if (snowGameApplied) 1.25 else 1.0)
+        val rebMult = baseRebMult * confRebMult * (if (snowGameApplied) 1.20 else 1.0)
 
         val awayPlayers = generateTeamBoxScoreStats(
             franchise = away,
@@ -454,7 +504,12 @@ object BoxScoreEngine {
                 ruleBook = ruleBook,
                 committeeModifiers = committeeModifiers,
                 homeFatigue = home.fatigue,
-                awayFatigue = away.fatigue
+                awayFatigue = away.fatigue,
+                home = home,
+                away = away,
+                snowGameApplied = snowGameApplied,
+                conferenceRuleProfile = conferenceRuleProfile,
+                internationalSuperBowlFatigue = internationalSuperBowlFatigue
             ),
             homeFatigueApplied = home.fatigue,
             awayFatigueApplied = away.fatigue,
@@ -469,6 +524,7 @@ object BoxScoreEngine {
             SportType.BASKETBALL -> p.points + p.rebounds * 1.1 + p.assists * 1.4 + (p.steals + p.blocks) * 2.0 - p.turnovers * 0.8
             SportType.FOOTBALL -> p.points * 2.2 + p.passingYards * 0.08 + (p.rushingYards + p.receivingYards) * 0.14 + (p.tackles + p.sacks * 3 + p.interceptions * 4)
             SportType.SOCCER -> p.goals * 16.0 + p.assists * 9.0 + p.shotsOnTarget * 2.0 + p.keyPasses * 1.5 + p.saves * 2.2 + p.tackles
+            SportType.BASEBALL -> p.points * 4.5 + p.hitsBaseball * 3.0 + p.homeRuns * 7.5 + p.rbi * 3.2 + p.strikeoutsPitching * 2.1 + p.inningsPitchedTenths * 0.25
             SportType.HOCKEY -> p.goals * 14.0 + p.assists * 9.0 + p.shotsOnTarget * 1.5 + p.saves * 0.8 + p.hits + p.blocks
         }
         return raw * winBonus
@@ -530,6 +586,7 @@ object BoxScoreEngine {
             SportType.BASKETBALL -> listOf("SG", "PF", "PG", "SF", "C")
             SportType.FOOTBALL -> listOf("K", "TE", "RB", "WR", "CB")
             SportType.SOCCER -> listOf("CM", "WNG", "ST", "CB", "GK")
+            SportType.BASEBALL -> listOf("2B", "3B", "LF", "DH", "RP")
             SportType.HOCKEY -> listOf("LW", "D", "C", "RW", "D")
         }
         var extraIdx = 0
@@ -604,6 +661,13 @@ object BoxScoreEngine {
                 "GK" -> 0.0
                 else -> 0.85
             }
+            SportType.BASEBALL -> when (pos) {
+                "1B", "OF", "DH" -> 1.38
+                "SS", "3B" -> 1.25
+                "C", "2B" -> 1.05
+                "SP", "RP" -> 0.0
+                else -> 1.0
+            }
             SportType.HOCKEY -> when (pos) {
                 "C" -> 1.45
                 "LW", "RW" -> 1.35
@@ -673,6 +737,16 @@ object BoxScoreEngine {
                 random = random
             )
             SportType.SOCCER -> buildSoccerPlayerRows(
+                rotation = rotation,
+                rawWeights = rawWeights,
+                usagePcts = usagePcts,
+                teamScore = teamScore,
+                isPlayoffs = isPlayoffs,
+                defenseStatMultiplier = defenseStatMultiplier,
+                reboundStatMultiplier = reboundStatMultiplier,
+                random = random
+            )
+            SportType.BASEBALL -> buildBaseballPlayerRows(
                 rotation = rotation,
                 rawWeights = rawWeights,
                 usagePcts = usagePcts,
@@ -1141,6 +1215,84 @@ object BoxScoreEngine {
                 penaltyMinutes = pim,
                 statSummary = summary
             )
+        }
+    }
+
+    private fun buildBaseballPlayerRows(
+        rotation: List<RosterPlayer>,
+        rawWeights: List<Double>,
+        usagePcts: List<Double>,
+        teamScore: Int,
+        isPlayoffs: Boolean,
+        defenseStatMultiplier: Double,
+        reboundStatMultiplier: Double,
+        random: Random
+    ): List<BoxScorePlayerStat> {
+        val batterWeights = rotation.mapIndexed { idx, p ->
+            if (p.position.uppercase() in listOf("SP", "RP")) 0.0 else rawWeights[idx]
+        }
+        val safeBatterWeights = if (batterWeights.sum() <= 0.0) rawWeights.map { 1.0 } else batterWeights
+        val runsArr = allocateExactIntegerBudget(teamScore, safeBatterWeights, random)
+        val rbiTarget = teamScore.coerceAtLeast(0)
+        val rbiArr = allocateExactIntegerBudget(rbiTarget, safeBatterWeights, random)
+        val hrBudget = ((teamScore * 0.28).roundToInt() + if (teamScore >= 5 && random.nextBoolean()) 1 else 0).coerceAtMost(teamScore)
+        val hrArr = allocateExactIntegerBudget(hrBudget, safeBatterWeights, random, maxPerPlayer = 2)
+
+        return rotation.mapIndexed { idx, player ->
+            val pos = player.position.uppercase()
+            val isPitcher = pos in listOf("SP", "RP")
+            val ovrBonus = ((player.effectiveOverallRating - 74).coerceAtLeast(0)) / 3
+            if (isPitcher) {
+                val ipTenths = if (pos == "SP") {
+                    ((5 + ovrBonus / 2 + if (isPlayoffs) 1 else 0).coerceIn(4, 8)) * 10 + listOf(0, 1, 2).random(random)
+                } else {
+                    10 + listOf(0, 1, 2).random(random)
+                }
+                val kPitch = ((if (pos == "SP") 5 else 2) + ovrBonus + random.nextInt(0, 5) * defenseStatMultiplier)
+                    .roundToInt().coerceIn(1, 14)
+                val ipStr = "${ipTenths / 10}.${ipTenths % 10}"
+                BoxScorePlayerStat(
+                    playerId = player.id,
+                    playerName = player.name,
+                    position = player.position,
+                    overallRating = player.effectiveOverallRating,
+                    isStarter = player.isStarter,
+                    usageRatePct = usagePcts[idx],
+                    minutesOrToi = ipTenths / 10,
+                    points = 0,
+                    inningsPitchedTenths = ipTenths,
+                    strikeoutsPitching = kPitch,
+                    statSummary = "$ipStr IP • $kPitch K"
+                )
+            } else {
+                val runs = runsArr[idx]
+                val hr = hrArr[idx]
+                val rbi = maxOf(rbiArr[idx], hr)
+                val ab = (3 + random.nextInt(0, 3)).coerceIn(2, 5)
+                val hits = (maxOf(hr, if (runs > 0 || rbi > 0) 1 else 0) +
+                    ((ovrBonus * 0.35 + random.nextDouble(0.0, 1.3)) * reboundStatMultiplier).toInt())
+                    .coerceIn(hr, ab)
+                val bb = if (random.nextInt(100) < 34) random.nextInt(1, 3) else 0
+                val so = random.nextInt(0, (ab - hits).coerceAtLeast(0) + 1)
+                BoxScorePlayerStat(
+                    playerId = player.id,
+                    playerName = player.name,
+                    position = player.position,
+                    overallRating = player.effectiveOverallRating,
+                    isStarter = player.isStarter,
+                    usageRatePct = usagePcts[idx],
+                    minutesOrToi = 9,
+                    points = runs,
+                    assists = rbi,
+                    atBats = ab,
+                    hitsBaseball = hits,
+                    homeRuns = hr,
+                    rbi = rbi,
+                    walks = bb,
+                    strikeoutsBatting = so,
+                    statSummary = "$hits-$ab • $hr HR • $rbi RBI • $runs R"
+                )
+            }
         }
     }
 }

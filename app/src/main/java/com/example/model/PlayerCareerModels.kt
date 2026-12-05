@@ -101,6 +101,8 @@ data class PlayerCareerProfile(
     val isHallOfFamer: Boolean = false,
     val hallOfFameInductionYear: Int? = null,
     val inRivalLeague: Boolean = false,
+    val isGenerational: Boolean = false,
+    val mediaHype: Int = 55,
     val seasonLogs: List<PlayerSeasonLogEntry> = emptyList(),
     val milestones: List<PlayerCareerMilestone> = emptyList()
 ) {
@@ -119,9 +121,6 @@ data class PlayerCareerProfile(
         val reb = eligibleLogs.sumOf { it.stats.rebounds }
         val ast = eligibleLogs.sumOf { it.stats.assists }
         val def = eligibleLogs.sumOf { it.stats.stealsBlocks }
-        val champs = milestones.count { it.type == MilestoneType.CHAMPIONSHIP } +
-            eligibleLogs.sumOf { log -> log.awards.count { it.contains("Champion", ignoreCase = true) && !it.contains("Scoring", ignoreCase = true) } }
-                .let { 0 } // Avoid double-counting; CHAMPIONSHIP milestone is authoritative, fallback handled below
         val champMilestones = milestones.count { it.type == MilestoneType.CHAMPIONSHIP }
         val champAwardLogs = eligibleLogs.count { log -> log.awards.any { it.equals("League Champion", ignoreCase = true) } }
         val totalChamps = maxOf(champMilestones, champAwardLogs)
@@ -204,7 +203,8 @@ data class OffseasonCareerRolloverResult(
     val retiredPlayers: List<RetiredPlayer>,
     val newHallOfFameInductees: List<HallOfFameInductee>,
     val progressionChanges: List<AgeProgressionChange>,
-    val headlines: List<String>
+    val headlines: List<String>,
+    val expiringGenerationalRookieIds: List<String> = emptyList()
 )
 
 data class PlayerReferenceLink(
@@ -237,23 +237,50 @@ object PlayerCareerEngine {
         player: RosterPlayer,
         seasonYear: Int,
         random: Random = Random.Default,
-        allowRetirement: Boolean = true
+        allowRetirement: Boolean = true,
+        coachScheme: CoachingScheme? = null
     ): Pair<RosterPlayer, AgeProgressionChange> {
-        val ovrDelta = when {
-            player.age in 19..23 -> random.nextInt(2, 5) // +2, +3, or +4
-            player.age in 24..29 -> 0
-            player.age >= 30 -> -random.nextInt(2, 5) // -2, -3, or -4
-            else -> 1
+        val nextAge = (player.age + 1).coerceAtLeast(19)
+        val devBonus = if (coachScheme == CoachingScheme.PLAYER_DEVELOPER &&
+            player.age < HeadCoachEngine.PLAYER_DEVELOPER_AGE_CAP
+        ) {
+            HeadCoachEngine.PLAYER_DEVELOPER_EXTRA_GROWTH
+        } else 0
+        val rawNextOvr = if (player.isGenerational) {
+            when {
+                nextAge <= 20 -> maxOf(player.overallRating + random.nextInt(4, 6) + devBonus, 91)
+                nextAge == 21 -> maxOf(player.overallRating + random.nextInt(3, 6) + devBonus, 94)
+                nextAge == 22 -> maxOf(player.overallRating + random.nextInt(3, 6) + devBonus, 96)
+                player.age <= 23 -> maxOf(player.overallRating + random.nextInt(1, 3) + devBonus, 96)
+                player.age in 24..29 -> player.overallRating
+                else -> player.overallRating - random.nextInt(2, 5)
+            }
+        } else {
+            val delta = when {
+                player.age in 19..23 -> random.nextInt(2, 5) + devBonus // +2..+4 base, +1 Player Developer
+                player.age in 24..29 -> 0
+                player.age >= 30 -> -random.nextInt(2, 5) // -2, -3, or -4
+                else -> 1 + devBonus
+            }
+            player.overallRating + delta
         }
+        val nextOvr = rawNextOvr.coerceIn(58, 99)
+        val ovrDelta = nextOvr - player.overallRating
+        val devSuffix = if (devBonus > 0) " • Coach Dev +$devBonus" else ""
         val tierLabel = when {
-            player.age in 19..23 -> "Ascending Youth (+$ovrDelta)"
+            player.isGenerational && player.age in 19..23 -> "Generational Surge (+$ovrDelta)$devSuffix"
+            player.isGenerational && player.age in 24..29 -> "Generational Prime (0)"
+            player.age in 19..23 -> "Ascending Youth (+$ovrDelta)$devSuffix"
             player.age in 24..29 -> "Prime Peak (0)"
             else -> "Veteran Decline ($ovrDelta)"
         }
-        val nextOvr = (player.overallRating + ovrDelta).coerceIn(58, 99)
         val retireProb = if (allowRetirement) retirementProbabilityForAge(player.age) else 0.0
         val shouldRetire = retireProb > 0.0 && random.nextDouble() < retireProb
-        val nextAge = (player.age + 1).coerceAtLeast(19)
+        val nextContractYears = if (player.isRookieContract && player.contractYearsRemaining > 0) {
+            (player.contractYearsRemaining - 1).coerceAtLeast(0)
+        } else {
+            player.contractYearsRemaining
+        }
 
         val updatedPlayer = if (shouldRetire) {
             player.copy(
@@ -265,7 +292,8 @@ object PlayerCareerEngine {
             player.copy(
                 age = nextAge,
                 overallRating = nextOvr,
-                potentialRating = maxOf(player.potentialRating, nextOvr)
+                potentialRating = maxOf(player.potentialRating, nextOvr),
+                contractYearsRemaining = nextContractYears
             )
         }
 
@@ -338,6 +366,8 @@ object PlayerCareerEngine {
                     isHallOfFamer = existing?.isHallOfFamer ?: false,
                     hallOfFameInductionYear = existing?.hallOfFameInductionYear,
                     inRivalLeague = false,
+                    isGenerational = seededPlayer.isGenerational || (existing?.isGenerational == true),
+                    mediaHype = maxOf(seededPlayer.mediaHype, existing?.mediaHype ?: 55),
                     seasonLogs = mergedLogs,
                     milestones = mergedMilestones
                 )
@@ -350,7 +380,7 @@ object PlayerCareerEngine {
         }
 
         // Seed free agents
-        freeAgents.forEachIndexed { idx, fa ->
+        freeAgents.forEach { fa ->
             if (!profiles.containsKey(fa.id)) {
                 val draftYear = (currentYear - (fa.age - 20).coerceIn(1, 14)).coerceAtLeast(2012)
                 val draftPick = ((abs(fa.id.hashCode()) % 45) + 1)
@@ -359,7 +389,7 @@ object PlayerCareerEngine {
                     rating = fa.overallRating,
                     position = fa.position,
                     age = fa.age,
-                    teamName = fa.formerTeamName,
+                    teamName = fa.formerFranchiseName,
                     leagueName = leagueName,
                     sportType = sportType,
                     currentYear = currentYear,
@@ -371,7 +401,7 @@ object PlayerCareerEngine {
                     type = MilestoneType.DRAFTED,
                     title = "Drafted #$draftPick Overall ($draftYear)",
                     detail = "Selected #$draftPick overall as a ${fa.archetype} prospect.",
-                    teamName = fa.formerTeamName,
+                    teamName = fa.formerFranchiseName,
                     leagueName = leagueName
                 )
                 profiles[fa.id] = PlayerCareerProfile(
@@ -385,7 +415,7 @@ object PlayerCareerEngine {
                     currentOverall = fa.overallRating,
                     peakOverall = fa.overallRating,
                     currentTeamId = "",
-                    currentTeamName = "Free Agent (${fa.formerTeamName})",
+                    currentTeamName = "Free Agent (${fa.formerFranchiseName})",
                     currentLeagueName = leagueName,
                     seasonLogs = logs,
                     milestones = listOf(draftMilestone)
@@ -395,6 +425,7 @@ object PlayerCareerEngine {
 
         // Seed rival league poached players
         if (rivalLeague != null) {
+            val rivalTeamId = "rival_${rivalLeague.name.lowercase().replace(" ", "_")}"
             rivalLeague.poachedPlayers.forEach { rp ->
                 val existing = profiles[rp.id]
                 if (existing == null) {
@@ -405,7 +436,7 @@ object PlayerCareerEngine {
                         rating = rp.overallRating,
                         position = rp.position,
                         age = rp.age,
-                        teamName = rp.formerTeamName,
+                        teamName = rp.formerFranchiseName,
                         leagueName = leagueName,
                         sportType = sportType,
                         currentYear = currentYear,
@@ -421,7 +452,7 @@ object PlayerCareerEngine {
                         age = rp.age,
                         currentOverall = rp.overallRating,
                         peakOverall = rp.overallRating,
-                        currentTeamId = "rival_${rivalLeague.id}",
+                        currentTeamId = rivalTeamId,
                         currentTeamName = "${rivalLeague.name} Select",
                         currentLeagueName = rivalLeague.name,
                         inRivalLeague = true,
@@ -433,11 +464,11 @@ object PlayerCareerEngine {
                                 type = MilestoneType.DRAFTED,
                                 title = "Drafted #$draftPick Overall ($draftYear)",
                                 detail = "Entered pro ranks at Pick #$draftPick.",
-                                teamName = rp.formerTeamName,
+                                teamName = rp.formerFranchiseName,
                                 leagueName = leagueName
                             ),
                             PlayerCareerMilestone(
-                                id = "ms_rival_${rp.id}_${currentYear}",
+                                id = "ms_rival_${rp.id}_$currentYear",
                                 year = currentYear,
                                 type = MilestoneType.RIVAL_DEFECTION,
                                 title = "Defected to ${rivalLeague.name}",
@@ -663,6 +694,7 @@ object PlayerCareerEngine {
                 SportType.BASKETBALL -> rand.nextInt(14, 17)
                 SportType.FOOTBALL -> rand.nextInt(14, 17)
                 SportType.SOCCER -> rand.nextInt(15, 18)
+                SportType.BASEBALL -> rand.nextInt(18, 22)
                 SportType.HOCKEY -> rand.nextInt(15, 18)
             }
             val seasonFactor = 0.86 + (offset * 0.06) + (rand.nextDouble() * 0.08)
@@ -670,6 +702,7 @@ object PlayerCareerEngine {
                 SportType.BASKETBALL -> (rating - 64).coerceAtLeast(6) * 0.92 * seasonFactor
                 SportType.FOOTBALL -> (rating - 70).coerceAtLeast(3) * 0.45 * seasonFactor
                 SportType.SOCCER -> ((rating - 68).coerceAtLeast(2) * 0.055) * seasonFactor
+                SportType.BASEBALL -> ((rating - 68).coerceAtLeast(3) * 0.085) * seasonFactor
                 SportType.HOCKEY -> ((rating - 68).coerceAtLeast(2) * 0.075) * seasonFactor
             }
             val pts = (basePpg * gp).roundToInt().coerceAtLeast(if (sportType == SportType.SOCCER) 2 else 10)
@@ -868,6 +901,8 @@ object PlayerCareerEngine {
                     isHallOfFamer = existingProfile?.isHallOfFamer ?: false,
                     hallOfFameInductionYear = existingProfile?.hallOfFameInductionYear,
                     inRivalLeague = false,
+                    isGenerational = p.isGenerational || (existingProfile?.isGenerational == true),
+                    mediaHype = maxOf(p.mediaHype, existingProfile?.mediaHype ?: 55),
                     seasonLogs = updatedLogs,
                     milestones = updatedMilestones
                 )
@@ -881,8 +916,9 @@ object PlayerCareerEngine {
         }
 
         // 2. Append compact Rival League season logs for active rival-league poached players
-        if (rivalLeague != null && rivalLeague.isActive && !rivalLeague.isMergedOrFolded) {
+        if (rivalLeague != null && rivalLeague.isActive && !rivalLeague.dualCircuitTruceActive) {
             val rivalRand = Random(seasonYear * 73 + rivalLeague.name.hashCode())
+            val rivalTeamId = "rival_${rivalLeague.name.lowercase().replace(" ", "_")}"
             rivalLeague.poachedPlayers.forEachIndexed { idx, rp ->
                 val existingProfile = profiles[rp.id]
                 val draftYear = existingProfile?.draftYear ?: (seasonYear - (rp.age - 20).coerceIn(1, 14)).coerceAtLeast(2012)
@@ -893,6 +929,7 @@ object PlayerCareerEngine {
                     SportType.BASKETBALL -> ((rp.overallRating - 62).coerceAtLeast(10) * rivalMult * gp).roundToInt()
                     SportType.FOOTBALL -> ((rp.overallRating - 68).coerceAtLeast(5) * 0.55 * gp).roundToInt()
                     SportType.SOCCER -> ((rp.overallRating - 66).coerceAtLeast(4) * 0.08 * gp).roundToInt()
+                    SportType.BASEBALL -> ((rp.overallRating - 66).coerceAtLeast(4) * 0.12 * gp).roundToInt()
                     SportType.HOCKEY -> ((rp.overallRating - 66).coerceAtLeast(4) * 0.11 * gp).roundToInt()
                 }
                 val rivalAwards = if (idx == 0 || rp.overallRating >= 86) listOf("${rivalLeague.name} All-Star") else emptyList()
@@ -921,7 +958,7 @@ object PlayerCareerEngine {
                     age = rp.age,
                     currentOverall = rp.overallRating,
                     peakOverall = rp.overallRating,
-                    currentTeamId = "rival_${rivalLeague.id}",
+                    currentTeamId = rivalTeamId,
                     currentTeamName = "${rivalLeague.name} Select",
                     currentLeagueName = rivalLeague.name,
                     inRivalLeague = true
@@ -937,9 +974,6 @@ object PlayerCareerEngine {
                 )
             }
         }
-
-        // Preserve any non-roster players already tracked (e.g., retired legends) untouched
-        allRosterPlayersById.keys.forEach { _ -> /* synced above */ }
 
         return updatedFranchises to profiles
     }
@@ -985,18 +1019,29 @@ object PlayerCareerEngine {
         val retiredList = mutableListOf<RetiredPlayer>()
         val changes = mutableListOf<AgeProgressionChange>()
         val headlines = mutableListOf<String>()
+        val expiringGenerationalRookieIds = mutableListOf<String>()
 
         // 2. Age progression & retirements across every franchise
         val progressedFranchises = loggedFranchises.map { team ->
             val survivingPlayers = mutableListOf<RosterPlayer>()
+            var retiredOnTeam = 0
             team.roster.forEach { player ->
-                val canRetireSafely = (survivingPlayers.size + (team.roster.size - survivingPlayers.size - 1)) >= 6
+                val canRetireSafely = (team.roster.size - retiredOnTeam) > 6
                 val (progressed, rawChange) = applyOffseasonAgeProgression(
                     player = player,
                     seasonYear = finishedYear,
                     random = random,
-                    allowRetirement = canRetireSafely && team.roster.size - retiredList.count { it.teamId == team.id } > 6
+                    allowRetirement = canRetireSafely,
+                    coachScheme = team.headCoach.effectiveScheme
                 )
+                if (progressed.isRetired) retiredOnTeam++
+                if (!progressed.isRetired &&
+                    player.isGenerational &&
+                    player.isRookieContract &&
+                    progressed.contractYearsRemaining == 0
+                ) {
+                    expiringGenerationalRookieIds.add(player.id)
+                }
                 val change = rawChange.copy(franchiseName = team.teamFullName)
                 changes.add(change)
 
@@ -1067,6 +1112,23 @@ object PlayerCareerEngine {
                     headlines.add("RETIREMENT WATCH: ${player.name} (${team.teamFullName}, Age ${player.age}) announces retirement after $finishedYear campaign.")
                 } else {
                     val existing = currentProfile
+                    val surgeMilestones = if (progressed.isGenerational && progressed.overallRating >= 96 && player.overallRating < 96) {
+                        listOf(
+                            PlayerCareerMilestone(
+                                id = "ms_gen_96_${player.id}_$finishedYear",
+                                year = finishedYear,
+                                type = MilestoneType.ALL_LEAGUE,
+                                title = "Generational Icon Reaches ${progressed.overallRating} OVR",
+                                detail = "${player.name} (${player.archetype}) surged to superstar 96+ status by age ${progressed.age}.",
+                                teamName = team.teamFullName,
+                                leagueName = leagueName
+                            )
+                        )
+                    } else emptyList()
+                    val mergedSurgedMilestones = mergeMilestones(
+                        existing?.milestones ?: progressed.milestones,
+                        surgeMilestones
+                    )
                     profiles[player.id] = (existing ?: PlayerCareerProfile(
                         playerId = player.id,
                         playerName = player.name,
@@ -1080,16 +1142,21 @@ object PlayerCareerEngine {
                         currentTeamId = team.id,
                         currentTeamName = team.teamFullName,
                         currentLeagueName = leagueName,
+                        isGenerational = progressed.isGenerational,
+                        mediaHype = progressed.mediaHype,
                         seasonLogs = progressed.seasonLogs,
-                        milestones = progressed.milestones
+                        milestones = mergedSurgedMilestones
                     )).copy(
                         age = progressed.age,
                         currentOverall = progressed.overallRating,
                         peakOverall = peak,
                         currentTeamId = team.id,
-                        currentTeamName = team.teamFullName
+                        currentTeamName = team.teamFullName,
+                        isGenerational = progressed.isGenerational || (existing?.isGenerational == true),
+                        mediaHype = maxOf(progressed.mediaHype, existing?.mediaHype ?: 55),
+                        milestones = mergedSurgedMilestones
                     )
-                    survivingPlayers.add(progressed)
+                    survivingPlayers.add(progressed.copy(milestones = mergedSurgedMilestones))
                 }
             }
 
@@ -1171,6 +1238,8 @@ object PlayerCareerEngine {
                 currentTeamId = pick.franchiseId,
                 currentTeamName = pick.franchiseName,
                 currentLeagueName = leagueName,
+                isGenerational = rp.isGenerational,
+                mediaHype = rp.mediaHype,
                 seasonLogs = rp.seasonLogs,
                 milestones = mergeMilestones(rp.milestones, listOf(draftMs))
             )
@@ -1194,7 +1263,8 @@ object PlayerCareerEngine {
             retiredPlayers = retiredList,
             newHallOfFameInductees = hofNewInductees,
             progressionChanges = changes,
-            headlines = headlines
+            headlines = headlines,
+            expiringGenerationalRookieIds = expiringGenerationalRookieIds
         )
     }
 
@@ -1426,6 +1496,111 @@ object PlayerCareerEngine {
         return updatedFranchises to updatedCareers
     }
 
+    fun syncSuspensionMilestones(
+        beforeFranchises: List<Franchise>,
+        afterFranchises: List<Franchise>,
+        careers: Map<String, PlayerCareerProfile>,
+        seasonYear: Int,
+        week: Int,
+        leagueName: String,
+        reasonPrefix: String = "League Disciplinary Suspension"
+    ): Pair<List<Franchise>, Map<String, PlayerCareerProfile>> {
+        val beforeById = beforeFranchises.flatMap { it.roster }.associateBy { it.id }
+        var curFranchises = afterFranchises
+        var curCareers = careers
+
+        afterFranchises.forEach { team ->
+            team.roster.forEach { player ->
+                val prevSusp = beforeById[player.id]?.suspendedGamesRemaining ?: 0
+                if (player.suspendedGamesRemaining > prevSusp && player.suspendedGamesRemaining > 0) {
+                    val ms = PlayerCareerMilestone(
+                        id = "ms_susp_${player.id}_${seasonYear}_w${week}_${player.suspendedGamesRemaining}",
+                        year = seasonYear,
+                        week = week,
+                        type = MilestoneType.SUSPENSION,
+                        title = "${player.suspendedGamesRemaining}-Game Suspension (W$week, $seasonYear)",
+                        detail = "$reasonPrefix: ${player.suspendedGamesRemaining} games suspended while with ${team.teamFullName}.",
+                        teamName = team.teamFullName,
+                        leagueName = leagueName
+                    )
+                    val (nextFranchises, nextCareers) = logMilestone(
+                        careers = curCareers,
+                        franchises = curFranchises,
+                        playerId = player.id,
+                        playerName = player.name,
+                        milestone = ms
+                    )
+                    curFranchises = nextFranchises
+                    curCareers = nextCareers
+                }
+            }
+        }
+        return curFranchises to curCareers
+    }
+
+    fun syncRecordBreakingMilestones(
+        beforeBook: LeagueRecordBook,
+        afterBook: LeagueRecordBook,
+        weekStats: List<PlayerGameStatLine>,
+        seasonStats: Map<String, PlayerSeasonStats>,
+        franchises: List<Franchise>,
+        careers: Map<String, PlayerCareerProfile>,
+        seasonYear: Int,
+        week: Int,
+        leagueName: String
+    ): Pair<List<Franchise>, Map<String, PlayerCareerProfile>> {
+        var curFranchises = franchises
+        var curCareers = careers
+
+        val beforeGame = beforeBook.playerGameRecords.associateBy { it.id }
+        afterBook.playerGameRecords.forEach { rec ->
+            val prev = beforeGame[rec.id]
+            if (rec.isActiveEraRecord && (prev == null || prev.numericValue != rec.numericValue || prev.holderName != rec.holderName)) {
+                val stat = weekStats.find { it.playerName.equals(rec.holderName, ignoreCase = true) }
+                if (stat != null) {
+                    val ms = PlayerCareerMilestone(
+                        id = "ms_rec_${rec.id}_${seasonYear}_w${week}_${stat.playerId}",
+                        year = seasonYear,
+                        week = week,
+                        type = MilestoneType.RECORD_BREAKING_GAME,
+                        title = "Broke ${rec.recordTitle}: ${rec.valueDisplay}",
+                        detail = "Set all-time single-game mark (${rec.valueDisplay}) for ${stat.franchiseName} vs ${stat.opponentName}.",
+                        teamName = stat.franchiseName,
+                        leagueName = leagueName
+                    )
+                    val (f, c) = logMilestone(curCareers, curFranchises, stat.playerId, stat.playerName, ms)
+                    curFranchises = f
+                    curCareers = c
+                }
+            }
+        }
+
+        val beforeSeason = beforeBook.playerSeasonRecords.associateBy { it.id }
+        afterBook.playerSeasonRecords.forEach { rec ->
+            val prev = beforeSeason[rec.id]
+            if (rec.isActiveEraRecord && (prev == null || prev.holderName != rec.holderName || (prev.numericValue != rec.numericValue && !prev.isActiveEraRecord))) {
+                val stat = seasonStats.values.find { it.playerName.equals(rec.holderName, ignoreCase = true) }
+                if (stat != null) {
+                    val ms = PlayerCareerMilestone(
+                        id = "ms_rec_${rec.id}_${seasonYear}_${stat.playerId}",
+                        year = seasonYear,
+                        week = week,
+                        type = MilestoneType.RECORD_BREAKING_GAME,
+                        title = "New ${rec.recordTitle}: ${rec.valueDisplay}",
+                        detail = "Surpassed league single-season benchmark (${rec.valueDisplay}) with ${stat.franchiseName}.",
+                        teamName = stat.franchiseName,
+                        leagueName = leagueName
+                    )
+                    val (f, c) = logMilestone(curCareers, curFranchises, stat.playerId, stat.playerName, ms)
+                    curFranchises = f
+                    curCareers = c
+                }
+            }
+        }
+
+        return curFranchises to curCareers
+    }
+
     fun resolveProfileForLookup(
         playerId: String?,
         playerName: String?,
@@ -1472,6 +1647,8 @@ object PlayerCareerEngine {
                 currentTeamName = f.teamFullName,
                 isRetired = seeded.isRetired,
                 retiredYear = seeded.retiredYear,
+                isGenerational = seeded.isGenerational,
+                mediaHype = seeded.mediaHype,
                 seasonLogs = seeded.seasonLogs,
                 milestones = seeded.milestones
             )
@@ -1528,6 +1705,7 @@ object PlayerCareerEngine {
             SportType.BASKETBALL -> (player.overallRating - 62).coerceAtLeast(8).toDouble() + if (idx == 0) 3.5 else 0.0
             SportType.FOOTBALL -> ((player.overallRating - 70).coerceAtLeast(4) * 0.65)
             SportType.SOCCER -> ((player.overallRating - 70).coerceAtLeast(3) * 0.07)
+            SportType.BASEBALL -> ((player.overallRating - 68).coerceAtLeast(3) * 0.085)
             SportType.HOCKEY -> ((player.overallRating - 70).coerceAtLeast(3) * 0.09)
         }
         val pts = (basePpg * gamesPlayed).roundToInt()

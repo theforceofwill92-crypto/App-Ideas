@@ -76,17 +76,57 @@ fun BroadcastNegotiationsScreen(
 
     val currentOffer = filteredOffers.find { it.id == session.selectedOfferId }
         ?: filteredOffers.firstOrNull()
-        ?: session.offers.first()
+        ?: session.offers.firstOrNull()
+
+    BackHandler {
+        viewModel.openBroadcastNegotiations(false)
+    }
+
+    if (currentOffer == null) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = { Text("BROADCAST WAR ROOM", fontWeight = FontWeight.Black, color = GoldPrimary) },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { viewModel.openBroadcastNegotiations(false) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_back_negotiations")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                )
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No broadcast contract offers are currently active.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        return
+    }
 
     val isWithdrawn = currentOffer.bidStatus == BroadcastBidStatus.WITHDRAWN
     val activeBiddersCount = session.offers.count { it.bidStatus != BroadcastBidStatus.WITHDRAWN }
     val leadingOffer = session.offers
         .filter { it.bidStatus != BroadcastBidStatus.WITHDRAWN }
         .maxByOrNull { it.impact.cumulativeGrossValueMillions }
-
-    BackHandler {
-        viewModel.openBroadcastNegotiations(false)
-    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,

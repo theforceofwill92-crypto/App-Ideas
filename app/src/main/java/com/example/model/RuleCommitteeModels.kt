@@ -213,6 +213,7 @@ object RuleCommitteeEngine {
             SportType.BASKETBALL -> "Hardwood"
             SportType.FOOTBALL -> "Gridiron"
             SportType.SOCCER -> "Pitch Laws"
+            SportType.BASEBALL -> "Diamond"
             SportType.HOCKEY -> "Ice Ops"
         }
         return listOf(
@@ -570,6 +571,108 @@ object RuleCommitteeEngine {
             )
         )
 
+        SportType.BASEBALL -> listOf(
+            SportRuleAmendment(
+                id = "rc_base_pitch_clock",
+                sportType = SportType.BASEBALL,
+                title = "15-Second Universal Pitch Clock",
+                categoryLabel = "Pace & Tempo",
+                sponsorName = "Committee Chair • Marcus Vance",
+                focusLever = RuleCommitteeFocusLever.OFFENSIVE_TEMPO,
+                summary = "Forces pitchers to start delivery within 15 seconds with bases empty, energizing late-inning action.",
+                simulationEffectSummary = "Boosts offensive scoring by +0.65 runs/team and accelerates hits/runs across the slate.",
+                proPerspective = "Eliminates dead air and keeps broadcast windows crisp.",
+                contraPerspective = "Increases pitcher arm fatigue slightly (1.07x injury risk).",
+                scoringDeltaPerTeam = 0.65,
+                varianceDelta = 1,
+                injuryRiskMultiplier = 1.07,
+                reboundStatMultiplier = 1.08,
+                fanAppealDelta = 10
+            ),
+            SportRuleAmendment(
+                id = "rc_base_robo_ump",
+                sportType = SportType.BASEBALL,
+                title = "Automated Ball-Strike Zone (ABS)",
+                categoryLabel = "Officiating Precision",
+                sponsorName = "Officiating Director • Arthur Bellamy",
+                focusLever = RuleCommitteeFocusLever.OFFICIATING_INTEGRITY,
+                summary = "Replaces subjective home-plate framing calls with precision optical tracking on every pitch.",
+                simulationEffectSummary = "Eliminates blown ninth-inning swings and lifts Integrity by +8.",
+                proPerspective = "Total consistency on borderline corner fastballs.",
+                contraPerspective = "Removes veteran catcher pitch-framing artistry.",
+                suppressBlownCallSwing = true,
+                integrityDelta = 8,
+                parityDelta = 3,
+                fanAppealDelta = 6
+            ),
+            SportRuleAmendment(
+                id = "rc_base_shift_ban",
+                sportType = SportType.BASEBALL,
+                title = "Outlaw Extreme Infield Defensive Shifts",
+                categoryLabel = "Field Geometry",
+                sponsorName = "Analytics Lab • Dr. Priya Nair",
+                focusLever = RuleCommitteeFocusLever.OFFENSIVE_TEMPO,
+                summary = "Requires two infielders on each side of second base with cleats on the dirt when the ball is pitched.",
+                simulationEffectSummary = "Restores classic singles and gap doubles (+0.80 runs/team, +12% batting output).",
+                proPerspective = "Brings athletic infield turns and higher batting averages back.",
+                contraPerspective = "Limits analytical defensive alignment flexibility.",
+                scoringDeltaPerTeam = 0.80,
+                varianceDelta = 1,
+                reboundStatMultiplier = 1.12,
+                fanAppealDelta = 9,
+                parityDelta = -1
+            ),
+            SportRuleAmendment(
+                id = "rc_base_ghost_runner",
+                sportType = SportType.BASEBALL,
+                title = "Extra-Inning Automatic Runner on Second",
+                categoryLabel = "Extra Innings",
+                sponsorName = "Head Coaches Rep • Elena Rostova",
+                focusLever = RuleCommitteeFocusLever.CLUTCH_OVERTIME,
+                summary = "Starts every half-inning after the 9th with a tiebreak runner on second base to guarantee dramatic finishes.",
+                simulationEffectSummary = "Lifts late-inning walkoff odds (+22%) and trims bullpen marathon wear.",
+                proPerspective = "Saves relief arms across a 22-week grind and creates instant tension.",
+                contraPerspective = "Traditionalists dislike unearned extra-inning runs.",
+                scoringDeltaPerTeam = 0.35,
+                injuryRiskMultiplier = 0.94,
+                closeGameSwingPct = 22,
+                convertDrawsToShootout = true,
+                fanAppealDelta = 7
+            ),
+            SportRuleAmendment(
+                id = "rc_base_pitcher_cap",
+                sportType = SportType.BASEBALL,
+                title = "100-Pitch Mandatory Rotation Limit",
+                categoryLabel = "Player Safety",
+                sponsorName = "Union Liaison • Devon Mercer",
+                focusLever = RuleCommitteeFocusLever.PLAYER_SAFETY,
+                summary = "Caps starting pitcher workloads in regular-season starts to curb UCL and shoulder strain.",
+                simulationEffectSummary = "Cuts league injury rate to 0.74x and raises Union peace.",
+                proPerspective = "Protects franchise arms through September and October.",
+                contraPerspective = "Reduces complete-game shutout milestones.",
+                injuryRiskMultiplier = 0.74,
+                integrityDelta = 3,
+                fanAppealDelta = 2
+            ),
+            SportRuleAmendment(
+                id = "rc_base_dead_ball",
+                sportType = SportType.BASEBALL,
+                title = "Raised-Seam Pitcher-Friendly Baseball",
+                categoryLabel = "Equipment Standards",
+                sponsorName = "Head Coaches Rep • Elena Rostova",
+                focusLever = RuleCommitteeFocusLever.PHYSICAL_DEFENSE,
+                summary = "Increases seam height slightly to enhance breaking-ball spin and favor pitching-first underdog clubs.",
+                simulationEffectSummary = "Tempers home-run surges (-0.55 runs/team) while spiking pitcher strikeouts (+20%) and parity (+5).",
+                proPerspective = "Creates crisp 2-1 pitching duels where small-market arms thrive.",
+                contraPerspective = "Diminishes slugfest home-run spectacles.",
+                scoringDeltaPerTeam = -0.55,
+                underdogBoost = 3,
+                defenseStatMultiplier = 1.20,
+                parityDelta = 5,
+                fanAppealDelta = -2
+            )
+        )
+
         SportType.HOCKEY -> listOf(
             SportRuleAmendment(
                 id = "rc_hock_full_pp",
@@ -767,7 +870,7 @@ object RuleCommitteeEngine {
             "${sportType.displayName} ${focusLever.shortLabel} Reform"
         }
         val scale = intensityLevel.coerceIn(1, 3)
-        val isLowScoringSport = sportType == SportType.SOCCER || sportType == SportType.HOCKEY
+        val isLowScoringSport = sportType == SportType.SOCCER || sportType == SportType.HOCKEY || sportType == SportType.BASEBALL
 
         val scoreDelta = when (focusLever) {
             RuleCommitteeFocusLever.OFFENSIVE_TEMPO -> if (isLowScoringSport) 0.45 * scale else if (sportType == SportType.FOOTBALL) 2.5 * scale else 4.5 * scale
@@ -821,6 +924,7 @@ object RuleCommitteeEngine {
         SportType.BASKETBALL -> 212.0
         SportType.FOOTBALL -> 48.0
         SportType.SOCCER -> 4.0
+        SportType.BASEBALL -> 9.0
         SportType.HOCKEY -> 6.0
     }
 
@@ -841,6 +945,7 @@ object RuleCommitteeEngine {
         val closeThreshold = when (sportType) {
             SportType.BASKETBALL -> 6
             SportType.FOOTBALL -> 7
+            SportType.BASEBALL -> 2
             SportType.SOCCER, SportType.HOCKEY -> 1
         }
         val closeCount = playedMatches.count { abs(it.homeScore - it.awayScore) <= closeThreshold }

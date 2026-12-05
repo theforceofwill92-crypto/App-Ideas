@@ -272,18 +272,18 @@ fun DraftScoutingScreen(
                 }
             }
 
-            if (draftFeedback != null) {
+            draftFeedback?.let { fb ->
                 item {
                     Surface(
-                        color = (if (draftFeedback!!.first) EmeraldAccent else CrimsonAlert).copy(alpha = 0.16f),
+                        color = (if (fb.first) EmeraldAccent else CrimsonAlert).copy(alpha = 0.16f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("banner_draft_feedback")
                     ) {
                         Text(
-                            text = draftFeedback!!.second,
-                            color = if (draftFeedback!!.first) EmeraldAccent else CrimsonAlert,
+                            text = fb.second,
+                            color = if (fb.first) EmeraldAccent else CrimsonAlert,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(12.dp)
@@ -320,15 +320,37 @@ private fun ProspectScoutingCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("scouting_prospect_${prospect.id}"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = if (prospect.isGenerational) GoldPrimary.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant
+        ),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
-            1.dp,
-            if (prospect.isDrafted) MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-            else GoldPrimary.copy(alpha = 0.35f)
+            if (prospect.isGenerational && !prospect.isDrafted) 1.5.dp else 1.dp,
+            when {
+                prospect.isDrafted -> MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                prospect.isGenerational -> GoldPrimary
+                else -> GoldPrimary.copy(alpha = 0.35f)
+            }
         )
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (prospect.isGenerational) {
+                Surface(
+                    color = GoldPrimary.copy(alpha = 0.2f),
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.6f)),
+                    modifier = Modifier.testTag("badge_scouting_generational_${prospect.id}")
+                ) {
+                    Text(
+                        text = "GENERATIONAL ICON • ${prospect.archetype.uppercase()} • MEDIA HYPE ${prospect.mediaHype}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                        color = GoldPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

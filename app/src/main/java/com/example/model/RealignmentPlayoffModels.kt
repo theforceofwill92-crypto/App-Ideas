@@ -74,7 +74,11 @@ enum class PlayoffFormatPreset(
         accentColorHex = 0xFF10B981
     );
 
-    fun toPlayoffRules(activeDivisionCount: Int, teamCount: Int): PlayoffRules {
+    fun toPlayoffRules(
+        activeDivisionCount: Int,
+        teamCount: Int,
+        seriesFormat: PlayoffSeriesFormat = PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL
+    ): PlayoffRules {
         val safeDivs = activeDivisionCount.coerceAtLeast(2)
         return when (this) {
             DIVISION_WINNERS_ONLY -> PlayoffRules(
@@ -83,7 +87,8 @@ enum class PlayoffFormatPreset(
                 divisionWinnersAutoBerth = true,
                 seedingMethod = PlayoffSeedingMethod.DIVISION_WINNERS_FIRST,
                 firstRoundByesCount = 0,
-                playInTournamentEnabled = false
+                playInTournamentEnabled = false,
+                seriesFormat = seriesFormat
             )
             STANDARD_WILD_CARD -> {
                 val standardSize = if (teamCount >= 16) 10 else 6
@@ -93,7 +98,8 @@ enum class PlayoffFormatPreset(
                     divisionWinnersAutoBerth = true,
                     seedingMethod = PlayoffSeedingMethod.DIVISION_WINNERS_FIRST,
                     firstRoundByesCount = 2,
-                    playInTournamentEnabled = false
+                    playInTournamentEnabled = false,
+                    seriesFormat = seriesFormat
                 )
             }
             EXPANDED_14_TEAM_BRACKET -> PlayoffRules(
@@ -102,7 +108,8 @@ enum class PlayoffFormatPreset(
                 divisionWinnersAutoBerth = true,
                 seedingMethod = PlayoffSeedingMethod.DIVISION_WINNERS_FIRST,
                 firstRoundByesCount = 2,
-                playInTournamentEnabled = true
+                playInTournamentEnabled = true,
+                seriesFormat = seriesFormat
             )
         }
     }
@@ -119,7 +126,8 @@ data class LeagueDivision(
 
 enum class RealignmentWarningType(val label: String) {
     GEOGRAPHIC_MISMATCH("Geographic Mismatch"),
-    HISTORIC_RIVAL_SEPARATED("Historic Rivals Separated")
+    HISTORIC_RIVAL_SEPARATED("Historic Rivals Separated"),
+    OVERSEAS_COASTAL_TRAVEL("Overseas Travel Warning")
 }
 
 data class RealignmentWarning(
@@ -490,33 +498,89 @@ object RealignmentPlayoffEngine {
         )
     }
 
+    fun expectedTimeZoneBelts(divisionId: String): Set<String> = when (divisionId) {
+        "ATLANTIC", "METRO_EAST" -> setOf(TravelFatigueMarketEngine.TZ_ET)
+        "SOUTHEAST" -> setOf(TravelFatigueMarketEngine.TZ_ET, TravelFatigueMarketEngine.TZ_CT)
+        "CENTRAL" -> setOf(TravelFatigueMarketEngine.TZ_CT, TravelFatigueMarketEngine.TZ_ET)
+        "SOUTHWEST" -> setOf(TravelFatigueMarketEngine.TZ_CT, TravelFatigueMarketEngine.TZ_MT)
+        "MOUNTAIN_WEST" -> setOf(TravelFatigueMarketEngine.TZ_MT, TravelFatigueMarketEngine.TZ_PT, TravelFatigueMarketEngine.TZ_CT)
+        "NORTHWEST", "PACIFIC" -> setOf(TravelFatigueMarketEngine.TZ_PT, TravelFatigueMarketEngine.TZ_MT)
+        "WEST_EUROPE" -> setOf(TravelFatigueMarketEngine.TZ_WET, TravelFatigueMarketEngine.TZ_CET)
+        "CENTRAL_NORTH_EUROPE", "MEDITERRANEAN" -> setOf(TravelFatigueMarketEngine.TZ_CET, TravelFatigueMarketEngine.TZ_EET, TravelFatigueMarketEngine.TZ_WET)
+        "ATLANTIC_BRAZIL", "SOUTHERN_CONE" -> setOf(TravelFatigueMarketEngine.TZ_ART)
+        "ANDEAN_NORTH" -> setOf(TravelFatigueMarketEngine.TZ_COT, TravelFatigueMarketEngine.TZ_ART)
+        "EAST_ASIA" -> setOf(TravelFatigueMarketEngine.TZ_JST, TravelFatigueMarketEngine.TZ_SGT)
+        "OCEANIA" -> setOf(TravelFatigueMarketEngine.TZ_AEST)
+        "INDO_PACIFIC" -> setOf(TravelFatigueMarketEngine.TZ_SGT, TravelFatigueMarketEngine.TZ_JST)
+        else -> emptySet()
+    }
+
+    fun blocToContinentalConference(continentBloc: String): Conference? = when (continentBloc) {
+        TravelFatigueMarketEngine.CONTINENT_EUROPE -> Conference.EUROPEAN
+        TravelFatigueMarketEngine.CONTINENT_SOUTH_AMERICA -> Conference.SOUTH_AMERICAN
+        TravelFatigueMarketEngine.CONTINENT_ASIA_OCEANIA -> Conference.ASIA_OCEANIA
+        else -> null
+    }
+
+    fun recommendedConferencesForAutoAlign(
+        franchises: List<Franchise>,
+        currentConfs: Set<Conference> = setOf(Conference.EASTERN, Conference.WESTERN)
+    ): Set<Conference> {
+        val baseNa = setOf(Conference.EASTERN, Conference.WESTERN)
+        val overseasTeams = franchises.filter { it.resolvedContinentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA }
+        if (overseasTeams.size < 4) {
+            return baseNa
+        }
+        val neededOverseasConfs = overseasTeams.mapNotNull { blocToContinentalConference(it.resolvedContinentBloc) }.toSet()
+        return baseNa + neededOverseasConfs
+    }
+
     fun isTeamGeographicallyMismatched(
         team: Franchise,
         division: LeagueDivision,
-        enabledConferences: Set<Conference>
+        enabledConferences: Set<Conference>,
+        allFranchises: List<Franchise> = emptyList()
     ): Boolean {
+        val bloc = team.resolvedContinentBloc
         val normRegion = TravelFatigueMarketEngine.normalizeRegion(
             rawRegion = team.region,
             cityName = team.cityName,
             conference = team.conference
         )
-        val intlConfsActive = enabledConferences.filter { it.isContinentalInternational }
-        if (normRegion == TravelFatigueMarketEngine.REGION_INTERNATIONAL) {
-            if (intlConfsActive.isNotEmpty()) {
-                val idealConf = InitialLeagueData.getTargetContinentalConference(team.cityName)
-                if (idealConf in intlConfsActive) {
-                    return division.conference != idealConf
-                }
-                return !division.conference.isContinentalInternational
+        if (bloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA) {
+            // Overseas Conferences are strictly for continentBloc != 'NorthAmerica'
+            if (division.conference.isContinentalInternational) return true
+            if (normRegion !in division.expectedRegions) return true
+            val tz = team.resolvedTimeZoneBelt
+            val expectedTzs = expectedTimeZoneBelts(division.id)
+            if (expectedTzs.isNotEmpty() && tz !in expectedTzs) {
+                // Allow Central teams in Central/Southwest/Southeast only where region matches,
+                // but flag East ET in West/Pacific or West PT in East/Atlantic.
+                if (tz == TravelFatigueMarketEngine.TZ_ET && division.conference == Conference.WESTERN) return true
+                if (tz == TravelFatigueMarketEngine.TZ_PT && division.conference == Conference.EASTERN) return true
             }
-            // No continental conferences active: international club mapped to NA conference by coastal affinity
-            val (idealNaConf, _) = InitialLeagueData.getGeographicAlignment(
-                cityName = team.cityName,
-                enabledConferences = setOf(Conference.EASTERN, Conference.WESTERN)
-            )
-            return division.conference != idealNaConf
+            return false
         }
-        return normRegion !in division.expectedRegions
+
+        val overseasCount = allFranchises.count { it.resolvedContinentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA }
+        val coastalDivIds = TravelFatigueMarketEngine.coastalNaAttachmentDivisionIds(bloc)
+        val idealCoastalConf = if (bloc == TravelFatigueMarketEngine.CONTINENT_ASIA_OCEANIA) Conference.WESTERN else Conference.EASTERN
+
+        // Fewer than 4 overseas clubs attach to coastal North American divisions with a travel warning
+        if (overseasCount in 1..3) {
+            if (division.conference.isContinentalInternational) return true
+            return division.id !in coastalDivIds && division.conference != idealCoastalConf
+        }
+
+        val intlConfsActive = enabledConferences.filter { it.isContinentalInternational }
+        if (intlConfsActive.isNotEmpty()) {
+            val idealConf = blocToContinentalConference(bloc) ?: InitialLeagueData.getTargetContinentalConference(team.cityName)
+            if (idealConf in intlConfsActive) {
+                return division.conference != idealConf
+            }
+            return !division.conference.isContinentalInternational
+        }
+        return division.id !in coastalDivIds && division.conference != idealCoastalConf
     }
 
     fun isHistoricRivalry(rivalry: TeamRivalry): Boolean =
@@ -535,19 +599,42 @@ object RealignmentPlayoffEngine {
         val byDivId = divisions.associateBy { it.id }
         val byTeamId = franchises.associateBy { it.id }
         val list = mutableListOf<RealignmentWarning>()
+        val overseasCount = franchises.count { it.resolvedContinentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA }
 
         franchises.forEach { team ->
             val teamDivId = team.divisionId.ifBlank { team.division.name }
             val div = byDivId[teamDivId] ?: divisions.firstOrNull { it.legacyDivision == team.division }
-            if (div != null && isTeamGeographicallyMismatched(team, div, enabledConferences)) {
+            if (div != null && isTeamGeographicallyMismatched(team, div, enabledConferences, franchises)) {
+                val extraHint = if (team.resolvedContinentBloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA && div.conference.isContinentalInternational) {
+                    "North America clubs cannot join Overseas Conferences."
+                } else if (team.resolvedContinentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA && overseasCount in 1..3) {
+                    "With <4 overseas teams, attach ${team.cityName} (${team.resolvedContinentBloc}) to a coastal NA division."
+                } else {
+                    "${team.cityName} (${team.region}, ${team.resolvedTimeZoneBelt}) is placed in ${div.name} (${div.conference.shortCode})."
+                }
                 list.add(
                     RealignmentWarning(
                         id = "warn_geo_${team.id}",
                         type = RealignmentWarningType.GEOGRAPHIC_MISMATCH,
                         franchiseId = team.id,
-                        title = "${team.teamFullName} out of geographic region",
-                        description = "${team.cityName} (${team.region}) is placed in ${div.name} (${div.conference.shortCode}, expects ${div.expectedRegions.joinToString("/")}).",
+                        title = "${team.teamFullName} out of geographic alignment",
+                        description = extraHint,
                         penaltySummary = "+$GEO_MISMATCH_WEEKLY_FATIGUE_PENALTY weekly fatigue • -$GEO_MISMATCH_OWNER_APPROVAL_PENALTY Owner Approval"
+                    )
+                )
+            } else if (team.resolvedContinentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA &&
+                overseasCount in 1..3 &&
+                div != null &&
+                !div.conference.isContinentalInternational
+            ) {
+                list.add(
+                    RealignmentWarning(
+                        id = "warn_overseas_${team.id}",
+                        type = RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL,
+                        franchiseId = team.id,
+                        title = "${team.teamFullName}: Coastal NA Attachment Travel Warning",
+                        description = "Only $overseasCount overseas team(s) (< 4 required for Overseas Conferences). ${team.cityName} (${team.resolvedContinentBloc}, ${team.resolvedTimeZoneBelt}) is attached to ${div.name}.",
+                        penaltySummary = "Long-haul transoceanic travel warning • Add ${4 - overseasCount} more overseas team(s) to unlock Overseas Conferences"
                     )
                 )
             }
@@ -602,17 +689,23 @@ object RealignmentPlayoffEngine {
             enabledConferences = enabledConferences,
             enabledDivisions = divisions.map { it.legacyDivision }.toSet()
         )
-        val nonMismatched = divisions.filter { !isTeamGeographicallyMismatched(team, it, enabledConferences) }
+        val nonMismatched = divisions.filter {
+            !isTeamGeographicallyMismatched(team, it, enabledConferences, franchises)
+        }
         val pool = nonMismatched.ifEmpty { divisions }
 
         // Keep historic rivals together whenever a non-mismatched division holds their rival
         val partnerIds = rivalries.filter { isHistoricRivalry(it) && it.involves(team.id) }
             .mapNotNull { it.opponentIdOf(team.id) }
         val rivalDivs = partnerIds.mapNotNull { currentAssignments[it] }.toSet()
+        val tz = team.resolvedTimeZoneBelt
+        val coastalDivIds = TravelFatigueMarketEngine.coastalNaAttachmentDivisionIds(team.resolvedContinentBloc)
 
         return pool.maxWithOrNull(
             compareBy<LeagueDivision>(
                 { if (it in rivalDivs) 1 else 0 },
+                { if (tz in expectedTimeZoneBelts(it.id)) 1 else 0 },
+                { if (!it.conference.isContinentalInternational && it.id in coastalDivIds) 1 else 0 },
                 { if (it.id == idealLegacyDiv.name) 1 else 0 },
                 { if (it.legacyDivision == idealLegacyDiv) 1 else 0 },
                 { if (it.conference == idealConf) 1 else 0 },
@@ -630,7 +723,7 @@ object RealignmentPlayoffEngine {
     ): List<Franchise> {
         if (divisions.isEmpty()) return franchises
         val assignments = mutableMapOf<String, LeagueDivision>()
-        // Assign rivalry anchors first so pairs cluster cleanly into the same geographic division
+        // Assign rivalry anchors first so pairs cluster cleanly into the same geographic / time-zone division
         val rivalTeamIds = rivalries.filter { isHistoricRivalry(it) }
             .flatMap { listOf(it.teamAId, it.teamBId) }
             .toSet()
@@ -651,7 +744,9 @@ object RealignmentPlayoffEngine {
             team.copy(
                 divisionId = div.id,
                 division = div.legacyDivision,
-                conference = div.conference
+                conference = div.conference,
+                continentBloc = team.resolvedContinentBloc,
+                timeZoneBelt = team.resolvedTimeZoneBelt
             )
         }
     }
@@ -667,7 +762,7 @@ object RealignmentPlayoffEngine {
         val validAssignments = mutableMapOf<String, LeagueDivision>()
         franchises.forEach { team ->
             val existing = byDivId[team.divisionId]
-            if (existing != null && !isTeamGeographicallyMismatched(team, existing, enabledConferences)) {
+            if (existing != null && !isTeamGeographicallyMismatched(team, existing, enabledConferences, franchises)) {
                 validAssignments[team.id] = existing
             }
         }
@@ -688,7 +783,9 @@ object RealignmentPlayoffEngine {
             team.copy(
                 divisionId = div.id,
                 division = div.legacyDivision,
-                conference = div.conference
+                conference = div.conference,
+                continentBloc = team.resolvedContinentBloc,
+                timeZoneBelt = team.resolvedTimeZoneBelt
             )
         }
     }

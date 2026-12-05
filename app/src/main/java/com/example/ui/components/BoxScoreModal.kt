@@ -50,6 +50,7 @@ private data class BoxStatColumnDef(
 fun BoxScoreModal(
     match: GameMatch,
     boxScore: GameBoxScore,
+    onPlayerClick: (playerId: String, playerName: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     var selectedAway by remember(match.id) { mutableStateOf(false) }
@@ -197,6 +198,48 @@ fun BoxScoreModal(
                             }
                         }
 
+                        val weatherText = match.weatherCondition.orEmpty()
+                        val confRuleText = match.conferenceRuleNote.orEmpty()
+                        if (weatherText.isNotBlank() || confRuleText.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (weatherText.isNotBlank()) {
+                                    Surface(
+                                        color = CyanAccent.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Weather: $weatherText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = CyanAccent,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (confRuleText.isNotBlank()) {
+                                    Surface(
+                                        color = GoldPrimary.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = confRuleText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GoldPrimary,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (boxScore.offensiveModifierNote.isNotBlank()) {
                             Text(
                                 text = "Modifiers: ${boxScore.offensiveModifierNote}",
@@ -208,13 +251,14 @@ fun BoxScoreModal(
                     }
                 }
 
-                // Game MVP Badge
+                // Game MVP Badge (Clickable to view Player Career)
                 Surface(
                     color = GoldPrimary.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable { onPlayerClick(boxScore.gameMvpPlayerId, boxScore.gameMvpPlayerName) }
                         .semantics(mergeDescendants = true) {}
                         .testTag("badge_game_mvp")
                 ) {
@@ -239,7 +283,7 @@ fun BoxScoreModal(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "GAME MVP • ${boxScore.gameMvpTeamName.uppercase()}",
+                                text = "GAME MVP • ${boxScore.gameMvpTeamName.uppercase()} (Tap for Career)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Black,
                                 color = GoldPrimary
@@ -248,7 +292,7 @@ fun BoxScoreModal(
                                 text = "${boxScore.gameMvpPlayerName} — ${boxScore.gameMvpStatSummary}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = CyanAccent
                             )
                         }
                     }
@@ -314,7 +358,8 @@ fun BoxScoreModal(
                     players = activePlayers,
                     columns = columns,
                     teamFinalScore = activeTeamScore,
-                    scrollState = statsScrollState
+                    scrollState = statsScrollState,
+                    onPlayerClick = onPlayerClick
                 )
             }
         }
@@ -437,7 +482,8 @@ private fun StickyPlayerBoxScoreTable(
     players: List<BoxScorePlayerStat>,
     columns: List<BoxStatColumnDef>,
     teamFinalScore: Int,
-    scrollState: androidx.compose.foundation.ScrollState
+    scrollState: androidx.compose.foundation.ScrollState,
+    onPlayerClick: (playerId: String, playerName: String) -> Unit
 ) {
     val headerHeight = 34.dp
     val rowHeight = 42.dp
@@ -483,7 +529,9 @@ private fun StickyPlayerBoxScoreTable(
                             if (idx % 2 == 0) MaterialTheme.colorScheme.surface
                             else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                         )
-                        .padding(horizontal = 10.dp),
+                        .clickable { onPlayerClick(player.playerId, player.playerName) }
+                        .padding(horizontal = 10.dp)
+                        .testTag("btn_box_player_${player.playerId}"),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
@@ -492,7 +540,7 @@ private fun StickyPlayerBoxScoreTable(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = CyanAccent
                     )
                     Text(
                         text = "${player.position} • ${player.usageRatePct}% USG",
@@ -660,6 +708,30 @@ private fun columnsForSport(sportType: SportType): List<BoxStatColumnDef> = when
         BoxStatColumnDef("KP", 44.dp, { "${it.keyPasses}" }, { list, _ -> "${list.sumOf { p -> p.keyPasses }}" }),
         BoxStatColumnDef("TKL", 48.dp, { "${it.tackles}" }, { list, _ -> "${list.sumOf { p -> p.tackles }}" }),
         BoxStatColumnDef("SV", 44.dp, { "${it.saves}" }, { list, _ -> "${list.sumOf { p -> p.saves }}" })
+    )
+    SportType.BASEBALL -> listOf(
+        BoxStatColumnDef("AB", 44.dp, { "${it.atBats}" }, { list, _ -> "${list.sumOf { p -> p.atBats }}" }),
+        BoxStatColumnDef("R", 42.dp, { "${it.points}" }, { list, _ -> "${list.sumOf { p -> p.points }}" }),
+        BoxStatColumnDef("H", 42.dp, { "${it.hitsBaseball}" }, { list, _ -> "${list.sumOf { p -> p.hitsBaseball }}" }),
+        BoxStatColumnDef("HR", 44.dp, { "${it.homeRuns}" }, { list, _ -> "${list.sumOf { p -> p.homeRuns }}" }),
+        BoxStatColumnDef("RBI", 46.dp, { "${it.rbi}" }, { list, _ -> "${list.sumOf { p -> p.rbi }}" }),
+        BoxStatColumnDef("BB", 44.dp, { "${it.walks}" }, { list, _ -> "${list.sumOf { p -> p.walks }}" }),
+        BoxStatColumnDef("SO", 44.dp, { "${it.strikeoutsBatting}" }, { list, _ -> "${list.sumOf { p -> p.strikeoutsBatting }}" }),
+        BoxStatColumnDef("AVG", 56.dp, {
+            if (it.atBats > 0) String.format(Locale.US, ".%03d", ((it.hitsBaseball.toDouble() / it.atBats) * 1000).toInt().coerceIn(0, 999))
+            else "-"
+        }, { list, _ ->
+            val ab = list.sumOf { p -> p.atBats }
+            val h = list.sumOf { p -> p.hitsBaseball }
+            if (ab > 0) String.format(Locale.US, ".%03d", ((h.toDouble() / ab) * 1000).toInt().coerceIn(0, 999)) else ".000"
+        }),
+        BoxStatColumnDef("IP", 48.dp, {
+            if (it.inningsPitchedTenths > 0) "${it.inningsPitchedTenths / 10}.${it.inningsPitchedTenths % 10}" else "-"
+        }, { list, _ ->
+            val outs = list.sumOf { p -> (p.inningsPitchedTenths / 10) * 3 + (p.inningsPitchedTenths % 10) }
+            "${outs / 3}.${outs % 3}"
+        }),
+        BoxStatColumnDef("K", 44.dp, { "${it.strikeoutsPitching}" }, { list, _ -> "${list.sumOf { p -> p.strikeoutsPitching }}" })
     )
     SportType.HOCKEY -> listOf(
         BoxStatColumnDef("TOI", 48.dp, { "${it.minutesOrToi}" }, { _, _ -> "-" }),

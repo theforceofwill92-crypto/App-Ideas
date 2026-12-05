@@ -383,7 +383,7 @@ fun MarketsScreen(
                                 .minimumInteractiveComponentSize(),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = GoldPrimary),
-                            border = ButtonDefaults.outlinedButtonBorder.copy(brush = androidx.compose.ui.graphics.SolidColor(GoldPrimary))
+                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(brush = androidx.compose.ui.graphics.SolidColor(GoldPrimary))
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -918,7 +918,7 @@ fun MarketsScreen(
                                     .minimumInteractiveComponentSize(),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonAccent),
-                                border = ButtonDefaults.outlinedButtonBorder.copy(brush = androidx.compose.ui.graphics.SolidColor(CrimsonAccent.copy(alpha = 0.6f)))
+                                border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(brush = androidx.compose.ui.graphics.SolidColor(CrimsonAccent.copy(alpha = 0.6f)))
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = "Withdraw ${city.name}", tint = CrimsonAccent, modifier = Modifier.size(16.dp))
                             }
@@ -944,8 +944,8 @@ fun MarketsScreen(
     }
 
     // Comprehensive City Evaluation Dossier Dialog
-    if (selectedCityForDossier != null) {
-        val city = allCities.find { it.id == selectedCityForDossier!!.id } ?: selectedCityForDossier!!
+    selectedCityForDossier?.let { selectedDossier ->
+        val city = allCities.find { it.id == selectedDossier.id } ?: selectedDossier
         val compCity = comparatorCity
         val cba = remember(city, uiState.franchises, uiState.activeBroadcast, uiState.activeSponsorship) {
             ExpansionRequestEngine.analyzeMarketCostBenefit(
@@ -1234,9 +1234,8 @@ fun MarketsScreen(
                                         }
                                     }
                                 }
-                                if (arenaBuildFeedback != null) {
+                                arenaBuildFeedback?.let { (ok, msg) ->
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    val (ok, msg) = arenaBuildFeedback!!
                                     Text(
                                         text = msg,
                                         style = MaterialTheme.typography.labelSmall,
@@ -1281,8 +1280,7 @@ fun MarketsScreen(
     }
 
     // Award Expansion Franchise Dialog
-    if (selectedCityForExpansion != null) {
-        val city = selectedCityForExpansion!!
+    selectedCityForExpansion?.let { city ->
         var nicknameInput by remember(city.id) {
             mutableStateOf(
                 FranchiseIdentityEngine.generateRandomRealisticNickname(
@@ -1644,8 +1642,7 @@ fun MarketsScreen(
     }
 
     // Candidate Withdrawal Confirmation Dialog
-    if (candidateToWithdraw != null) {
-        val city = candidateToWithdraw!!
+    candidateToWithdraw?.let { city ->
         AlertDialog(
             onDismissRequest = { candidateToWithdraw = null },
             title = {

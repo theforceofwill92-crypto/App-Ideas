@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.model.GenerationalRivalPoachAttempt
 import com.example.model.RivalLeague
 import com.example.model.RivalWatchAction
 import com.example.ui.theme.CrimsonAlert
@@ -49,6 +50,7 @@ fun RivalWatchModal(
     freeAgentPoolSize: Int,
     onExecuteAction: (RivalWatchAction) -> Unit,
     onOpenMergerNegotiation: () -> Unit = {},
+    onResolveGenerationalPoach: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val threatAccent = Color(rivalLeague.threatColorHex)
@@ -321,6 +323,14 @@ fun RivalWatchModal(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                    }
+
+                    rivalLeague.activeGenerationalPoachAttempt?.let { attempt ->
+                        GenerationalRivalPoachAlertCard(
+                            attempt = attempt,
+                            onMatchAndRetain = { onResolveGenerationalPoach(true) },
+                            onAllowRivalPoach = { onResolveGenerationalPoach(false) }
+                        )
                     }
 
                     // Poached Players Roster List
@@ -721,3 +731,117 @@ private fun TradeOffBadge(
 }
 
 private fun formatSigned(value: Int): String = if (value >= 0) "+$value" else "$value"
+
+@Composable
+fun GenerationalRivalPoachAlertCard(
+    attempt: GenerationalRivalPoachAttempt,
+    onMatchAndRetain: () -> Unit,
+    onAllowRivalPoach: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = CrimsonAlert.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.5.dp, GoldPrimary),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("card_rival_generational_poach")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = CrimsonAlert.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = attempt.window.label.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp,
+                        color = CrimsonAlert,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+                Surface(
+                    color = GoldPrimary.copy(alpha = 0.2f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "HYPE ${attempt.mediaHype} • ${attempt.overallRating} OVR",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp,
+                        color = GoldPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = attempt.headline,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${attempt.playerName} (${attempt.position}, Age ${attempt.age}) • ${attempt.archetype}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = GoldPrimary
+            )
+            Text(
+                text = attempt.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onMatchAndRetain,
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_poach_counter_retain")
+                ) {
+                    Text(
+                        text = "Counter Match (-\$$${attempt.counterCostMillions}M)",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onAllowRivalPoach,
+                    border = BorderStroke(1.dp, CrimsonAlert),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_poach_allow_rival")
+                ) {
+                    Text(
+                        text = "Let Rival Poach",
+                        color = CrimsonAlert,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

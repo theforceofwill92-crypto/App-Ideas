@@ -16,10 +16,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -61,7 +61,7 @@ fun RechartsAreaChart(
 ) {
     if (data.isEmpty()) return
 
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedIndex by remember(data.size) { mutableStateOf<Int?>(null) }
     val animatedProgress by animateFloatAsState(
         targetValue = 1f,
         animationSpec = tween(durationMillis = 800),
@@ -114,7 +114,7 @@ fun RechartsAreaChart(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Icon(
-                                imageVector = if (isPositive) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
+                                imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                                 contentDescription = null,
                                 tint = if (isPositive) EmeraldAccent else CrimsonAlert,
                                 modifier = Modifier.size(14.dp)
@@ -136,7 +136,7 @@ fun RechartsAreaChart(
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = selectedIndex?.let { "Week ${data[it].weekNumber} Selected" } ?: "Drag to Scrub",
+                    text = selectedIndex?.let { data.getOrNull(it) }?.let { "Week ${it.weekNumber} Selected" } ?: "Drag to Scrub",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -297,8 +297,7 @@ fun RechartsAreaChart(
         }
 
         // Interactive Tooltip Card (if scrubbed)
-        if (selectedIndex != null) {
-            val item = data[selectedIndex!!]
+        selectedIndex?.let { data.getOrNull(it) }?.let { item ->
             Spacer(modifier = Modifier.height(10.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -349,7 +348,7 @@ fun RechartsBarChart(
 ) {
     if (data.isEmpty()) return
 
-    var selectedBarIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedBarIndex by remember(data.size) { mutableStateOf<Int?>(null) }
     val maxVal = (data.maxOfOrNull { maxOf(it.totalRevenue, it.totalExpenses) } ?: 50f) * 1.2f
 
     Column(
@@ -494,8 +493,7 @@ fun RechartsBarChart(
         }
 
         // Bar Details
-        if (selectedBarIndex != null) {
-            val item = data[selectedBarIndex!!]
+        selectedBarIndex?.let { data.getOrNull(it) }?.let { item ->
             Spacer(modifier = Modifier.height(10.dp))
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -697,7 +695,7 @@ fun RechartsDualTrendLineChart(
 ) {
     var showFinanceSeries by remember { mutableStateOf(true) }
     var showSentimentSeries by remember { mutableStateOf(true) }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedIndex by remember(data.size) { mutableStateOf<Int?>(null) }
 
     val animatedProgress by animateFloatAsState(
         targetValue = 1f,
@@ -1162,7 +1160,7 @@ fun RechartsExecutiveTrendsChart(
     var showRevenue by remember { mutableStateOf(true) }
     var showTvRatings by remember { mutableStateOf(true) }
     var showPlayerSat by remember { mutableStateOf(true) }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedIndex by remember(data.size) { mutableStateOf<Int?>(null) }
 
     val animatedProgress by animateFloatAsState(
         targetValue = 1f,
@@ -1659,7 +1657,7 @@ fun RechartsFiveYearRevenueChart(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = if (isPositive) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
+                                imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                                 contentDescription = "Revenue Growth Indicator",
                                 tint = badgeColor,
                                 modifier = Modifier.size(14.dp)
@@ -1970,8 +1968,6 @@ fun RechartsFiveYearBroadcastContractsChart(
                 ?: franchises.firstOrNull()?.id
         )
     }
-    var selectedIndex by remember { mutableStateOf<Int?>(null) }
-
     val selectedFranchise = remember(franchises, selectedFranchiseId) {
         franchises.find { it.id == selectedFranchiseId } ?: franchises.firstOrNull()
     }
@@ -1984,6 +1980,7 @@ fun RechartsFiveYearBroadcastContractsChart(
             currentYear = currentYear
         )
     }
+    var selectedIndex by remember(trendPoints.size) { mutableStateOf<Int?>(null) }
 
     val animatedProgress by animateFloatAsState(
         targetValue = 1f,
@@ -2069,7 +2066,7 @@ fun RechartsFiveYearBroadcastContractsChart(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = if (isPositive) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
+                                imageVector = if (isPositive) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                                 contentDescription = "Broadcast Contract Growth Indicator",
                                 tint = badgeColor,
                                 modifier = Modifier.size(14.dp)

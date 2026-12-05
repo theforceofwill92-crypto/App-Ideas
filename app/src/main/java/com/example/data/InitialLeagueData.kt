@@ -220,6 +220,34 @@ object InitialLeagueData {
         )
     )
 
+    fun getInitialCities(overseasConferencesActive: Boolean = false): List<MarketCity> {
+        val base = getDefaultCities()
+        if (!overseasConferencesActive) return base
+        val overseasCharterCityIds = setOf("city_london", "city_paris", "city_tokyo")
+        val updatedBase = base.map { city ->
+            if (city.id in overseasCharterCityIds) city.copy(hasFranchise = true) else city
+        }
+        val buenosAires = MarketCity(
+            id = "city_buenos_aires",
+            name = "Buenos Aires",
+            country = "Argentina",
+            region = "South America",
+            populationMillions = 3.1,
+            tier = MarketTier.INTERNATIONAL_GATEWAY,
+            annualGrowthRatePct = 1.5,
+            sportsAppetite = 97,
+            medianIncomeK = 54,
+            isInternational = true,
+            hasFranchise = true,
+            expansionFeeMillions = 130L,
+            arenaName = "Estadio Sur Dome",
+            arenaCapacity = 22000,
+            arenaReadinessStatus = "Continental Charter Ready",
+            investorGroupProfile = "Southern Cone Athletics Consortium"
+        )
+        return updatedBase + buenosAires
+    }
+
     fun getProspectiveMarketPool(): List<MarketCity> = listOf(
         // --- NATIONAL PROSPECTIVE MARKETS (USA / NORTH AMERICA) ---
         MarketCity(
@@ -936,15 +964,21 @@ object InitialLeagueData {
         return when (cityName) {
             "New York", "Boston", "Philadelphia", "London", "Paris", "Toronto", "Montreal", "Madrid", "Rome", "Amsterdam", "Dublin", "Reykjavik" -> Conference.EASTERN to Division.ATLANTIC
             "Chicago", "Detroit", "Cleveland", "Indianapolis", "Minneapolis", "Berlin", "Munich", "Prague", "Kansas City", "Louisville" -> Conference.EASTERN to Division.CENTRAL
-            "Atlanta", "Miami", "Charlotte", "Orlando", "Washington", "Tampa", "Barcelona", "Dubai" -> Conference.EASTERN to Division.SOUTHEAST
+            "Atlanta", "Miami", "Charlotte", "Orlando", "Washington", "Tampa", "Barcelona", "Dubai",
+            "São Paulo", "Rio de Janeiro", "Buenos Aires", "Bogotá", "Santiago", "Lima" -> Conference.EASTERN to Division.SOUTHEAST
             "Los Angeles", "San Francisco", "Las Vegas", "San Diego", "Tokyo", "Honolulu", "Seoul", "Sydney", "Melbourne", "Singapore", "Manila" -> Conference.WESTERN to Division.PACIFIC
-            "Austin", "Dallas", "Houston", "San Antonio", "Phoenix", "Nashville", "Memphis", "Mexico City", "Monterrey", "Albuquerque", "São Paulo", "Rio de Janeiro", "Buenos Aires", "Bogotá", "Santiago" -> Conference.WESTERN to Division.SOUTHWEST
+            "Austin", "Dallas", "Houston", "San Antonio", "Phoenix", "Nashville", "Memphis", "Mexico City", "Monterrey", "Albuquerque" -> Conference.WESTERN to Division.SOUTHWEST
             "Seattle", "Portland", "Denver", "Salt Lake City", "Vancouver", "Calgary", "Boise" -> Conference.WESTERN to Division.NORTHWEST
             else -> Conference.EASTERN to Division.ATLANTIC
         }
     }
 
-    fun getInitialFranchises(sportType: SportType = SportType.BASKETBALL): List<Franchise> = listOf(
+    fun getInitialFranchises(
+        sportType: SportType = SportType.BASKETBALL,
+        playerMakeup: PlayerMakeup = PlayerMakeup.MIXED_COED,
+        startingEra: StartingEra = StartingEra.MODERN_STREAMING_ERA
+    ): List<Franchise> {
+        val baseDomestic = listOf(
         Franchise(
             id = "team_nyc",
             cityId = "city_nyc",
@@ -1161,12 +1195,186 @@ object InitialLeagueData {
             region = TravelFatigueMarketEngine.REGION_WEST,
             fatigue = 0
         )
-    ).map { f ->
-        f.copy(
-            roster = TradeEngine.generateDefaultRosterForFranchise(f.id, f.cityName, sportType, f.rosterRating),
-            draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(f.id, f.teamFullName, 2026)
-        )
-    }.let { TradeEngine.seedTradeBlocksForLeague(it) }
+    )
+        val overseasCharter = if (startingEra.overseasConferencesActive) {
+            listOf(
+                Franchise(
+                    id = "team_london",
+                    cityId = "city_london",
+                    cityName = "London",
+                    nickname = "Monarchs",
+                    colorHex = 0xFF1D4ED8L,
+                    secondaryColorHex = 0xFFFACC15L,
+                    ownership = OwnershipGroup(
+                        id = "own_lon",
+                        name = "Thames Sovereign Holdings",
+                        type = OwnershipType.SOVEREIGN_SYNDICATE,
+                        netWorthBillions = 18.5,
+                        primaryOwner = OwnerGovernanceEngine.defaultOwnerForGroup("own_lon", "Thames Sovereign Holdings", OwnershipType.SOVEREIGN_SYNDICATE)
+                    ),
+                    conference = Conference.EUROPEAN,
+                    division = Division.WEST_EUROPE,
+                    divisionId = Division.WEST_EUROPE.name,
+                    rosterRating = 85,
+                    fanBaseMillions = 4.6,
+                    fanMorale = 88,
+                    stadiumCapacity = 22500,
+                    ticketPrice = 92,
+                    annualPayrollMillions = 84L,
+                    localSponsorRevenueMillions = 45L,
+                    fanLoyalty = 84,
+                    stadiumAge = 7,
+                    stadiumCondition = 92,
+                    stadium = TeamStadium(
+                        sponsorName = "Albion Global Bank",
+                        sponsorTier = 3,
+                        sponsorYearsLeft = 3,
+                        namingRightsRevenue = 22L
+                    ),
+                    marketTier = TravelFatigueMarketEngine.MARKET_TIER_BIG,
+                    region = TravelFatigueMarketEngine.REGION_INTERNATIONAL,
+                    fatigue = 0
+                ),
+                Franchise(
+                    id = "team_paris",
+                    cityId = "city_paris",
+                    cityName = "Paris",
+                    nickname = "Lumiere",
+                    colorHex = 0xFF7E22CEL,
+                    secondaryColorHex = 0xFFFDE68AL,
+                    ownership = OwnershipGroup(
+                        id = "own_par",
+                        name = "Seine Luxury Partners",
+                        type = OwnershipType.MEDIA_MOGUL,
+                        netWorthBillions = 11.2,
+                        primaryOwner = OwnerGovernanceEngine.defaultOwnerForGroup("own_par", "Seine Luxury Partners", OwnershipType.MEDIA_MOGUL)
+                    ),
+                    conference = Conference.EUROPEAN,
+                    division = Division.WEST_EUROPE,
+                    divisionId = Division.WEST_EUROPE.name,
+                    rosterRating = 82,
+                    fanBaseMillions = 3.4,
+                    fanMorale = 85,
+                    stadiumCapacity = 20300,
+                    ticketPrice = 86,
+                    annualPayrollMillions = 76L,
+                    localSponsorRevenueMillions = 39L,
+                    fanLoyalty = 80,
+                    stadiumAge = 9,
+                    stadiumCondition = 89,
+                    stadium = TeamStadium(
+                        sponsorName = "Maison Lumiere",
+                        sponsorTier = 2,
+                        sponsorYearsLeft = 3,
+                        namingRightsRevenue = 16L
+                    ),
+                    marketTier = TravelFatigueMarketEngine.MARKET_TIER_BIG,
+                    region = TravelFatigueMarketEngine.REGION_INTERNATIONAL,
+                    fatigue = 0
+                ),
+                Franchise(
+                    id = "team_tokyo",
+                    cityId = "city_tokyo",
+                    cityName = "Tokyo",
+                    nickname = "Shogun",
+                    colorHex = 0xFFDC2626L,
+                    secondaryColorHex = 0xFF38BDF8L,
+                    ownership = OwnershipGroup(
+                        id = "own_tok",
+                        name = "Pacific Robotics Corp",
+                        type = OwnershipType.TECH_BILLIONAIRE,
+                        netWorthBillions = 19.4,
+                        primaryOwner = OwnerGovernanceEngine.defaultOwnerForGroup("own_tok", "Pacific Robotics Corp", OwnershipType.TECH_BILLIONAIRE)
+                    ),
+                    conference = Conference.ASIA_OCEANIA,
+                    division = Division.EAST_ASIA,
+                    divisionId = Division.EAST_ASIA.name,
+                    rosterRating = 84,
+                    fanBaseMillions = 5.1,
+                    fanMorale = 89,
+                    stadiumCapacity = 24000,
+                    ticketPrice = 88,
+                    annualPayrollMillions = 82L,
+                    localSponsorRevenueMillions = 46L,
+                    fanLoyalty = 88,
+                    stadiumAge = 6,
+                    stadiumCondition = 94,
+                    stadium = TeamStadium(
+                        sponsorName = "Kuroda Tech Dome",
+                        sponsorTier = 3,
+                        sponsorYearsLeft = 4,
+                        namingRightsRevenue = 25L
+                    ),
+                    marketTier = TravelFatigueMarketEngine.MARKET_TIER_BIG,
+                    region = TravelFatigueMarketEngine.REGION_INTERNATIONAL,
+                    fatigue = 0
+                ),
+                Franchise(
+                    id = "team_buenos_aires",
+                    cityId = "city_buenos_aires",
+                    cityName = "Buenos Aires",
+                    nickname = "Condors",
+                    colorHex = 0xFF0284C7L,
+                    secondaryColorHex = 0xFFFACC15L,
+                    ownership = OwnershipGroup(
+                        id = "own_bue",
+                        name = "Pampas Sporting Trust",
+                        type = OwnershipType.COMMUNITY_TRUST,
+                        netWorthBillions = 4.6,
+                        primaryOwner = OwnerGovernanceEngine.defaultOwnerForGroup("own_bue", "Pampas Sporting Trust", OwnershipType.COMMUNITY_TRUST)
+                    ),
+                    conference = Conference.SOUTH_AMERICAN,
+                    division = Division.SOUTHERN_CONE,
+                    divisionId = Division.SOUTHERN_CONE.name,
+                    rosterRating = 80,
+                    fanBaseMillions = 3.2,
+                    fanMorale = 91,
+                    stadiumCapacity = 22000,
+                    ticketPrice = 68,
+                    annualPayrollMillions = 72L,
+                    localSponsorRevenueMillions = 31L,
+                    fanLoyalty = 90,
+                    stadiumAge = 12,
+                    stadiumCondition = 84,
+                    stadium = TeamStadium(
+                        sponsorName = "Banco Austral",
+                        sponsorTier = 2,
+                        sponsorYearsLeft = 2,
+                        namingRightsRevenue = 11L
+                    ),
+                    marketTier = TravelFatigueMarketEngine.MARKET_TIER_MID,
+                    region = TravelFatigueMarketEngine.REGION_INTERNATIONAL,
+                    fatigue = 0
+                )
+            )
+        } else emptyList()
+
+        val scale = startingEra.economicScaleFactor
+        val seedYear = startingEra.startYear
+
+        return (baseDomestic + overseasCharter).map { f ->
+            val generatedRoster = TradeEngine.generateDefaultRosterForFranchise(
+                franchiseId = f.id,
+                cityName = f.cityName,
+                sportType = sportType,
+                baseRating = f.rosterRating,
+                playerMakeup = playerMakeup,
+                seedYear = seedYear,
+                salaryScaleFactor = scale
+            )
+            val rosterPayroll = generatedRoster.sumOf { it.salaryMillions }.coerceAtLeast(1L)
+            val scaledSponsor = Math.round(f.localSponsorRevenueMillions * scale).coerceAtLeast(2L)
+            val scaledNaming = Math.round(f.stadium.namingRightsRevenue * scale).coerceAtLeast(1L)
+            f.copy(
+                annualPayrollMillions = rosterPayroll,
+                localSponsorRevenueMillions = scaledSponsor,
+                stadium = f.stadium.copy(namingRightsRevenue = scaledNaming),
+                roster = generatedRoster,
+                draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(f.id, f.teamFullName, seedYear)
+            )
+        }.let { HeadCoachEngine.assignInitialCoaches(it) }
+            .let { TradeEngine.seedTradeBlocksForLeague(it) }
+    }
 
     fun getInitialBroadcastDeals(): List<BroadcastContract> = listOf(
         BroadcastContract(
