@@ -526,6 +526,7 @@ private fun TeamTradeBlockTab(
                         headerBadgeText = listing.askingPriority.label.uppercase(),
                         askingNote = listing.askingNote,
                         cardTag = "listed_player_card_${player.id}",
+                        onOpenCareer = { viewModel.openPlayerCareerModal(player.id, player.name) },
                         actionsContent = {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -645,6 +646,7 @@ private fun TeamTradeBlockTab(
                         headerBadgeText = if (isOnRivalBlock) "${owningTeam.nickname.uppercase()} • ON BLOCK" else owningTeam.nickname.uppercase(),
                         askingNote = if (isOnRivalBlock) "Mutual opportunity: ${owningTeam.nickname} has placed ${targetPlayer.name} on their trade block!" else "Targeted rival player (${owningTeam.teamFullName})",
                         cardTag = "seeking_player_card_${targetPlayer.id}",
+                        onOpenCareer = { viewModel.openPlayerCareerModal(targetPlayer.id, targetPlayer.name) },
                         actionsContent = {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -713,6 +715,7 @@ private fun TeamTradeBlockTab(
                     headerBadgeText = if (player.isStarter) "STARTER" else "BENCH",
                     askingNote = null,
                     cardTag = "roster_offblock_card_${player.id}",
+                    onOpenCareer = { viewModel.openPlayerCareerModal(player.id, player.name) },
                     actionsContent = {
                         OutlinedButton(
                             onClick = {
@@ -851,6 +854,7 @@ private fun LeagueMarketplaceTab(
                     headerBadgeText = "${team.nickname.uppercase()} • ${listing.askingPriority.label.uppercase()}",
                     askingNote = needsText,
                     cardTag = "marketplace_player_${player.id}",
+                    onOpenCareer = { viewModel.openPlayerCareerModal(player.id, player.name) },
                     actionsContent = {
                         if (partnerTeam != null) {
                             Row(
@@ -1309,6 +1313,7 @@ private fun TradeBlockPlayerStatsCard(
     headerBadgeText: String,
     askingNote: String?,
     cardTag: String,
+    onOpenCareer: () -> Unit = {},
     actionsContent: @Composable () -> Unit
 ) {
     Card(
@@ -1321,7 +1326,11 @@ private fun TradeBlockPlayerStatsCard(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenCareer)
+                    .testTag("btn_trade_block_career_${player.id}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

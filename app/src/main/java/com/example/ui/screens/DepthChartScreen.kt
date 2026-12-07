@@ -454,7 +454,8 @@ fun DepthChartScreen(
                         onToggleIr = if (player.isInjured) {
                             { viewModel.togglePlayerInjuredReserve(selectedFranchise.id, player.id) }
                         } else null,
-                        onToggleMinorAssignment = null
+                        onToggleMinorAssignment = null,
+                        onOpenCareer = { viewModel.openPlayerCareerModal(player.id, player.name) }
                     )
                 }
 
@@ -490,7 +491,8 @@ fun DepthChartScreen(
                                     assignToMinor = !player.isAssignedToMinorLeague
                                 )
                             }
-                        } else null
+                        } else null,
+                        onOpenCareer = { viewModel.openPlayerCareerModal(player.id, player.name) }
                     )
                 }
             }
@@ -603,7 +605,8 @@ private fun DepthChartPlayerCard(
     onPromote: (() -> Unit)?,
     onDemote: (() -> Unit)?,
     onToggleIr: (() -> Unit)?,
-    onToggleMinorAssignment: (() -> Unit)?
+    onToggleMinorAssignment: (() -> Unit)?,
+    onOpenCareer: () -> Unit = {}
 ) {
     val activeInj = player.activeInjury
     val statusColor = when {
@@ -637,7 +640,11 @@ private fun DepthChartPlayerCard(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable(onClick = onOpenCareer)
+                    .testTag("btn_depth_player_career_${player.id}"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

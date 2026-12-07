@@ -161,6 +161,10 @@ object MultiTeamExpansionDraftEngine {
     const val MAX_EXPANSION_TEAMS = 4
     const val TOTAL_SNAKE_ROUNDS = 10
     const val MAX_LOSSES_PER_TEAM = 2
+    const val MIN_PROTECTION_LIMIT = 5
+    const val MAX_PROTECTION_LIMIT = 15
+    const val MIN_LOSSES_PER_TEAM = 1
+    const val MAX_LOSSES_PER_TEAM_CAP = 5
     const val DEFAULT_ORG_DEPTH_FLOOR = 18
 
     private val reserveFirstNames = listOf(
@@ -193,11 +197,18 @@ object MultiTeamExpansionDraftEngine {
         freeAgentPool: List<FreeAgentPlayer>,
         sportType: SportType,
         initialPreset: ExpansionProtectionRulePreset = ExpansionProtectionRulePreset.BALANCED,
-        minOrgDepthPerTeam: Int = DEFAULT_ORG_DEPTH_FLOOR
+        minOrgDepthPerTeam: Int = DEFAULT_ORG_DEPTH_FLOOR,
+        customProtectionLimit: Int? = null,
+        customMaxLossesPerTeam: Int? = null
     ): MultiTeamExpansionDraftSession? {
         if (entries.size !in MIN_EXPANSION_TEAMS..MAX_EXPANSION_TEAMS) return null
         val distinctCityIds = entries.map { it.targetCityId }.distinct()
         if (distinctCityIds.size != entries.size) return null
+
+        val resolvedProtectionLimit = (customProtectionLimit ?: initialPreset.protectionLimit)
+            .coerceIn(MIN_PROTECTION_LIMIT, MAX_PROTECTION_LIMIT)
+        val resolvedMaxLosses = (customMaxLossesPerTeam ?: MAX_LOSSES_PER_TEAM)
+            .coerceIn(MIN_LOSSES_PER_TEAM, MAX_LOSSES_PER_TEAM_CAP)
 
         val configs = entries.mapIndexed { idx, entry ->
             val city = cities.find { it.id == entry.targetCityId } ?: return null
@@ -232,7 +243,7 @@ object MultiTeamExpansionDraftEngine {
             minorState = minorState,
             freeAgentPool = freeAgentPool,
             sportType = sportType,
-            protectionLimit = initialPreset.protectionLimit,
+            protectionLimit = resolvedProtectionLimit,
             requiredTotalPicks = configs.size * TOTAL_SNAKE_ROUNDS,
             minOrgDepthPerTeam = minOrgDepthPerTeam
         )
@@ -240,8 +251,8 @@ object MultiTeamExpansionDraftEngine {
         return MultiTeamExpansionDraftSession(
             expansionTeams = configs,
             selectedRulePreset = initialPreset,
-            protectionLimit = initialPreset.protectionLimit,
-            maxLossesPerTeam = MAX_LOSSES_PER_TEAM,
+            protectionLimit = resolvedProtectionLimit,
+            maxLossesPerTeam = resolvedMaxLosses,
             totalRounds = TOTAL_SNAKE_ROUNDS,
             currentRound = 1,
             phase = MultiTeamExpansionPhase.RULE_SELECTION,
@@ -280,6 +291,46 @@ object MultiTeamExpansionDraftEngine {
             expansionTeams = updatedTeams,
             selectedRulePreset = preset,
             protectionLimit = preset.protectionLimit,
+            protectedPlayersByTeam = pools.protectedPlayersByTeam,
+            unprotectedPool = pools.unprotectedPool,
+            supplementalFreeAgentPool = pools.supplementalFreeAgentPool,
+            lossesByTeamId = existingFranchises.associate { it.id to 0 },
+            removedCappedTeamIds = emptySet()
+        )
+    }
+
+    fun updateDraftConfiguration(
+        session: MultiTeamExpansionDraftSession,
+        protectionLimit: Int? = null,
+        maxLossesPerTeam: Int? = null,
+        existingFranchises: List<Franchise>,
+        minorState: MinorLeagueState,
+        freeAgentPool: List<FreeAgentPlayer>,
+        sportType: SportType,
+        minOrgDepthPerTeam: Int = DEFAULT_ORG_DEPTH_FLOOR
+    ): MultiTeamExpansionDraftSession {
+        if (session.phase != MultiTeamExpansionPhase.RULE_SELECTION) return session
+        val nextProtectionLimit = (protectionLimit ?: session.protectionLimit)
+            .coerceIn(MIN_PROTECTION_LIMIT, MAX_PROTECTION_LIMIT)
+        val nextMaxLosses = (maxLossesPerTeam ?: session.maxLossesPerTeam)
+            .coerceIn(MIN_LOSSES_PER_TEAM, MAX_LOSSES_PER_TEAM_CAP)
+
+        if (nextProtectionLimit == session.protectionLimit) {
+            return session.copy(maxLossesPerTeam = nextMaxLosses)
+        }
+
+        val pools = buildProtectionPools(
+            existingFranchises = existingFranchises,
+            minorState = minorState,
+            freeAgentPool = freeAgentPool,
+            sportType = sportType,
+            protectionLimit = nextProtectionLimit,
+            requiredTotalPicks = session.expansionTeams.size * session.totalRounds,
+            minOrgDepthPerTeam = minOrgDepthPerTeam
+        )
+        return session.copy(
+            protectionLimit = nextProtectionLimit,
+            maxLossesPerTeam = nextMaxLosses,
             protectedPlayersByTeam = pools.protectedPlayersByTeam,
             unprotectedPool = pools.unprotectedPool,
             supplementalFreeAgentPool = pools.supplementalFreeAgentPool,

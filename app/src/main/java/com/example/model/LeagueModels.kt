@@ -702,8 +702,12 @@ data class RosterPlayer(
     val retiredYear: Int? = null,
     val isGenerational: Boolean = false,
     val mediaHype: Int = 55,
-    val isRookieContract: Boolean = false
+    val isRookieContract: Boolean = false,
+    val morale: Int = 78
 ) {
+    val isFlightRiskMorale: Boolean
+        get() = !isRetired && morale < 40
+
     val isInjured: Boolean
         get() = activeInjury != null && activeInjury.weeksRemaining > 0
 

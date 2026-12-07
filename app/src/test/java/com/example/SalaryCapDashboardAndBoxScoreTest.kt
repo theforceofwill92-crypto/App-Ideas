@@ -155,7 +155,7 @@ class SalaryCapDashboardAndBoxScoreTest {
 
     @Test
     fun boxScoreEngineProducesExactPeriodAndPlayerScoreSumsAcrossAllFourSports() {
-        val sports = listOf(SportType.BASKETBALL, SportType.FOOTBALL, SportType.SOCCER, SportType.HOCKEY)
+        val sports = listOf(SportType.BASKETBALL, SportType.FOOTBALL, SportType.SOCCER, SportType.BASEBALL, SportType.HOCKEY)
         sports.forEach { sport ->
             val franchises = InitialLeagueData.getInitialFranchises(sport).toMutableList()
             franchises[0] = franchises[0].copy(fatigue = 80) // High fatigue penalty applied
@@ -359,5 +359,43 @@ class SalaryCapDashboardAndBoxScoreTest {
 
         assertEquals(archivedMatch.id, vm.uiState.value.selectedBoxScoreMatch?.id)
         assertNotNull(vm.uiState.value.selectedBoxScoreMatch?.boxScore)
+    }
+
+    @Test
+    fun regularSeasonAppliesAsymmetricHomeConferenceRulesAndUsageDrivenBoxScores() {
+        val franchises = InitialLeagueData.getInitialFranchises(SportType.BASKETBALL).toMutableList()
+        val cities = InitialLeagueData.getDefaultCities()
+        val ruleBook = LeagueRuleBook(rules = InitialLeagueData.getDefaultLeagueRules())
+        val playoffSystemState = PlayoffSystemState(asymmetricConferenceRulesEnabled = true)
+
+        val eastHome = franchises.first { it.conference == Conference.EASTERN }
+        val westAway = franchises.first { it.conference == Conference.WESTERN }
+        val match = GameMatch(
+            id = "match_asym_reg_1",
+            week = 1,
+            homeTeamId = eastHome.id,
+            awayTeamId = westAway.id
+        )
+
+        val simulated = LeagueSimulationEngine.simulateRegularSeasonMatches(
+            week = 1,
+            sport = SportType.BASKETBALL,
+            ruleBook = ruleBook,
+            matchesToPlay = listOf(match),
+            updatedFranchises = franchises,
+            rivalries = emptyList(),
+            cities = cities,
+            seasonYear = 2026,
+            playoffSystemState = playoffSystemState
+        ).first()
+
+        assertTrue(simulated.isPlayed)
+        assertTrue(simulated.conferenceRuleNote.orEmpty().contains("EAST Home Rules"))
+        val box = simulated.boxScore!!
+        assertEquals(simulated.homeScore, box.homePlayers.sumOf { it.points })
+        assertEquals(simulated.awayScore, box.awayPlayers.sumOf { it.points })
+        val topUsageAvg = box.homePlayers.sortedByDescending { it.usageRatePct }.take(3).map { it.points }.average()
+        val lowUsageAvg = box.homePlayers.sortedBy { it.usageRatePct }.take(3).map { it.points }.average()
+        assertTrue("Higher usageRatePct players should outscore lowest usage players ($topUsageAvg vs $lowUsageAvg)", topUsageAvg >= lowUsageAvg)
     }
 }

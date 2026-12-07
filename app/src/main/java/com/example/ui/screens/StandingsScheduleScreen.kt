@@ -339,10 +339,28 @@ fun StandingsScheduleScreen(
             }
         }
 
+        if (uiState.worldChampionshipState.isIntercontinentalEnabled || uiState.seasonPhase == SeasonPhase.PLAYOFFS) {
+            item(key = "standings_world_championship_config") {
+                com.example.ui.components.WorldChampionshipConfigCard(
+                    worldState = uiState.worldChampionshipState,
+                    onSelectFormat = { fmt -> viewModel.selectWorldChampionshipFormat(fmt) },
+                    onSelectBroadcastTimeZone = { tz -> viewModel.selectGlobalBroadcastTimeZone(tz) },
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+            }
+        }
+
         if (uiState.playoffMatches.isNotEmpty() || uiState.playoffSystemState.activeSeries.isNotEmpty()) {
             item {
+                val bracketTitle = if (uiState.worldChampionshipState.isIntercontinentalEnabled &&
+                    uiState.worldChampionshipState.stage != com.example.model.WorldChampionshipStage.INACTIVE
+                ) {
+                    "World Championship • ${uiState.worldChampionshipState.stage.label} • ${uiState.worldChampionshipState.selectedFormat.shortBadge}"
+                } else {
+                    "Championship Playoff Bracket • ${uiState.playoffSystemState.seriesFormat.shortBadge}"
+                }
                 SectionHeader(
-                    title = "Championship Playoff Bracket • ${uiState.playoffSystemState.seriesFormat.shortBadge}",
+                    title = bracketTitle,
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }

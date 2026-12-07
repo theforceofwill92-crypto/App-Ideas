@@ -135,6 +135,20 @@ data class ConferenceRuleProfile(
     val tempoTag: String
 )
 
+enum class SeriesHomePattern(
+    val code: String,
+    val description: String
+) {
+    PATTERN_2_2_1_1_1(
+        code = "2-2-1-1-1",
+        description = "Higher Seed hosts Games 1, 2, 5, 7 • Lower Seed hosts Games 3, 4, 6"
+    ),
+    PATTERN_2_3_2(
+        code = "2-3-2",
+        description = "Higher Seed hosts Games 1, 2, 6, 7 • Lower Seed hosts Games 3, 4, 5 (Intercontinental Travel Saver)"
+    )
+}
+
 data class PlayoffSeriesState(
     val seriesId: String,
     val roundName: String,
@@ -151,10 +165,14 @@ data class PlayoffSeriesState(
     val loserTeamId: String? = null,
     val game7JackpotTriggered: Boolean = false,
     val totalHomeGateMillions: Long = 0L,
-    val gameMatchIds: List<String> = emptyList()
+    val gameMatchIds: List<String> = emptyList(),
+    val homePattern: SeriesHomePattern = SeriesHomePattern.PATTERN_2_2_1_1_1
 ) {
     val isHigherSeedHomeNext: Boolean
-        get() = PlayoffSystemEngine.isHigherSeedHome(nextGameNumber)
+        get() = when (homePattern) {
+            SeriesHomePattern.PATTERN_2_2_1_1_1 -> PlayoffSystemEngine.isHigherSeedHome(nextGameNumber)
+            SeriesHomePattern.PATTERN_2_3_2 -> WorldChampionshipEngine.isHigherSeedHome232(nextGameNumber)
+        }
 
     val currentHomeTeamId: String
         get() = if (isHigherSeedHomeNext) higherSeedId else lowerSeedId
@@ -790,7 +808,8 @@ object PlayoffSystemEngine {
         cities: List<MarketCity>,
         ruleBook: LeagueRuleBook,
         playoffSystemState: PlayoffSystemState,
-        allFranchises: List<Franchise>
+        allFranchises: List<Franchise>,
+        homePattern: SeriesHomePattern = SeriesHomePattern.PATTERN_2_2_1_1_1
     ): Pair<List<PlayoffSeriesState>, List<GameMatch>> {
         val seriesList = mutableListOf<PlayoffSeriesState>()
         val openingGames = mutableListOf<GameMatch>()
@@ -802,7 +821,7 @@ object PlayoffSystemEngine {
             val rawGame = GameMatch(
                 id = gameId,
                 week = week,
-                homeTeamId = higherSeed.id, // Game 1 of 2-2-1-1-1 is Higher Seed Home
+                homeTeamId = higherSeed.id, // Game 1 is Higher Seed Home in both 2-2-1-1-1 and 2-3-2
                 awayTeamId = lowerSeed.id,
                 roundName = "$roundName • Game 1",
                 seriesId = seriesId,
@@ -823,7 +842,8 @@ object PlayoffSystemEngine {
                     lowerSeedWins = 0,
                     nextGameNumber = 1,
                     isComplete = false,
-                    gameMatchIds = listOf(gameId)
+                    gameMatchIds = listOf(gameId),
+                    homePattern = homePattern
                 )
             )
         }
@@ -873,18 +893,20 @@ object PlayoffSystemEngine {
 
     /**
      * Accumulates teamFatigue on every team participating in a Best-of-7 game
-     * (+6 base short-rest playoff wear, +2 on travel venue switches; idle teams waiting on another series recover -6).
+     * (+6 base short-rest playoff wear, +2/+4 on travel venue switches; idle teams waiting on another series recover -6).
      */
     fun applyBestOf7GameFatigue(
         franchises: List<Franchise>,
         playedMatches: List<GameMatch>,
-        mismatchedTeamIds: Set<String> = emptySet()
+        mismatchedTeamIds: Set<String> = emptySet(),
+        seriesList: List<PlayoffSeriesState> = emptyList()
     ): List<Franchise> {
         val playedByTeam = mutableMapOf<String, GameMatch>()
         playedMatches.filter { it.isPlayed }.forEach { m ->
             playedByTeam[m.homeTeamId] = m
             playedByTeam[m.awayTeamId] = m
         }
+        val seriesById = seriesList.associateBy { it.seriesId }
         return franchises.map { team ->
             val match = playedByTeam[team.id]
             if (match == null) {
@@ -892,7 +914,11 @@ object PlayoffSystemEngine {
                 team.copy(fatigue = (team.fatigue - 6).coerceIn(0, 100))
             } else {
                 val gameNum = match.seriesGameNumber ?: 1
-                val venueSwitchTravel = if (gameNum in listOf(3, 5, 6, 7)) 2 else 0
+                val pattern = match.seriesId?.let { seriesById[it]?.homePattern } ?: SeriesHomePattern.PATTERN_2_2_1_1_1
+                val venueSwitchTravel = when (pattern) {
+                    SeriesHomePattern.PATTERN_2_3_2 -> if (gameNum in listOf(3, 6)) 4 else 0
+                    SeriesHomePattern.PATTERN_2_2_1_1_1 -> if (gameNum in listOf(3, 5, 6, 7)) 2 else 0
+                }
                 val coachAdj = when (team.headCoach.effectiveScheme) {
                     CoachingScheme.GRIND_IT_OUT -> -1
                     CoachingScheme.HARDLINER -> 3

@@ -39,6 +39,7 @@ import com.example.model.MarketViabilityGrade
 import com.example.model.OwnerArchetype
 import com.example.model.OwnerGovernanceEngine
 import com.example.model.OwnershipType
+import com.example.model.TravelFatigueMarketEngine
 import com.example.data.InitialLeagueData
 import com.example.ui.components.FranchiseIdentityCustomizer
 import com.example.ui.components.ProgressBarWithLabel
@@ -1696,16 +1697,31 @@ fun MarketsScreen(
         val openCandidates = allCities.filter { !it.hasFranchise }
         val isPoolFull = openCandidates.size >= MAX_OPEN_EXPANSION_CANDIDATES
 
-        var prospectFilter by remember { mutableStateOf(0) } // 0: All, 1: National (USA), 2: International, 3: Prime (A+), 4: Emerging/Speculative
+        var prospectFilter by remember { mutableStateOf(0) } // 0: All, 1: National (USA), 2: International, 3: Prime (A+), 4: Emerging/Speculative, 5: North America, 6: Europe, 7: South America, 8: Asia-Oceania
+        var prospectSearchQuery by remember { mutableStateOf("") }
         var selectedReplacementCityId by remember { mutableStateOf(openCandidates.firstOrNull()?.id) }
 
-        val filteredProspects = remember(prospectiveCatalog, prospectFilter) {
-            when (prospectFilter) {
+        val filteredProspects = remember(prospectiveCatalog, prospectFilter, prospectSearchQuery) {
+            val categoryFiltered = when (prospectFilter) {
                 1 -> prospectiveCatalog.filter { !it.isInternational }
                 2 -> prospectiveCatalog.filter { it.isInternational }
                 3 -> prospectiveCatalog.filter { it.overallViabilityScore >= 80 }
                 4 -> prospectiveCatalog.filter { it.overallViabilityScore < 60 }
+                5 -> prospectiveCatalog.filter { it.continentBloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA }
+                6 -> prospectiveCatalog.filter { it.continentBloc == TravelFatigueMarketEngine.CONTINENT_EUROPE }
+                7 -> prospectiveCatalog.filter { it.continentBloc == TravelFatigueMarketEngine.CONTINENT_SOUTH_AMERICA }
+                8 -> prospectiveCatalog.filter { it.continentBloc == TravelFatigueMarketEngine.CONTINENT_ASIA_OCEANIA }
                 else -> prospectiveCatalog
+            }
+            val query = prospectSearchQuery.trim()
+            if (query.isEmpty()) {
+                categoryFiltered
+            } else {
+                categoryFiltered.filter {
+                    it.name.contains(query, ignoreCase = true) ||
+                        it.country.contains(query, ignoreCase = true) ||
+                        it.region.contains(query, ignoreCase = true)
+                }
             }
         }
 
@@ -1748,7 +1764,9 @@ fun MarketsScreen(
 
                         IconButton(
                             onClick = { showScoutingDialog = false },
-                            modifier = Modifier.testTag("btn_close_scouting_dialog")
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_close_scouting_dialog")
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Close dialog")
                         }
@@ -1813,17 +1831,57 @@ fun MarketsScreen(
                         }
                     }
 
+                    // Search Bar
+                    OutlinedTextField(
+                        value = prospectSearchQuery,
+                        onValueChange = { prospectSearchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .testTag("input_prospect_search"),
+                        singleLine = true,
+                        placeholder = { Text("Search city, country, or region...", fontSize = 12.sp) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search markets",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (prospectSearchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { prospectSearchQuery = "" },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_clear_prospect_search")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Clear,
+                                        contentDescription = "Clear search",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
                     // Prospect Filter Chips
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(vertical = 4.dp)
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .testTag("prospect_filter_chips_row")
                     ) {
                         item {
                             FilterChip(
                                 selected = prospectFilter == 0,
                                 onClick = { prospectFilter = 0 },
                                 label = { Text("All (${prospectiveCatalog.size})", fontSize = 11.sp) },
-                                modifier = Modifier.testTag("filter_prospect_all")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_all")
                             )
                         }
                         item {
@@ -1831,7 +1889,9 @@ fun MarketsScreen(
                                 selected = prospectFilter == 1,
                                 onClick = { prospectFilter = 1 },
                                 label = { Text("National (USA)", fontSize = 11.sp) },
-                                modifier = Modifier.testTag("filter_prospect_national")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_national")
                             )
                         }
                         item {
@@ -1839,7 +1899,49 @@ fun MarketsScreen(
                                 selected = prospectFilter == 2,
                                 onClick = { prospectFilter = 2 },
                                 label = { Text("International", fontSize = 11.sp) },
-                                modifier = Modifier.testTag("filter_prospect_intl")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_intl")
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = prospectFilter == 5,
+                                onClick = { prospectFilter = 5 },
+                                label = { Text("North America", fontSize = 11.sp) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_na")
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = prospectFilter == 6,
+                                onClick = { prospectFilter = 6 },
+                                label = { Text("Europe", fontSize = 11.sp) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_europe")
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = prospectFilter == 7,
+                                onClick = { prospectFilter = 7 },
+                                label = { Text("South America", fontSize = 11.sp) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_sa")
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = prospectFilter == 8,
+                                onClick = { prospectFilter = 8 },
+                                label = { Text("Asia-Oceania", fontSize = 11.sp) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_asia")
                             )
                         }
                         item {
@@ -1847,7 +1949,9 @@ fun MarketsScreen(
                                 selected = prospectFilter == 3,
                                 onClick = { prospectFilter = 3 },
                                 label = { Text("Prime (A+)", fontSize = 11.sp) },
-                                modifier = Modifier.testTag("filter_prospect_prime")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_prime")
                             )
                         }
                         item {
@@ -1855,7 +1959,9 @@ fun MarketsScreen(
                                 selected = prospectFilter == 4,
                                 onClick = { prospectFilter = 4 },
                                 label = { Text("Emerging (B/C)", fontSize = 11.sp) },
-                                modifier = Modifier.testTag("filter_prospect_emerging")
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("filter_prospect_emerging")
                             )
                         }
                     }
@@ -1869,7 +1975,43 @@ fun MarketsScreen(
                             .testTag("prospects_list"),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(filteredProspects) { prospect ->
+                        if (filteredProspects.isEmpty()) {
+                            item {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp)
+                                        .testTag("prospects_empty_state")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "No prospective markets match your filter.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        TextButton(
+                                            onClick = {
+                                                prospectFilter = 0
+                                                prospectSearchQuery = ""
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("btn_reset_prospect_filters")
+                                        ) {
+                                            Text("Reset Filters", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        items(filteredProspects, key = { it.id }) { prospect ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1968,8 +2110,9 @@ fun MarketsScreen(
                                         ),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
                                             .testTag("btn_admit_market_${prospect.id}")
-                                            .height(38.dp)
+                                            .heightIn(min = 48.dp)
                                     ) {
                                         Text(
                                             text = if (isPoolFull) "Replace Selected & Admit" else "Admit to Active Candidates",

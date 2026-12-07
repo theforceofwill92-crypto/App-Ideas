@@ -367,15 +367,17 @@ object LeagueReceivershipEngine {
         if (state.activeTakeoverCrisis != null || state.activeSaleAuction != null || state.activeTribunal != null || state.hasActiveReceivership) {
             return state to null
         }
-        val smallOrHighRisk = franchises
-            .filter { !it.isLeagueOwned }
-            .filter { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL || it.ownerScandalRisk >= 45 }
-        if (smallOrHighRisk.isEmpty()) return state to null
+        val highRiskCandidates = franchises
+            .filter { !it.isLeagueOwned && it.ownerScandalRisk >= 45 }
+        if (highRiskCandidates.isEmpty()) return state to null
 
-        val highestRisk = smallOrHighRisk.maxByOrNull { it.ownerScandalRisk } ?: return state to null
+        val highestRisk = highRiskCandidates
+            .maxByOrNull {
+                it.ownerScandalRisk + if (it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL) 10 else 0
+            } ?: return state to null
         val triggerChance = when {
-            highestRisk.ownerScandalRisk >= 50 -> 14
-            weekNumber in 4..12 -> 4
+            highestRisk.ownerScandalRisk >= 55 -> 14
+            weekNumber in 4..12 -> 6
             else -> 0
         }
         if (triggerChance <= 0 || random.nextInt(100) >= triggerChance) return state to null

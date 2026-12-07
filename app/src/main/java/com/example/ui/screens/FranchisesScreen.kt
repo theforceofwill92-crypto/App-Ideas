@@ -34,6 +34,7 @@ import com.example.model.FranchiseIdentityEngine
 import com.example.model.FranchiseMarketingCampaignType
 import com.example.model.FreeAgencyEngine
 import com.example.model.MarketCity
+import com.example.model.RosterPlayer
 import com.example.model.TeamReputationEngine
 import com.example.model.TravelFatigueMarketEngine
 import com.example.model.calculateFinancialStatement
@@ -629,6 +630,72 @@ fun FranchisesScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     HeadCoachSummaryStrip(franchise = franchise)
+
+                    val franchiseStars = remember(franchise.roster) {
+                        franchise.roster
+                            .filter { !it.isRetired }
+                            .sortedWith(compareByDescending<RosterPlayer> { it.overallRating }.thenBy { it.depthOrder })
+                            .take(2)
+                    }
+                    if (franchiseStars.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            franchiseStars.forEach { star ->
+                                val isFlightRisk = star.morale < 40
+                                Surface(
+                                    color = if (isFlightRisk) CrimsonAlert.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (isFlightRisk) CrimsonAlert else GoldPrimary.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { viewModel.openPlayerCareerModal(star.id, star.name) }
+                                        .testTag("btn_franchise_star_career_${star.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = star.name,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Black,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (isFlightRisk) {
+                                                    "${star.position} • Morale ${star.morale} (RISK)"
+                                                } else {
+                                                    "${star.position} • ${star.overallRating} OVR • M${star.morale}"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 9.sp,
+                                                color = if (isFlightRisk) CrimsonAlert else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = "View ${star.name} Career Card",
+                                            tint = if (isFlightRisk) CrimsonAlert else GoldPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
 

@@ -543,9 +543,12 @@ object RealignmentPlayoffEngine {
     ): Boolean {
         val bloc = team.resolvedContinentBloc
         val normRegion = TravelFatigueMarketEngine.normalizeRegion(
-            rawRegion = team.region,
+            rawRegion = if (bloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA &&
+                team.region.equals(TravelFatigueMarketEngine.REGION_INTERNATIONAL, ignoreCase = true)
+            ) null else team.region,
             cityName = team.cityName,
-            conference = team.conference
+            conference = if (bloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA) Conference.EASTERN else team.conference,
+            isInternationalHint = false
         )
         if (bloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA) {
             // Overseas Conferences are strictly for continentBloc != 'NorthAmerica'
@@ -684,15 +687,21 @@ object RealignmentPlayoffEngine {
                 legacyDivision = team.division
             )
         }
+        val isNa = team.resolvedContinentBloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA
+        val candidateDivisions = if (isNa) {
+            divisions.filter { !it.conference.isContinentalInternational }.ifEmpty { divisions }
+        } else {
+            divisions
+        }
         val (idealConf, idealLegacyDiv) = InitialLeagueData.getGeographicAlignment(
             cityName = team.cityName,
             enabledConferences = enabledConferences,
-            enabledDivisions = divisions.map { it.legacyDivision }.toSet()
+            enabledDivisions = candidateDivisions.map { it.legacyDivision }.toSet()
         )
-        val nonMismatched = divisions.filter {
+        val nonMismatched = candidateDivisions.filter {
             !isTeamGeographicallyMismatched(team, it, enabledConferences, franchises)
         }
-        val pool = nonMismatched.ifEmpty { divisions }
+        val pool = nonMismatched.ifEmpty { candidateDivisions }
 
         // Keep historic rivals together whenever a non-mismatched division holds their rival
         val partnerIds = rivalries.filter { isHistoricRivalry(it) && it.involves(team.id) }
@@ -712,7 +721,7 @@ object RealignmentPlayoffEngine {
                 { -currentAssignments.values.count { assigned -> assigned.id == it.id } },
                 { -it.id.hashCode() }
             )
-        ) ?: divisions.first()
+        ) ?: candidateDivisions.first()
     }
 
     fun autoAlignByGeography(
@@ -741,11 +750,23 @@ object RealignmentPlayoffEngine {
         }
         return franchises.map { team ->
             val div = assignments[team.id] ?: divisions.first()
+            val bloc = team.resolvedContinentBloc
+            val normalizedRegion = if (bloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA) {
+                TravelFatigueMarketEngine.normalizeRegion(
+                    rawRegion = team.region.takeUnless { it.equals(TravelFatigueMarketEngine.REGION_INTERNATIONAL, ignoreCase = true) },
+                    cityName = team.cityName,
+                    conference = div.conference,
+                    isInternationalHint = false
+                )
+            } else {
+                team.region
+            }
             team.copy(
                 divisionId = div.id,
                 division = div.legacyDivision,
                 conference = div.conference,
-                continentBloc = team.resolvedContinentBloc,
+                region = normalizedRegion,
+                continentBloc = bloc,
                 timeZoneBelt = team.resolvedTimeZoneBelt
             )
         }
@@ -780,11 +801,23 @@ object RealignmentPlayoffEngine {
         }
         return franchises.map { team ->
             val div = validAssignments[team.id] ?: divisions.first()
+            val bloc = team.resolvedContinentBloc
+            val normalizedRegion = if (bloc == TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA) {
+                TravelFatigueMarketEngine.normalizeRegion(
+                    rawRegion = team.region.takeUnless { it.equals(TravelFatigueMarketEngine.REGION_INTERNATIONAL, ignoreCase = true) },
+                    cityName = team.cityName,
+                    conference = div.conference,
+                    isInternationalHint = false
+                )
+            } else {
+                team.region
+            }
             team.copy(
                 divisionId = div.id,
                 division = div.legacyDivision,
                 conference = div.conference,
-                continentBloc = team.resolvedContinentBloc,
+                region = normalizedRegion,
+                continentBloc = bloc,
                 timeZoneBelt = team.resolvedTimeZoneBelt
             )
         }

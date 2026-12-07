@@ -229,6 +229,64 @@ data class GenerationalPoachResolutionOutcome(
     val retainedPlayerId: String? = null
 )
 
+enum class FlightRiskTriggerSource(val label: String, val badgeTag: String) {
+    FINE("Disciplinary Fine", "FINE TRIGGERED"),
+    GEAR_BAN("Strict Gear Ban", "GEAR BAN TRIGGERED"),
+    SHORT_REST_FLEX("Short-Rest Broadcast Flex", "SHORT-REST FLEX")
+}
+
+data class StarFlightRiskAlert(
+    val id: String,
+    val playerId: String,
+    val playerName: String,
+    val position: String,
+    val overallRating: Int,
+    val age: Int,
+    val morale: Int,
+    val franchiseId: String,
+    val franchiseName: String,
+    val triggerSource: FlightRiskTriggerSource,
+    val triggerSummary: String,
+    val rivalOfferMillions: Long,
+    val interventionCostMillions: Long,
+    val weeksUntilDefection: Int = 1,
+    val seasonYear: Int,
+    val weekNumber: Int
+) {
+    val headline: String
+        get() = "FLIGHT RISK ALERT: $playerName ($overallRating OVR, $morale Morale)"
+}
+
+data class FlightRiskImpactResult(
+    val updatedFranchises: List<Franchise>,
+    val updatedRivalLeague: RivalLeague,
+    val newlyFlaggedAlerts: List<StarFlightRiskAlert>,
+    val headlines: List<String>
+)
+
+data class FlightRiskInterventionOutcome(
+    val success: Boolean,
+    val intervened: Boolean,
+    val message: String,
+    val updatedFranchises: List<Franchise>,
+    val updatedRivalLeague: RivalLeague,
+    val updatedPlayerCareers: Map<String, PlayerCareerProfile>,
+    val cashDeltaMillions: Long = 0L,
+    val unionSatisfactionDelta: Int = 0,
+    val ownerApprovalDelta: Int = 0,
+    val fanSentimentDelta: Int = 0,
+    val headline: String
+)
+
+data class FlightRiskWeeklyTickOutcome(
+    val updatedFranchises: List<Franchise>,
+    val updatedRivalLeague: RivalLeague,
+    val updatedPlayerCareers: Map<String, PlayerCareerProfile>,
+    val defectedPlayers: List<FreeAgentPlayer>,
+    val newlyFlaggedAlerts: List<StarFlightRiskAlert> = emptyList(),
+    val headlines: List<String>
+)
+
 data class RivalLeague(
     val isActive: Boolean = true,
     val name: String = "Apex Rogue Association",
@@ -250,6 +308,7 @@ data class RivalLeague(
     val dualCircuitTruceActive: Boolean = false,
     val activeGenerationalPoachAttempt: GenerationalRivalPoachAttempt? = null,
     val resolvedGenerationalPoachIds: Set<String> = emptySet(),
+    val activeFlightRiskAlerts: List<StarFlightRiskAlert> = emptyList(),
     val lastOffseasonPoachSummary: String = "Breakaway investors scouting high-rated free agents ahead of offseason.",
     val lastActionFeedback: String = "Monitoring insurgent league capitalization and broadcast buzz.",
     val historyLog: List<String> = emptyList()
@@ -1381,6 +1440,7 @@ object RivalLeagueEngine {
             activeAbsorptionNegotiation = null,
             lastMergerOutcomeType = outcomeType,
             dualCircuitTruceActive = outcomeType == HistoricalMergerOutcomeType.MLB_DUAL_CIRCUIT_TRUCE,
+            activeFlightRiskAlerts = emptyList(),
             lastOffseasonPoachSummary = headline,
             lastActionFeedback = headline,
             historyLog = (listOf(headline) + rivalLeague.historyLog).take(16)
@@ -1426,6 +1486,7 @@ object RivalLeagueEngine {
             poachedPlayers = emptyList(),
             activeAbsorptionNegotiation = null,
             activeGenerationalPoachAttempt = null,
+            activeFlightRiskAlerts = emptyList(),
             lastOffseasonPoachSummary = reasonHeadline,
             lastActionFeedback = reasonHeadline,
             historyLog = (listOf(reasonHeadline) + rivalLeague.historyLog).take(16)
@@ -1650,6 +1711,437 @@ object RivalLeagueEngine {
             defectionMilestone = milestone,
             retainedTeamId = null,
             retainedPlayerId = attempt.prospectOrPlayerId
+        )
+    }
+
+    const val FLIGHT_RISK_MORALE_THRESHOLD = 40
+
+    fun applyStarMoraleImpact(
+        franchises: List<Franchise>,
+        rivalLeague: RivalLeague,
+        targetPlayerIds: Set<String> = emptySet(),
+        targetPlayerNames: Set<String> = emptySet(),
+        targetFranchiseIds: Set<String> = emptySet(),
+        moraleDelta: Int,
+        triggerSource: FlightRiskTriggerSource,
+        triggerSummary: String,
+        seasonYear: Int,
+        weekNumber: Int
+    ): FlightRiskImpactResult {
+        if (franchises.isEmpty() || moraleDelta == 0) {
+            return FlightRiskImpactResult(franchises, rivalLeague, emptyList(), emptyList())
+        }
+        val normalizedNames = targetPlayerNames.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val matchExplicitPlayers = targetPlayerIds.isNotEmpty() || normalizedNames.isNotEmpty()
+        val touchedPlayerIds = mutableSetOf<String>()
+
+        val updatedFranchises = franchises.map { team ->
+            val teamTargeted = targetFranchiseIds.isEmpty() || team.id in targetFranchiseIds
+            if (!teamTargeted && !matchExplicitPlayers) {
+                team
+            } else {
+                val topTeamStarIds = if (!matchExplicitPlayers && team.id in targetFranchiseIds) {
+                    team.roster
+                        .filter { !it.isRetired }
+                        .sortedByDescending { it.overallRating }
+                        .take(1)
+                        .map { it.id }
+                        .toSet()
+                } else {
+                    emptySet()
+                }
+
+                var changed = false
+                val updatedRoster = team.roster.map { player ->
+                    val playerMatches = when {
+                        matchExplicitPlayers -> {
+                            (player.id in targetPlayerIds || player.name.trim().lowercase() in normalizedNames) &&
+                                (targetFranchiseIds.isEmpty() || team.id in targetFranchiseIds)
+                        }
+                        team.id in targetFranchiseIds -> player.id in topTeamStarIds
+                        else -> false
+                    }
+                    if (playerMatches && !player.isRetired) {
+                        val nextMorale = (player.morale + moraleDelta).coerceIn(0, 100)
+                        changed = true
+                        touchedPlayerIds.add(player.id)
+                        player.copy(morale = nextMorale)
+                    } else {
+                        player
+                    }
+                }
+                if (changed) team.copy(roster = updatedRoster) else team
+            }
+        }
+
+        if (!rivalLeague.isActive) {
+            return FlightRiskImpactResult(updatedFranchises, rivalLeague, emptyList(), emptyList())
+        }
+
+        val existingByPlayerId = rivalLeague.activeFlightRiskAlerts.associateBy { it.playerId }.toMutableMap()
+        val newlyFlagged = mutableListOf<StarFlightRiskAlert>()
+        val headlines = mutableListOf<String>()
+
+        updatedFranchises.forEach { team ->
+            val topTwoIds = team.roster.filter { !it.isRetired }
+                .sortedByDescending { it.overallRating }
+                .take(2)
+                .map { it.id }
+                .toSet()
+            team.roster.forEach { player ->
+                val isStar = !player.isRetired && (player.overallRating >= 80 || player.id in topTwoIds)
+                if (isStar && player.morale < FLIGHT_RISK_MORALE_THRESHOLD) {
+                    val existing = existingByPlayerId[player.id]
+                    if (existing == null) {
+                        val rivalOffer = (player.salaryMillions * 1.35).roundToLong().coerceIn(22L, 48L)
+                        val interventionCost = (5L + (player.overallRating - 78).coerceAtLeast(0) / 3).coerceIn(5L, 12L)
+                        val alert = StarFlightRiskAlert(
+                            id = "flight_risk_${player.id}_y${seasonYear}_w$weekNumber",
+                            playerId = player.id,
+                            playerName = player.name,
+                            position = player.position,
+                            overallRating = player.overallRating,
+                            age = player.age,
+                            morale = player.morale,
+                            franchiseId = team.id,
+                            franchiseName = team.teamFullName,
+                            triggerSource = triggerSource,
+                            triggerSummary = triggerSummary,
+                            rivalOfferMillions = rivalOffer,
+                            interventionCostMillions = interventionCost,
+                            weeksUntilDefection = 1,
+                            seasonYear = seasonYear,
+                            weekNumber = weekNumber
+                        )
+                        existingByPlayerId[player.id] = alert
+                        newlyFlagged.add(alert)
+                        headlines.add("FLIGHT RISK ALERT: ${team.teamFullName} star ${player.name} (${player.overallRating} OVR) hit ${player.morale} morale after ${triggerSource.label} — ${rivalLeague.name} preparing \$${rivalOffer}M/yr poach unless intervened!")
+                    } else if (player.id in touchedPlayerIds) {
+                        existingByPlayerId[player.id] = existing.copy(
+                            morale = player.morale,
+                            triggerSource = triggerSource,
+                            triggerSummary = triggerSummary
+                        )
+                    }
+                }
+            }
+        }
+
+        val updatedRival = if (newlyFlagged.isNotEmpty() || existingByPlayerId.values.toList() != rivalLeague.activeFlightRiskAlerts) {
+            val combinedAlerts = existingByPlayerId.values.toList()
+            val topHeadline = headlines.firstOrNull() ?: rivalLeague.lastActionFeedback
+            rivalLeague.copy(
+                activeFlightRiskAlerts = combinedAlerts,
+                lastActionFeedback = topHeadline,
+                historyLog = (headlines + rivalLeague.historyLog).take(16)
+            )
+        } else {
+            rivalLeague
+        }
+
+        return FlightRiskImpactResult(
+            updatedFranchises = updatedFranchises,
+            updatedRivalLeague = updatedRival,
+            newlyFlaggedAlerts = newlyFlagged,
+            headlines = headlines
+        )
+    }
+
+    fun interveneFlightRisk(
+        rivalLeague: RivalLeague,
+        alertId: String,
+        retainWithIntervention: Boolean,
+        currentCashMillions: Long,
+        franchises: List<Franchise>,
+        playerCareers: Map<String, PlayerCareerProfile>,
+        seasonYear: Int
+    ): FlightRiskInterventionOutcome {
+        val alert = rivalLeague.activeFlightRiskAlerts.firstOrNull { it.id == alertId || it.playerId == alertId }
+            ?: return FlightRiskInterventionOutcome(
+                success = false,
+                intervened = false,
+                message = "Flight Risk alert is no longer active.",
+                updatedFranchises = franchises,
+                updatedRivalLeague = rivalLeague,
+                updatedPlayerCareers = playerCareers,
+                headline = "Flight Risk alert already resolved."
+            )
+
+        val remainingAlerts = rivalLeague.activeFlightRiskAlerts.filterNot { it.id == alert.id }
+
+        if (retainWithIntervention) {
+            val useCashSummit = currentCashMillions >= alert.interventionCostMillions
+            val cashSpent = if (useCashSummit) alert.interventionCostMillions else 0L
+            val ownerDelta = if (useCashSummit) 1 else -3
+            val unionDelta = if (useCashSummit) 4 else 2
+            val fanDelta = 2
+
+            val updatedFranchises = franchises.map { team ->
+                if (team.id != alert.franchiseId && team.roster.none { it.id == alert.playerId }) {
+                    team
+                } else {
+                    team.copy(
+                        roster = team.roster.map { rp ->
+                            if (rp.id == alert.playerId) {
+                                rp.copy(morale = maxOf(rp.morale + 32, 68).coerceIn(65, 92))
+                            } else rp
+                        }
+                    )
+                }
+            }
+            val msg = if (useCashSummit) {
+                "FLIGHT RISK DEFUSED: Commissioner funded a \$${cashSpent}M Star Peace Summit — ${alert.playerName} morale restored and remains with ${alert.franchiseName}!"
+            } else {
+                "FLIGHT RISK DEFUSED: Commissioner brokered an emergency Union Conciliation Pact — ${alert.playerName} stays with ${alert.franchiseName} (-3 Owner Approval)."
+            }
+            val updatedRival = rivalLeague.copy(
+                hype = (rivalLeague.hype - 3).coerceIn(10, 100),
+                activeFlightRiskAlerts = remainingAlerts,
+                lastActionFeedback = msg,
+                historyLog = (listOf(msg) + rivalLeague.historyLog).take(16)
+            )
+            return FlightRiskInterventionOutcome(
+                success = true,
+                intervened = true,
+                message = msg,
+                updatedFranchises = updatedFranchises,
+                updatedRivalLeague = updatedRival,
+                updatedPlayerCareers = playerCareers,
+                cashDeltaMillions = -cashSpent,
+                unionSatisfactionDelta = unionDelta,
+                ownerApprovalDelta = ownerDelta,
+                fanSentimentDelta = fanDelta,
+                headline = msg
+            )
+        }
+
+        // Defection chosen (or un-intervened walkout)
+        val defection = executeSingleFlightRiskDefection(
+            alert = alert,
+            rivalLeague = rivalLeague.copy(activeFlightRiskAlerts = remainingAlerts),
+            franchises = franchises,
+            playerCareers = playerCareers,
+            seasonYear = seasonYear
+        )
+        return FlightRiskInterventionOutcome(
+            success = true,
+            intervened = false,
+            message = defection.headline,
+            updatedFranchises = defection.updatedFranchises,
+            updatedRivalLeague = defection.updatedRivalLeague,
+            updatedPlayerCareers = defection.updatedPlayerCareers,
+            cashDeltaMillions = 0L,
+            unionSatisfactionDelta = 2,
+            ownerApprovalDelta = -5,
+            fanSentimentDelta = -6,
+            headline = defection.headline
+        )
+    }
+
+    fun processPendingFlightRiskDefections(
+        rivalLeague: RivalLeague,
+        franchises: List<Franchise>,
+        playerCareers: Map<String, PlayerCareerProfile>,
+        seasonYear: Int,
+        weekNumber: Int
+    ): FlightRiskWeeklyTickOutcome {
+        if (!rivalLeague.isActive) {
+            return FlightRiskWeeklyTickOutcome(
+                updatedFranchises = franchises,
+                updatedRivalLeague = if (rivalLeague.activeFlightRiskAlerts.isEmpty()) rivalLeague else rivalLeague.copy(activeFlightRiskAlerts = emptyList()),
+                updatedPlayerCareers = playerCareers,
+                defectedPlayers = emptyList(),
+                headlines = emptyList()
+            )
+        }
+
+        var workingFranchises = franchises
+        var workingRival = rivalLeague
+        var workingCareers = playerCareers
+        val defectedPlayers = mutableListOf<FreeAgentPlayer>()
+        val headlines = mutableListOf<String>()
+        val survivingAlerts = mutableListOf<StarFlightRiskAlert>()
+
+        rivalLeague.activeFlightRiskAlerts.forEach { alert ->
+            val ownerTeam = workingFranchises.firstOrNull { team -> team.roster.any { it.id == alert.playerId } }
+            val livePlayer = ownerTeam?.roster?.firstOrNull { it.id == alert.playerId }
+            if (ownerTeam == null || livePlayer == null || livePlayer.isRetired || livePlayer.morale >= FLIGHT_RISK_MORALE_THRESHOLD) {
+                // Player left, retired, or already recovered morale >= 40
+            } else {
+                val nextCountdown = alert.weeksUntilDefection - 1
+                if (nextCountdown <= 0) {
+                    val outcome = executeSingleFlightRiskDefection(
+                        alert = alert.copy(morale = livePlayer.morale, franchiseId = ownerTeam.id, franchiseName = ownerTeam.teamFullName),
+                        rivalLeague = workingRival,
+                        franchises = workingFranchises,
+                        playerCareers = workingCareers,
+                        seasonYear = seasonYear
+                    )
+                    workingFranchises = outcome.updatedFranchises
+                    workingRival = outcome.updatedRivalLeague
+                    workingCareers = outcome.updatedPlayerCareers
+                    defectedPlayers.add(outcome.defectedPlayer)
+                    headlines.add(outcome.headline)
+                } else {
+                    survivingAlerts.add(alert.copy(morale = livePlayer.morale, weeksUntilDefection = nextCountdown))
+                }
+            }
+        }
+
+        val flaggedIds = survivingAlerts.map { it.playerId }.toSet()
+        val defectedIds = defectedPlayers.map { it.id }.toSet()
+        val newlyFlagged = mutableListOf<StarFlightRiskAlert>()
+
+        // Catch any unflagged < 40 morale stars who were not yet alerted
+        workingFranchises.forEach { team ->
+            val topTwoIds = team.roster.filter { !it.isRetired }
+                .sortedByDescending { it.overallRating }
+                .take(2)
+                .map { it.id }
+                .toSet()
+            team.roster.forEach { player ->
+                val isStar = !player.isRetired && (player.overallRating >= 80 || player.id in topTwoIds)
+                if (isStar && player.morale < FLIGHT_RISK_MORALE_THRESHOLD && player.id !in flaggedIds && player.id !in defectedIds) {
+                    val rivalOffer = (player.salaryMillions * 1.35).roundToLong().coerceIn(22L, 48L)
+                    val interventionCost = (5L + (player.overallRating - 78).coerceAtLeast(0) / 3).coerceIn(5L, 12L)
+                    val newAlert = StarFlightRiskAlert(
+                        id = "flight_risk_${player.id}_y${seasonYear}_w$weekNumber",
+                        playerId = player.id,
+                        playerName = player.name,
+                        position = player.position,
+                        overallRating = player.overallRating,
+                        age = player.age,
+                        morale = player.morale,
+                        franchiseId = team.id,
+                        franchiseName = team.teamFullName,
+                        triggerSource = FlightRiskTriggerSource.FINE,
+                        triggerSummary = "Sustained star dissatisfaction (Morale ${player.morale}/100)",
+                        rivalOfferMillions = rivalOffer,
+                        interventionCostMillions = interventionCost,
+                        weeksUntilDefection = 1,
+                        seasonYear = seasonYear,
+                        weekNumber = weekNumber
+                    )
+                    survivingAlerts.add(newAlert)
+                    newlyFlagged.add(newAlert)
+                    headlines.add("FLIGHT RISK ALERT: ${team.teamFullName} star ${player.name} (${player.overallRating} OVR, ${player.morale} Morale) is flirting with ${workingRival.name}!")
+                }
+            }
+        }
+
+        workingRival = workingRival.copy(
+            activeFlightRiskAlerts = survivingAlerts.distinctBy { it.playerId }
+        )
+
+        return FlightRiskWeeklyTickOutcome(
+            updatedFranchises = workingFranchises,
+            updatedRivalLeague = workingRival,
+            updatedPlayerCareers = workingCareers,
+            defectedPlayers = defectedPlayers,
+            newlyFlaggedAlerts = newlyFlagged,
+            headlines = headlines
+        )
+    }
+
+    private data class SingleDefectionOutcome(
+        val updatedFranchises: List<Franchise>,
+        val updatedRivalLeague: RivalLeague,
+        val updatedPlayerCareers: Map<String, PlayerCareerProfile>,
+        val defectedPlayer: FreeAgentPlayer,
+        val headline: String
+    )
+
+    private fun executeSingleFlightRiskDefection(
+        alert: StarFlightRiskAlert,
+        rivalLeague: RivalLeague,
+        franchises: List<Franchise>,
+        playerCareers: Map<String, PlayerCareerProfile>,
+        seasonYear: Int
+    ): SingleDefectionOutcome {
+        var matchedPlayer: RosterPlayer? = null
+        var matchedTeamName = alert.franchiseName
+
+        val updatedFranchises = franchises.map { team ->
+            val target = team.roster.firstOrNull { it.id == alert.playerId }
+            if (target == null) {
+                team
+            } else {
+                matchedPlayer = target
+                matchedTeamName = team.teamFullName
+                val remaining = team.roster.filterNot { it.id == target.id }
+                    .mapIndexed { idx, rp -> rp.copy(depthOrder = idx, isStarter = idx < 5) }
+                val topAvg = remaining.sortedByDescending { it.overallRating }.take(5).map { it.overallRating }.average()
+                val refreshedOvr = if (topAvg.isNaN()) team.rosterRating else topAvg.roundToInt().coerceIn(68, 96)
+                team.copy(
+                    roster = remaining,
+                    rosterRating = refreshedOvr,
+                    annualPayrollMillions = remaining.sumOf { it.salaryMillions }.coerceAtLeast(25L)
+                )
+            }
+        }
+
+        val playerOvr = matchedPlayer?.overallRating ?: alert.overallRating
+        val playerAge = matchedPlayer?.age ?: alert.age
+        val playerPos = matchedPlayer?.position ?: alert.position
+        val playerArchetype = matchedPlayer?.archetype ?: "Disgruntled Franchise Star"
+
+        val defectedFa = FreeAgentPlayer(
+            id = alert.playerId,
+            name = alert.playerName,
+            position = playerPos,
+            overallRating = playerOvr,
+            age = playerAge,
+            archetype = playerArchetype,
+            experienceYears = (playerAge - 20).coerceIn(1, 14),
+            askingSalaryMillions = alert.rivalOfferMillions,
+            preferredYears = 3,
+            formerFranchiseName = matchedTeamName,
+            bioTag = "Flight-Risk Defector (${alert.triggerSource.label})"
+        )
+
+        val nextPoached = (listOf(defectedFa) + rivalLeague.poachedPlayers.filterNot { it.id == defectedFa.id })
+        val nextHype = (rivalLeague.hype + 8).coerceIn(10, 100)
+        val spend = (alert.rivalOfferMillions * 0.45).roundToLong().coerceIn(6L, 20L)
+        val nextCapital = (rivalLeague.capital - spend).coerceAtLeast(10L)
+        val msg = "STAR DEFECTION: ${alert.playerName} (${playerOvr} OVR) walked out on $matchedTeamName after ${alert.triggerSource.label} and signed a \$${alert.rivalOfferMillions}M/yr deal with ${rivalLeague.name}!"
+
+        val updatedRival = rivalLeague.copy(
+            capital = nextCapital,
+            hype = nextHype,
+            poachedPlayers = nextPoached,
+            lastPoachedSeasonYear = seasonYear,
+            totalPoachesCount = rivalLeague.totalPoachesCount + 1,
+            activeFlightRiskAlerts = rivalLeague.activeFlightRiskAlerts.filterNot { it.id == alert.id || it.playerId == alert.playerId },
+            lastOffseasonPoachSummary = msg,
+            lastActionFeedback = msg,
+            historyLog = (listOf(msg) + rivalLeague.historyLog).take(16)
+        )
+
+        val milestone = PlayerCareerMilestone(
+            id = "ms_flight_defect_${alert.playerId}_y${seasonYear}_w${alert.weekNumber}",
+            year = seasonYear,
+            week = alert.weekNumber,
+            type = MilestoneType.RIVAL_DEFECTION,
+            title = "Defected to ${rivalLeague.name} (Flight Risk)",
+            detail = "Left $matchedTeamName (${alert.triggerSource.label}, Morale ${alert.morale}) on a \$${alert.rivalOfferMillions}M/yr rival contract.",
+            teamName = "${rivalLeague.name} Select",
+            leagueName = rivalLeague.name
+        )
+        val (careerFranchises, updatedCareers) = PlayerCareerEngine.logMilestone(
+            careers = playerCareers,
+            franchises = updatedFranchises,
+            playerId = alert.playerId,
+            playerName = alert.playerName,
+            milestone = milestone,
+            markInRivalLeague = true
+        )
+
+        return SingleDefectionOutcome(
+            updatedFranchises = careerFranchises,
+            updatedRivalLeague = updatedRival,
+            updatedPlayerCareers = updatedCareers,
+            defectedPlayer = defectedFa,
+            headline = msg
         )
     }
 }

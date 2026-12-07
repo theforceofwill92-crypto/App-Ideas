@@ -259,38 +259,6 @@ fun RuleCommitteeScreen(
                         }
                     }
 
-                    item(key = "rc_playoff_series_format_vote") {
-                        com.example.ui.components.PlayoffFormatCommitteeCard(
-                            playoffSystemState = uiState.playoffSystemState,
-                            onVoteFormat = { format ->
-                                val outcome = viewModel.votePlayoffSeriesFormatInCommittee(format)
-                                statusFeedback = outcome.headline
-                            },
-                            onToggleAsymmetricRules = { enabled ->
-                                viewModel.toggleAsymmetricConferenceRules(enabled)
-                                statusFeedback = if (enabled) {
-                                    "Asymmetric Conference Home Rules enabled for Best-of-7 series."
-                                } else {
-                                    "Unified League Playoff Rules restored."
-                                }
-                            }
-                        )
-                    }
-
-                    if (uiState.playoffSystemState.seriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL &&
-                        uiState.playoffSystemState.hostCityBids.isNotEmpty()
-                    ) {
-                        item(key = "rc_super_bowl_host_bids") {
-                            com.example.ui.components.SuperBowlHostSelectionCard(
-                                playoffSystemState = uiState.playoffSystemState,
-                                onSelectBid = { bidId ->
-                                    viewModel.selectSuperBowlHostBid(bidId)
-                                    statusFeedback = "Super Bowl Host City locked."
-                                }
-                            )
-                        }
-                    }
-
                     // Live Simulation Engine Impact Telemetry Card
                     item {
                         Card(
@@ -412,6 +380,54 @@ fun RuleCommitteeScreen(
                                 }
                             }
                         }
+                    }
+
+                    item(key = "rc_playoff_series_format_vote") {
+                        com.example.ui.components.PlayoffFormatCommitteeCard(
+                            playoffSystemState = uiState.playoffSystemState,
+                            onVoteFormat = { format ->
+                                val outcome = viewModel.votePlayoffSeriesFormatInCommittee(format)
+                                statusFeedback = outcome.headline
+                            },
+                            onToggleAsymmetricRules = { enabled ->
+                                viewModel.toggleAsymmetricConferenceRules(enabled)
+                                statusFeedback = if (enabled) {
+                                    "Asymmetric Conference Home Rules enabled for Best-of-7 series."
+                                } else {
+                                    "Unified League Playoff Rules restored."
+                                }
+                            }
+                        )
+                    }
+
+                    if ((uiState.playoffSystemState.seriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL ||
+                            (uiState.worldChampionshipState.isIntercontinentalEnabled &&
+                                uiState.worldChampionshipState.selectedFormat != WorldChampionshipFormat.BEST_OF_7_2_3_2)) &&
+                        uiState.playoffSystemState.hostCityBids.isNotEmpty()
+                    ) {
+                        item(key = "rc_super_bowl_host_bids") {
+                            com.example.ui.components.SuperBowlHostSelectionCard(
+                                playoffSystemState = uiState.playoffSystemState,
+                                onSelectBid = { bidId ->
+                                    viewModel.selectSuperBowlHostBid(bidId)
+                                    statusFeedback = "Host City locked."
+                                }
+                            )
+                        }
+                    }
+
+                    item(key = "rc_world_championship_config") {
+                        com.example.ui.components.WorldChampionshipConfigCard(
+                            worldState = uiState.worldChampionshipState,
+                            onSelectFormat = { fmt ->
+                                viewModel.selectWorldChampionshipFormat(fmt)
+                                statusFeedback = "World Championship format set to ${fmt.displayName}."
+                            },
+                            onSelectBroadcastTimeZone = { tz ->
+                                viewModel.selectGlobalBroadcastTimeZone(tz)
+                                statusFeedback = "Global Broadcast Time-Zone set to ${tz.shortCode}."
+                            }
+                        )
                     }
 
                     // Filter Chips

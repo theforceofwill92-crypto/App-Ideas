@@ -1768,7 +1768,7 @@ class ExampleRobolectricTest {
 
     // Simulate full regular season + 10-team multi-round global playoffs through to Off-Season cleanly
     var guard = 0
-    while (vm.uiState.value.seasonPhase != com.example.model.SeasonPhase.OFF_SEASON && guard < 40) {
+    while (vm.uiState.value.seasonPhase != com.example.model.SeasonPhase.OFF_SEASON && guard < 80) {
       clearBlockingModalsAndAdvanceWeek(vm)
       guard++
     }
@@ -3190,19 +3190,29 @@ class ExampleRobolectricTest {
 
     // 2. Standalone Season Progression across Regular Season -> All-Star -> Playoffs -> Off-Season -> New Season
     simVm.seedStandaloneLeagueState(baseState)
-    for (step in 1..30) {
+    for (step in 1..65) {
       val cur = simVm.standaloneLeagueState.value
       if (cur.activeDilemma != null ||
         cur.seasonScheduleState.activeFlexDemand != null ||
         cur.endorsementCrisis.isModalActive ||
-        cur.rsnCrisis.isModalActive
+        cur.rsnCrisis.isModalActive ||
+        cur.receivershipState.activeTakeoverCrisis != null ||
+        cur.receivershipState.activeBlockbusterVeto != null ||
+        cur.receivershipState.activeSaleAuction != null ||
+        cur.receivershipState.activeTribunal != null
       ) {
         simVm.seedStandaloneLeagueState(
           cur.copy(
             activeDilemma = null,
             seasonScheduleState = cur.seasonScheduleState.copy(activeFlexDemand = null),
             endorsementCrisis = cur.endorsementCrisis.copy(activeStage = null),
-            rsnCrisis = cur.rsnCrisis.copy(activeStage = null)
+            rsnCrisis = cur.rsnCrisis.copy(activeStage = null),
+            receivershipState = cur.receivershipState.copy(
+              activeTakeoverCrisis = null,
+              activeBlockbusterVeto = null,
+              activeSaleAuction = null,
+              activeTribunal = null
+            )
           )
         )
       }

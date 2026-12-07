@@ -65,22 +65,31 @@ class AllStarRedesignTest {
         assertTrue(promotedImpact.playerApathyRiskPct < legacyImpact.playerApathyRiskPct)
         assertTrue(promotedImpact.projectedNetRevenueMillions > legacyImpact.projectedNetRevenueMillions)
 
-        // Advance through Week 7 (ALL_STAR_INTERNATIONAL) to execute real redesigned showcase
+        // Advance through All-Star Week to execute real redesigned showcase
         var guard = 0
-        while (vm.uiState.value.seasonPhase != SeasonPhase.ALL_STAR_INTERNATIONAL && guard < 12) {
+        while (vm.uiState.value.seasonPhase != SeasonPhase.ALL_STAR_INTERNATIONAL && guard < 24) {
             val s = vm.uiState.value
-            if (s.activeDilemma != null) vm.resolveDilemma(0)
-            if (s.activeLaborNegotiationOverlay != null) vm.dismissLaborNegotiationOverlay()
-            if (s.endorsementCrisis.isModalActive) {
-                vm.resolveEndorsementCrisisChoice(com.example.model.EndorsementCrisisPath.entries.first())
+            when {
+                s.activeDilemma != null -> vm.resolveDilemma(0)
+                s.activeLaborNegotiationOverlay != null -> vm.dismissLaborNegotiationOverlay()
+                s.endorsementCrisis.isModalActive -> {
+                    val stage = s.endorsementCrisis.activeStage ?: 1
+                    val path = com.example.model.EndorsementCrisisPath.entries.first { it.stageNumber == stage }
+                    vm.resolveEndorsementCrisisChoice(path)
+                }
+                s.rsnCrisis.isModalActive -> {
+                    val stage = s.rsnCrisis.activeStage ?: 1
+                    val path = com.example.model.RsnCrisisPath.entries.first { it.stageNumber == stage }
+                    vm.resolveRsnCrisisChoice(path)
+                }
+                s.seasonScheduleState.activeFlexDemand != null -> {
+                    vm.resolveNetworkFlexDemand(approve = false, simulateWeekAfter = false)
+                }
+                s.receivershipState.activeTakeoverCrisis != null -> {
+                    vm.assumeLeagueReceivership(targetWeeksOverride = 8)
+                }
+                else -> vm.advanceWeek()
             }
-            if (s.rsnCrisis.isModalActive) {
-                vm.resolveRsnCrisisChoice(com.example.model.RsnCrisisPath.entries.first())
-            }
-            if (s.seasonScheduleState.activeFlexDemand != null) {
-                vm.resolveNetworkFlexDemand(approve = false, simulateWeekAfter = false)
-            }
-            vm.advanceWeek()
             guard++
         }
         assertEquals(SeasonPhase.ALL_STAR_INTERNATIONAL, vm.uiState.value.seasonPhase)

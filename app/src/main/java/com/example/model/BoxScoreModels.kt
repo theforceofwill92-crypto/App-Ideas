@@ -691,28 +691,30 @@ object BoxScoreEngine {
         val rotation = prepareTopRotationPlayers(franchise, sportType)
         if (rotation.isEmpty()) return emptyList()
 
-        val rawWeights = rotation.mapIndexed { idx, player ->
-            val ovrFactor = (player.effectiveOverallRating - 58).coerceAtLeast(4).toDouble()
-            val roleFactor = when {
-                player.isStarter && idx == 0 -> 1.36
-                player.isStarter && idx == 1 -> 1.20
-                player.isStarter -> 1.04
-                idx <= 6 -> 0.72
-                else -> 0.50
-            }
-            val posFactor = positionScoringMultiplier(player.position, sportType)
-            val injMult = player.statProductionMultiplier.coerceAtLeast(0.35)
-            val variance = random.nextDouble(0.80, 1.24)
-            (ovrFactor * roleFactor * posFactor * injMult * variance).coerceAtLeast(0.05)
-        }
         val usageWeights = rotation.mapIndexed { idx, player ->
             val ovrFactor = (player.effectiveOverallRating - 58).coerceAtLeast(4).toDouble()
-            val roleFactor = if (player.isStarter) 1.25 - (idx * 0.05).coerceAtMost(0.25) else 0.65
-            (ovrFactor * roleFactor * player.statProductionMultiplier.coerceAtLeast(0.35) * random.nextDouble(0.85, 1.18))
+            val roleFactor = when {
+                player.isStarter && idx == 0 -> 1.32
+                player.isStarter && idx == 1 -> 1.18
+                player.isStarter -> (1.08 - (idx * 0.04)).coerceAtLeast(0.88)
+                idx <= 6 -> 0.72
+                else -> 0.52
+            }
+            (ovrFactor * roleFactor * player.statProductionMultiplier.coerceAtLeast(0.35) * random.nextDouble(0.86, 1.16))
                 .coerceAtLeast(1.0)
         }
         val totalUsageWeight = usageWeights.sum().coerceAtLeast(1.0)
         val usagePcts = usageWeights.map { ((it / totalUsageWeight) * 1000.0).roundToInt() / 10.0 }
+
+        val rawWeights = rotation.mapIndexed { idx, player ->
+            val posFactor = positionScoringMultiplier(player.position, sportType)
+            if (posFactor <= 0.0) {
+                0.0
+            } else {
+                val usageShare = (usagePcts[idx] / 100.0).coerceAtLeast(0.01)
+                (usageShare * posFactor * random.nextDouble(0.92, 1.08)).coerceAtLeast(0.01)
+            }
+        }
 
         return when (sportType) {
             SportType.BASKETBALL -> buildBasketballPlayerRows(

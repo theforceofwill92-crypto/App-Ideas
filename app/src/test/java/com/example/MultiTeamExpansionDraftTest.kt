@@ -290,4 +290,51 @@ class MultiTeamExpansionDraftTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("realignment_playoffs_screen").assertIsDisplayed()
     }
+
+    @Test
+    fun configurableProtectionLimitAndMaxLossesPerTeamAreEnforcedAcrossEngineAndUi() {
+        val vm = newViewModel()
+        assertTrue(vm.startMultiTeamExpansionDraft(sampleEntries(vm, 2)))
+
+        composeTestRule.setContent {
+            val state by vm.uiState.collectAsState()
+            MyApplicationTheme {
+                if (state.activeMultiTeamExpansionDraft != null) {
+                    MultiTeamExpansionDraftScreen(uiState = state, viewModel = vm)
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Scroll to Custom Draft Charter Controls and decrease protectionLimit from 10 to 8, select maxLossesPerTeam = 1
+        composeTestRule.onNodeWithTag("multi_team_expansion_content")
+            .performScrollToNode(hasTestTag("card_custom_expansion_charter_limits"))
+        composeTestRule.onNodeWithTag("btn_protection_limit_minus").performClick()
+        composeTestRule.onNodeWithTag("btn_protection_limit_minus").performClick()
+        composeTestRule.onNodeWithTag("btn_max_losses_1").performClick()
+        composeTestRule.waitForIdle()
+
+        val configuredSession = vm.uiState.value.activeMultiTeamExpansionDraft!!
+        assertEquals(8, configuredSession.protectionLimit)
+        assertEquals(1, configuredSession.maxLossesPerTeam)
+        configuredSession.protectedPlayersByTeam.values.forEach { protectedList ->
+            assertEquals(8, protectedList.size)
+        }
+
+        // Start snake draft and run all 10 rounds; no existing franchise may lose more than 1 player
+        composeTestRule.onNodeWithTag("multi_team_expansion_content")
+            .performScrollToNode(hasTestTag("btn_lock_protection_rules_start_draft"))
+        composeTestRule.onNodeWithTag("btn_lock_protection_rules_start_draft").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("multi_team_expansion_content")
+            .performScrollToNode(hasTestTag("card_snake_draft_tracker"))
+        composeTestRule.onNodeWithTag("btn_sim_all_multi_expansion").performClick()
+        composeTestRule.waitForIdle()
+
+        val finished = vm.uiState.value.activeMultiTeamExpansionDraft!!
+        assertEquals(MultiTeamExpansionPhase.SUMMARY, finished.phase)
+        assertTrue(finished.lossesByTeamId.values.all { it <= 1 })
+    }
 }
+

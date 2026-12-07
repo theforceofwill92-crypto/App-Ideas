@@ -701,6 +701,7 @@ private fun ActiveScreenContent(
                     onExecuteAction = { action -> viewModel.performRivalWatchAction(action) },
                     onOpenMergerNegotiation = { viewModel.openMergerNegotiationModal(true) },
                     onResolveGenerationalPoach = { match -> viewModel.resolveGenerationalRivalPoach(match) },
+                    onResolveFlightRiskAlert = { alertId, retain -> viewModel.resolveStarFlightRiskAlert(alertId, retain) },
                     onDismiss = { viewModel.openRivalWatchModal(false) }
                 )
             }

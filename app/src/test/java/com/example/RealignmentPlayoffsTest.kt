@@ -388,4 +388,338 @@ class RealignmentPlayoffsTest {
             .performScrollTo()
             .assertExists()
     }
+
+    @Test
+    fun continentBlocTimeZoneAndOverseasThresholdRulesWorkAccurately() {
+        val vm = newViewModel()
+        assertEquals(
+            TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA,
+            TravelFatigueMarketEngine.inferContinentBloc("Mexico City", "Mexico")
+        )
+        assertEquals(
+            TravelFatigueMarketEngine.TZ_CT,
+            TravelFatigueMarketEngine.inferTimeZoneBelt("Mexico City")
+        )
+
+        // Expand Mexico City -> classified NorthAmerica/CT, placed in NA division cleanly
+        val pool = InitialLeagueData.getProspectiveMarketPool()
+        val monterrey = pool.first { it.id == "city_prospect_monterrey" }
+        assertEquals(TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA, monterrey.continentBloc)
+        assertEquals(TravelFatigueMarketEngine.TZ_CT, monterrey.timeZoneBelt)
+        vm.expandLeague("city_mexico", "Aztecs", 0xFF10B981, OwnershipType.MEDIA_MOGUL)
+        val mexicoTeam = vm.uiState.value.franchises.first { it.cityName == "Mexico City" }
+        assertEquals(TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA, mexicoTeam.resolvedContinentBloc)
+        assertEquals(TravelFatigueMarketEngine.TZ_CT, mexicoTeam.resolvedTimeZoneBelt)
+        assertFalse(mexicoTeam.conference.isContinentalInternational)
+
+        // Add 2 overseas teams (< 4 overseas) -> auto-align attaches them to coastal NA divisions with travel warning and keeps Overseas Conferences off
+        vm.expandLeague("city_london", "Monarchs", 0xFF8B5CF6, OwnershipType.PRIVATE_EQUITY)
+        vm.expandLeague("city_tokyo", "Shoguns", 0xFF06B6D4, OwnershipType.TECH_BILLIONAIRE)
+        vm.autoAlignByGeography()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val underThresholdState = vm.uiState.value
+        assertEquals(
+            setOf(Conference.EASTERN, Conference.WESTERN),
+            underThresholdState.ruleBook.enabledConferences
+        )
+        val londonUnder = underThresholdState.franchises.first { it.cityName == "London" }
+        val tokyoUnder = underThresholdState.franchises.first { it.cityName == "Tokyo" }
+        assertEquals(Conference.EASTERN, londonUnder.conference)
+        assertEquals(Conference.WESTERN, tokyoUnder.conference)
+        assertTrue(
+            underThresholdState.realignmentPlayoffState.warnings.any {
+                it.type == RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL && it.franchiseId == londonUnder.id
+            }
+        )
+        assertTrue(
+            underThresholdState.realignmentPlayoffState.warnings.any {
+                it.type == RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL && it.franchiseId == tokyoUnder.id
+            }
+        )
+
+        // Add 2 more overseas teams (4 overseas total) -> auto-align activates needed Overseas Conferences strictly for overseas clubs while keeping NA clubs domestic
+        val saoPaulo = pool.first { it.id == "city_prospect_saopaulo" }
+        val sydney = pool.first { it.id == "city_prospect_sydney" }
+        assertTrue(vm.admitMarketCandidate(saoPaulo))
+        assertTrue(vm.admitMarketCandidate(sydney))
+        vm.expandLeague(saoPaulo.id, "Condors", 0xFF10B981, OwnershipType.SOVEREIGN_SYNDICATE)
+        vm.expandLeague(sydney.id, "Waves", 0xFF0EA5E9, OwnershipType.COMMUNITY_TRUST)
+        vm.autoAlignByGeography()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val globalState = vm.uiState.value
+        assertTrue(Conference.EUROPEAN in globalState.ruleBook.enabledConferences)
+        assertTrue(Conference.SOUTH_AMERICAN in globalState.ruleBook.enabledConferences)
+        assertTrue(Conference.ASIA_OCEANIA in globalState.ruleBook.enabledConferences)
+        assertFalse(globalState.franchises.first { it.cityName == "Mexico City" }.conference.isContinentalInternational)
+        assertEquals(Conference.EUROPEAN, globalState.franchises.first { it.cityName == "London" }.conference)
+        assertEquals(Conference.SOUTH_AMERICAN, globalState.franchises.first { it.cityName == "São Paulo" }.conference)
+        assertEquals(Conference.ASIA_OCEANIA, globalState.franchises.first { it.cityName == "Tokyo" }.conference)
+        assertEquals(Conference.ASIA_OCEANIA, globalState.franchises.first { it.cityName == "Sydney" }.conference)
+        assertTrue(globalState.realignmentPlayoffState.warnings.none { it.type == RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL })
+    }
+
+    @Test
+    fun allNorthAmericanCitiesAlwaysAlignToEastOrWestGeographicalDivisionsAcrossModes() {
+        val sampleNaCities = listOf(
+            "New York", "Boston", "Toronto", "Montreal", "Miami", "Atlanta",
+            "Chicago", "Detroit", "Indianapolis", "New Orleans", "Austin", "Dallas",
+            "Mexico City", "Monterrey", "Denver", "Calgary", "Edmonton",
+            "Los Angeles", "Seattle", "Vancouver", "Sacramento", "Phoenix"
+        )
+        val baseTeam = InitialLeagueData.getInitialFranchises().first()
+        val syntheticTeams = sampleNaCities.mapIndexed { idx, city ->
+            // Intentionally seed some NA teams in mismatched/overseas state to verify auto-align repairs them
+            baseTeam.copy(
+                id = "na_team_$idx",
+                cityId = "na_city_$idx",
+                cityName = city,
+                nickname = "Club$idx",
+                conference = if (idx % 2 == 0) Conference.EUROPEAN else Conference.ASIA_OCEANIA,
+                division = Division.WEST_EUROPE,
+                divisionId = "WEST_EUROPE",
+                region = TravelFatigueMarketEngine.REGION_INTERNATIONAL,
+                continentBloc = TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA,
+                timeZoneBelt = TravelFatigueMarketEngine.inferTimeZoneBelt(city, TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA)
+            )
+        }
+
+        val allConfs = Conference.values().toSet()
+        listOf(4, 6, 8).forEach { divCount ->
+            listOf(setOf(Conference.EASTERN, Conference.WESTERN), allConfs).forEach { confs ->
+                val divisions = RealignmentPlayoffEngine.buildDivisionsFor(divCount, confs)
+                val aligned = RealignmentPlayoffEngine.autoAlignByGeography(
+                    franchises = syntheticTeams,
+                    divisions = divisions,
+                    enabledConferences = confs,
+                    rivalries = emptyList()
+                )
+                assertTrue(
+                    "All NA teams must be placed in EASTERN or WESTERN (divCount=$divCount, confs=$confs)",
+                    aligned.all { it.conference == Conference.EASTERN || it.conference == Conference.WESTERN }
+                )
+                assertTrue(
+                    "No NA team may keep International region (divCount=$divCount)",
+                    aligned.none { it.region.equals(TravelFatigueMarketEngine.REGION_INTERNATIONAL, ignoreCase = true) }
+                )
+                val warnings = RealignmentPlayoffEngine.evaluateWarnings(
+                    franchises = aligned,
+                    divisions = divisions,
+                    enabledConferences = confs,
+                    rivalries = emptyList()
+                )
+                assertTrue(
+                    "Expected 0 GEOGRAPHIC_MISMATCH warnings for NA teams in divCount=$divCount confs=$confs, got $warnings",
+                    warnings.none { it.type == RealignmentWarningType.GEOGRAPHIC_MISMATCH }
+                )
+            }
+        }
+
+        // Verify restricted enabledDivisions fallback preserves East/West geography cleanly
+        val twoNaDivs = setOf(Division.ATLANTIC, Division.PACIFIC)
+        val (nycConf, nycDiv) = InitialLeagueData.getGeographicAlignment("Montreal", enabledDivisions = twoNaDivs)
+        assertEquals(Conference.EASTERN, nycConf)
+        assertEquals(Division.ATLANTIC, nycDiv)
+
+        val (vanConf, vanDiv) = InitialLeagueData.getGeographicAlignment("Vancouver", enabledDivisions = twoNaDivs)
+        assertEquals(Conference.WESTERN, vanConf)
+        assertEquals(Division.PACIFIC, vanDiv)
+
+        val (mexConf, mexDiv) = InitialLeagueData.getGeographicAlignment("Mexico City", enabledDivisions = setOf(Division.ATLANTIC, Division.CENTRAL, Division.PACIFIC))
+        assertEquals(Conference.EASTERN, mexConf)
+        assertEquals(Division.CENTRAL, mexDiv)
+    }
+
+    @Test
+    fun viewModelAutoRealignAndContinentalTogglesKeepNorthAmericanTeamsInEastWest() {
+        val vm = newViewModel()
+        val pool = InitialLeagueData.getProspectiveMarketPool()
+        val monterrey = pool.first { it.id == "city_prospect_monterrey" }
+        assertTrue(vm.admitMarketCandidate(monterrey))
+        vm.expandLeague("city_toronto", "Huskies", 0xFF0EA5E9, OwnershipType.MEDIA_MOGUL)
+        vm.expandLeague(monterrey.id, "Sultans", 0xFF10B981, OwnershipType.PRIVATE_EQUITY)
+        vm.expandLeague("city_vancouver", "Orcas", 0xFF3B82F6, OwnershipType.TECH_BILLIONAIRE)
+
+        // Intentionally misplace Toronto into EUROPEAN via manual override
+        val toronto = vm.uiState.value.franchises.first { it.cityName == "Toronto" }
+        vm.createAllContinentalConferences(autoAlignNonNorthAmerican = true, adaptPlayoffs = true)
+        vm.reassignFranchiseConferenceDivision(toronto.id, Conference.EUROPEAN, Division.WEST_EUROPE)
+        assertEquals(Conference.EUROPEAN, vm.uiState.value.franchises.first { it.id == toronto.id }.conference)
+
+        // Running autoRealignAllFranchisesGeographically restores Toronto and places Monterrey/Vancouver in East/West
+        vm.autoRealignAllFranchisesGeographically()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val stateAfter = vm.uiState.value
+        val torontoAfter = stateAfter.franchises.first { it.cityName == "Toronto" }
+        val monterreyAfter = stateAfter.franchises.first { it.cityName == "Monterrey" }
+        val vancouverAfter = stateAfter.franchises.first { it.cityName == "Vancouver" }
+
+        assertEquals(Conference.EASTERN, torontoAfter.conference)
+        assertEquals(Division.ATLANTIC, torontoAfter.division)
+        assertEquals(Conference.WESTERN, monterreyAfter.conference)
+        assertEquals(Conference.WESTERN, vancouverAfter.conference)
+        assertTrue(
+            stateAfter.franchises.filter { InitialLeagueData.isNorthAmericanCity(it.cityName) }
+                .all { it.conference == Conference.EASTERN || it.conference == Conference.WESTERN }
+        )
+    }
+
+    @Test
+    fun prospectiveMarketPoolHasUniqueIdsValidGeographyAndZeroRealignmentMismatchWarnings() {
+        val defaults = InitialLeagueData.getDefaultCities()
+        val pool = InitialLeagueData.getProspectiveMarketPool()
+
+        assertEquals("Pool IDs must all be unique", pool.size, pool.map { it.id }.toSet().size)
+        assertEquals(
+            "Pool city names must all be unique",
+            pool.size,
+            pool.map { it.name.lowercase() }.toSet().size
+        )
+        val defaultIds = defaults.map { it.id }.toSet()
+        val defaultNames = defaults.map { it.name.lowercase() }.toSet()
+        assertTrue("Pool must not duplicate default city IDs", pool.none { it.id in defaultIds })
+        assertTrue("Pool must not duplicate default city names", pool.none { it.name.lowercase() in defaultNames })
+
+        // Verify newly added North American pro markets and international global football + Asian mega-cities
+        val expectedCities = listOf(
+            // North America
+            "Dallas", "Houston", "Washington", "Denver", "Detroit", "Minneapolis", "Cleveland",
+            "Pittsburgh", "Baltimore", "Tampa", "Cincinnati", "St. Louis", "Indianapolis",
+            "Milwaukee", "New Orleans", "Orlando", "Columbus", "Buffalo", "Jacksonville",
+            "Green Bay", "Memphis", "Oklahoma City", "Sacramento", "Raleigh", "San Jose",
+            "Hartford", "Calgary", "Edmonton", "Ottawa", "Winnipeg", "Hamilton", "Regina",
+            "Guadalajara", "Tijuana", "Puebla",
+            // Europe
+            "Manchester", "Liverpool", "Glasgow", "Milan", "Turin", "Naples", "Dortmund",
+            "Frankfurt", "Hamburg", "Marseille", "Lyon", "Lisbon", "Porto", "Athens",
+            "Istanbul", "Brussels", "Vienna", "Stockholm", "Copenhagen", "Warsaw",
+            // South America
+            "Lima", "Medellín", "Montevideo", "Belo Horizonte", "Porto Alegre", "Salvador",
+            "Curitiba", "Rosario", "Córdoba", "Quito", "Guayaquil", "Asunción",
+            // Asia & Oceania
+            "Shanghai", "Beijing", "Guangzhou", "Shenzhen", "Hong Kong", "Osaka",
+            "Mumbai", "Delhi", "Bengaluru", "Jakarta", "Bangkok", "Taipei",
+            "Ho Chi Minh City", "Kuala Lumpur", "Busan", "Riyadh", "Doha", "Auckland"
+        )
+        val poolNames = pool.map { it.name }.toSet()
+        expectedCities.forEach { cityName ->
+            assertTrue("Expected expansion market '$cityName' in prospective pool", cityName in poolNames)
+        }
+
+        // Verify continent blocs, time zones, and zero geographic mismatch when aligned across all conferences
+        val allConfs = Conference.values().toSet()
+        val allDivSet = Division.values().toSet()
+        val allDivs = RealignmentPlayoffEngine.buildDivisionsFor(15, allConfs)
+        val baseTeam = InitialLeagueData.getInitialFranchises().first()
+
+        val syntheticAllMarkets = pool.mapIndexed { idx, market ->
+            assertTrue(
+                "Market ${market.name} (${market.country}) has invalid continentBloc '${market.continentBloc}'",
+                market.continentBloc in TravelFatigueMarketEngine.VALID_CONTINENT_BLOCS
+            )
+            assertTrue(
+                "Market ${market.name} must have a non-blank timeZoneBelt",
+                market.timeZoneBelt.isNotBlank()
+            )
+            val (conf, div) = InitialLeagueData.getGeographicAlignment(
+                cityName = market.name,
+                enabledConferences = allConfs,
+                enabledDivisions = allDivSet
+            )
+            when (market.continentBloc) {
+                TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA ->
+                    assertTrue("${market.name} should align to East/West", conf == Conference.EASTERN || conf == Conference.WESTERN)
+                TravelFatigueMarketEngine.CONTINENT_EUROPE ->
+                    assertEquals("${market.name} should align to EUROPEAN", Conference.EUROPEAN, conf)
+                TravelFatigueMarketEngine.CONTINENT_SOUTH_AMERICA ->
+                    assertEquals("${market.name} should align to SOUTH_AMERICAN", Conference.SOUTH_AMERICAN, conf)
+                TravelFatigueMarketEngine.CONTINENT_ASIA_OCEANIA ->
+                    assertEquals("${market.name} should align to ASIA_OCEANIA", Conference.ASIA_OCEANIA, conf)
+            }
+            val (legacyConf, _) = InitialLeagueData.getGeographicAlignment(
+                cityName = market.name,
+                enabledConferences = setOf(Conference.EASTERN, Conference.WESTERN)
+            )
+            assertTrue(
+                "Legacy alignment for ${market.name} must keep valid East/West conference",
+                legacyConf in setOf(Conference.EASTERN, Conference.WESTERN)
+            )
+            assertTrue(
+                "Generated nickname should be non-blank for ${market.id}",
+                FranchiseIdentityEngine.generateRandomRealisticNickname(city = market).isNotBlank()
+            )
+            baseTeam.copy(
+                id = "synth_team_$idx",
+                cityId = market.id,
+                cityName = market.name,
+                nickname = "United$idx",
+                conference = conf,
+                division = div,
+                divisionId = div.name,
+                region = market.region,
+                continentBloc = market.continentBloc,
+                timeZoneBelt = market.timeZoneBelt
+            )
+        }
+
+        val warnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = syntheticAllMarkets,
+            divisions = allDivs,
+            enabledConferences = allConfs,
+            rivalries = emptyList()
+        )
+        assertTrue(
+            "Expected 0 GEOGRAPHIC_MISMATCH warnings across all prospective markets, got: $warnings",
+            warnings.none { it.type == RealignmentWarningType.GEOGRAPHIC_MISMATCH }
+        )
+        assertTrue(
+            "Expected 0 OVERSEAS_COASTAL_TRAVEL warnings when all continental conferences are active, got: $warnings",
+            warnings.none { it.type == RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL }
+        )
+    }
+
+    @Test
+    fun scoutingDialogSearchAndRegionalFiltersFilterMarketsCleanly() {
+        val vm = newViewModel()
+        composeTestRule.setContent {
+            val uiState by vm.uiState.collectAsState()
+            MyApplicationTheme {
+                com.example.ui.screens.MarketsScreen(uiState = uiState, viewModel = vm)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("btn_scout_new_markets").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("prospective_markets_dialog").assertIsDisplayed()
+
+        // Filter to Europe and search Manchester
+        composeTestRule.onNodeWithTag("prospect_filter_chips_row")
+            .performScrollToNode(hasTestTag("filter_prospect_europe"))
+        composeTestRule.onNodeWithTag("filter_prospect_europe").performClick()
+        composeTestRule.onNodeWithTag("input_prospect_search").performTextInput("Manchester")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("card_prospect_city_prospect_manchester").assertIsDisplayed()
+
+        // Clear search, switch to Asia-Oceania and search Shanghai
+        composeTestRule.onNodeWithTag("btn_clear_prospect_search").performClick()
+        composeTestRule.onNodeWithTag("prospect_filter_chips_row")
+            .performScrollToNode(hasTestTag("filter_prospect_asia"))
+        composeTestRule.onNodeWithTag("filter_prospect_asia").performClick()
+        composeTestRule.onNodeWithTag("input_prospect_search").performTextInput("Shanghai")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("card_prospect_city_prospect_shanghai").assertIsDisplayed()
+
+        // Verify empty state + reset filters
+        composeTestRule.onNodeWithTag("btn_clear_prospect_search").performClick()
+        composeTestRule.onNodeWithTag("input_prospect_search").performTextInput("AtlantisNonExistent")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("prospects_empty_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_reset_prospect_filters").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("prospects_list").assertIsDisplayed()
+    }
 }
+

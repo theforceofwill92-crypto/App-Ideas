@@ -335,6 +335,128 @@ fun MultiTeamExpansionDraftScreen(
                                 }
                     }
 
+                    item(key = "phase1_custom_charter_controls") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_custom_expansion_charter_limits")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "CUSTOM DRAFT CHARTER LIMITS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = CyanAccent,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Protection Limit / Club",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Range ${MultiTeamExpansionDraftEngine.MIN_PROTECTION_LIMIT}–${MultiTeamExpansionDraftEngine.MAX_PROTECTION_LIMIT} protected players",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        IconButton(
+                                            enabled = session.protectionLimit > MultiTeamExpansionDraftEngine.MIN_PROTECTION_LIMIT,
+                                            onClick = {
+                                                viewModel.updateMultiTeamExpansionConfig(
+                                                    protectionLimit = session.protectionLimit - 1
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("btn_protection_limit_minus")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Remove,
+                                                contentDescription = "Decrease Protection Limit",
+                                                tint = GoldPrimary
+                                            )
+                                        }
+                                        Text(
+                                            text = "${session.protectionLimit}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Black,
+                                            color = GoldPrimary,
+                                            modifier = Modifier.testTag("text_custom_protection_limit")
+                                        )
+                                        IconButton(
+                                            enabled = session.protectionLimit < MultiTeamExpansionDraftEngine.MAX_PROTECTION_LIMIT,
+                                            onClick = {
+                                                viewModel.updateMultiTeamExpansionConfig(
+                                                    protectionLimit = session.protectionLimit + 1
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("btn_protection_limit_plus")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Increase Protection Limit",
+                                                tint = GoldPrimary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Max Losses Per Existing Club (${session.maxLossesPerTeam})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        (1..4).forEach { lossCap ->
+                                            val isCapSelected = session.maxLossesPerTeam == lossCap
+                                            FilterChip(
+                                                selected = isCapSelected,
+                                                onClick = {
+                                                    viewModel.updateMultiTeamExpansionConfig(
+                                                        maxLossesPerTeam = lossCap
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = "$lossCap Max",
+                                                        fontWeight = if (isCapSelected) FontWeight.Black else FontWeight.SemiBold
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("btn_max_losses_$lossCap")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item(key = "phase1_pool_preview") {
                         // Pool Preview Card
                         Surface(
@@ -582,7 +704,7 @@ fun MultiTeamExpansionDraftScreen(
                                             },
                                             label = {
                                                 Text(
-                                                    text = if (capped) "${team.nickname} (2/2 CAPPED)" else "${team.nickname} ($losses/2)",
+                                                    text = if (capped) "${team.nickname} (${losses}/${session.maxLossesPerTeam} CAPPED)" else "${team.nickname} ($losses/${session.maxLossesPerTeam})",
                                                     fontWeight = if (capped) FontWeight.Black else FontWeight.SemiBold,
                                                     color = chipColor
                                                 )
@@ -655,7 +777,7 @@ fun MultiTeamExpansionDraftScreen(
                                                 text = if (session.unprotectedPool.isEmpty()) {
                                                     "All existing franchises have reached the ${session.maxLossesPerTeam}-player loss cap or pool is exhausted. Remaining picks draw from supplemental Free Agency."
                                                 } else {
-                                                    "This franchise's remaining unprotected players were removed after reaching the 2-loss limit."
+                                                    "This franchise's remaining unprotected players were removed after reaching the ${session.maxLossesPerTeam}-loss limit."
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant

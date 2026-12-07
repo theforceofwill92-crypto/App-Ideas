@@ -105,38 +105,51 @@ object TravelFatigueMarketEngine {
         return when {
             cityLower in setOf(
                 "london", "paris", "berlin", "madrid", "rome", "amsterdam", "dublin",
-                "munich", "barcelona", "prague", "reykjavik", "milan", "athens", "lisbon"
+                "munich", "barcelona", "prague", "reykjavik", "milan", "athens", "lisbon",
+                "manchester", "liverpool", "glasgow", "turin", "naples", "dortmund",
+                "frankfurt", "hamburg", "marseille", "lyon", "porto", "istanbul",
+                "brussels", "vienna", "stockholm", "copenhagen", "warsaw"
             ) || countryLower in setOf(
-                "united kingdom", "uk", "france", "germany", "spain", "italy",
-                "netherlands", "ireland", "czech republic", "iceland", "greece", "portugal"
+                "united kingdom", "uk", "england", "scotland", "france", "germany", "spain", "italy",
+                "netherlands", "ireland", "czech republic", "iceland", "greece", "portugal",
+                "turkey", "türkiye", "belgium", "austria", "sweden", "denmark", "poland"
             ) -> CONTINENT_EUROPE
 
             cityLower in setOf(
                 "são paulo", "sao paulo", "rio de janeiro", "buenos aires", "bogotá", "bogota",
-                "santiago", "lima"
+                "santiago", "lima", "medellín", "medellin", "montevideo", "belo horizonte",
+                "porto alegre", "salvador", "curitiba", "rosario", "córdoba", "cordoba",
+                "quito", "guayaquil", "asunción", "asuncion"
             ) || countryLower in setOf(
-                "brazil", "argentina", "colombia", "chile", "peru"
+                "brazil", "argentina", "colombia", "chile", "peru", "uruguay", "ecuador", "paraguay"
             ) -> CONTINENT_SOUTH_AMERICA
 
             cityLower in setOf(
                 "tokyo", "seoul", "sydney", "melbourne", "singapore", "dubai", "manila",
-                "auckland", "osaka", "taipei", "jakarta", "bangkok", "shanghai", "mumbai"
+                "auckland", "osaka", "taipei", "jakarta", "bangkok", "shanghai", "mumbai",
+                "beijing", "guangzhou", "shenzhen", "hong kong", "delhi", "bengaluru",
+                "ho chi minh city", "kuala lumpur", "busan", "riyadh", "doha"
             ) || countryLower in setOf(
                 "japan", "south korea", "korea", "australia", "singapore", "uae",
                 "united arab emirates", "philippines", "new zealand", "taiwan",
-                "indonesia", "thailand", "china", "india"
+                "indonesia", "thailand", "china", "hong kong", "india", "vietnam",
+                "malaysia", "saudi arabia", "qatar"
             ) -> CONTINENT_ASIA_OCEANIA
 
             cityLower in setOf(
-                "mexico city", "monterrey", "toronto", "montreal", "vancouver", "calgary",
+                "mexico city", "monterrey", "guadalajara", "tijuana", "puebla", "cancun",
+                "toronto", "montreal", "vancouver", "calgary", "ottawa", "edmonton",
+                "winnipeg", "halifax", "hamilton", "quebec city",
                 "new york", "los angeles", "chicago", "austin", "las vegas", "seattle",
                 "boston", "philadelphia", "miami", "atlanta", "charlotte", "orlando",
                 "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville",
-                "detroit", "cleveland", "indianapolis", "milwaukee", "minneapolis",
-                "st. louis", "kansas city", "dallas", "houston", "san antonio", "nashville",
+                "raleigh", "buffalo", "hartford", "virginia beach",
+                "detroit", "cleveland", "indianapolis", "indiana", "milwaukee", "minneapolis",
+                "green bay", "st. louis", "kansas city", "dallas", "houston", "san antonio", "nashville",
                 "memphis", "new orleans", "oklahoma city", "omaha", "columbus", "cincinnati",
-                "louisville", "san francisco", "portland", "denver", "phoenix", "san diego",
-                "salt lake city", "sacramento", "honolulu", "albuquerque", "boise"
+                "louisville", "san francisco", "san jose", "portland", "denver", "phoenix", "san diego",
+                "salt lake city", "sacramento", "fresno", "honolulu", "albuquerque", "boise",
+                "el paso", "tucson", "anchorage", "regina"
             ) || countryLower in setOf("usa", "united states", "canada", "mexico") -> CONTINENT_NORTH_AMERICA
 
             conference == Conference.EUROPEAN -> CONTINENT_EUROPE
@@ -154,28 +167,38 @@ object TravelFatigueMarketEngine {
         return when (cityLower) {
             "new york", "boston", "philadelphia", "miami", "atlanta", "charlotte", "orlando",
             "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville",
-            "toronto", "montreal", "indianapolis", "detroit", "cleveland", "columbus",
+            "raleigh", "buffalo", "hartford", "virginia beach",
+            "toronto", "montreal", "ottawa", "halifax", "hamilton", "quebec city",
+            "indianapolis", "indiana", "detroit", "cleveland", "columbus",
             "cincinnati", "louisville" -> TZ_ET
 
-            "chicago", "milwaukee", "minneapolis", "st. louis", "kansas city", "austin",
+            "chicago", "milwaukee", "minneapolis", "green bay", "st. louis", "kansas city", "austin",
             "dallas", "houston", "san antonio", "nashville", "memphis", "new orleans",
-            "oklahoma city", "omaha", "mexico city", "monterrey" -> TZ_CT
+            "oklahoma city", "omaha", "winnipeg", "regina",
+            "mexico city", "monterrey", "guadalajara", "puebla", "cancun" -> TZ_CT
 
-            "denver", "phoenix", "salt lake city", "calgary", "albuquerque", "boise" -> TZ_MT
+            "denver", "phoenix", "salt lake city", "calgary", "edmonton",
+            "albuquerque", "boise", "el paso", "tucson" -> TZ_MT
 
-            "los angeles", "san francisco", "las vegas", "seattle", "portland",
-            "san diego", "sacramento", "vancouver", "honolulu" -> TZ_PT
+            "los angeles", "san francisco", "san jose", "las vegas", "seattle", "portland",
+            "san diego", "sacramento", "fresno", "vancouver", "tijuana",
+            "honolulu", "anchorage" -> TZ_PT
 
-            "london", "dublin", "lisbon", "reykjavik" -> TZ_WET
+            "london", "dublin", "lisbon", "reykjavik", "manchester", "liverpool", "glasgow", "porto" -> TZ_WET
             "paris", "berlin", "madrid", "rome", "amsterdam", "munich", "barcelona",
-            "prague", "milan" -> TZ_CET
-            "athens" -> TZ_EET
+            "prague", "milan", "turin", "naples", "dortmund", "frankfurt", "hamburg",
+            "marseille", "lyon", "brussels", "vienna", "stockholm", "copenhagen", "warsaw" -> TZ_CET
+            "athens", "istanbul" -> TZ_EET
 
-            "buenos aires", "são paulo", "sao paulo", "rio de janeiro", "santiago" -> TZ_ART
-            "bogotá", "bogota", "lima" -> TZ_COT
+            "buenos aires", "são paulo", "sao paulo", "rio de janeiro", "santiago",
+            "montevideo", "belo horizonte", "porto alegre", "salvador", "curitiba",
+            "rosario", "córdoba", "cordoba", "asunción", "asuncion" -> TZ_ART
+            "bogotá", "bogota", "lima", "medellín", "medellin", "quito", "guayaquil" -> TZ_COT
 
-            "tokyo", "seoul", "osaka" -> TZ_JST
-            "singapore", "manila", "taipei", "shanghai", "jakarta", "bangkok", "dubai", "mumbai" -> TZ_SGT
+            "tokyo", "seoul", "osaka", "busan" -> TZ_JST
+            "singapore", "manila", "taipei", "shanghai", "beijing", "guangzhou", "shenzhen",
+            "hong kong", "jakarta", "bangkok", "dubai", "mumbai", "delhi", "bengaluru",
+            "ho chi minh city", "kuala lumpur", "riyadh", "doha" -> TZ_SGT
             "sydney", "melbourne", "auckland" -> TZ_AEST
 
             else -> when (continentBloc) {
@@ -199,11 +222,17 @@ object TravelFatigueMarketEngine {
         conference: Conference = Conference.EASTERN,
         isInternationalHint: Boolean = false
     ): String {
+        val inferredBloc = inferContinentBloc(cityName, conference = conference)
         val trimmed = rawRegion?.trim().orEmpty()
-        VALID_REGIONS.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { return it }
-        if (isInternationalHint || conference.isContinentalInternational) {
-            val bloc = inferContinentBloc(cityName, conference = conference)
-            if (bloc != CONTINENT_NORTH_AMERICA) return REGION_INTERNATIONAL
+        VALID_REGIONS.firstOrNull { it.equals(trimmed, ignoreCase = true) }?.let { matched ->
+            if (!(inferredBloc == CONTINENT_NORTH_AMERICA && matched == REGION_INTERNATIONAL)) {
+                return matched
+            }
+        }
+        if ((isInternationalHint || conference.isContinentalInternational) &&
+            inferredBloc != CONTINENT_NORTH_AMERICA
+        ) {
+            return REGION_INTERNATIONAL
         }
 
         return when (cityName.trim().lowercase()) {
@@ -212,25 +241,35 @@ object TravelFatigueMarketEngine {
             "rio de janeiro", "buenos aires", "bogotá", "bogota", "santiago",
             "dubai", "mumbai", "amsterdam", "dublin", "munich", "barcelona",
             "prague", "reykjavik", "athens", "lisbon", "lima", "auckland",
-            "osaka", "taipei", "jakarta", "bangkok", "shanghai" -> REGION_INTERNATIONAL
+            "osaka", "taipei", "jakarta", "bangkok", "shanghai",
+            "manchester", "liverpool", "glasgow", "turin", "naples", "dortmund",
+            "frankfurt", "hamburg", "marseille", "lyon", "porto", "istanbul",
+            "brussels", "vienna", "stockholm", "copenhagen", "warsaw",
+            "medellín", "medellin", "montevideo", "belo horizonte", "porto alegre",
+            "salvador", "curitiba", "rosario", "córdoba", "cordoba", "quito",
+            "guayaquil", "asunción", "asuncion", "beijing", "guangzhou", "shenzhen",
+            "hong kong", "delhi", "bengaluru", "ho chi minh city", "kuala lumpur",
+            "busan", "riyadh", "doha" -> REGION_INTERNATIONAL
 
             "new york", "boston", "philadelphia", "miami", "atlanta", "charlotte", "orlando",
             "washington", "baltimore", "brooklyn", "pittsburgh", "tampa", "jacksonville",
-            "toronto", "montreal" -> REGION_EAST
+            "raleigh", "buffalo", "hartford", "virginia beach",
+            "toronto", "montreal", "ottawa", "halifax", "hamilton", "quebec city" -> REGION_EAST
 
             "chicago", "detroit", "cleveland", "indiana", "indianapolis", "milwaukee", "minneapolis",
-            "st. louis", "kansas city", "austin", "dallas", "houston", "san antonio", "nashville",
+            "green bay", "st. louis", "kansas city", "austin", "dallas", "houston", "san antonio", "nashville",
             "memphis", "new orleans", "oklahoma city", "omaha", "columbus", "cincinnati", "louisville",
-            "mexico city", "monterrey" -> REGION_CENTRAL
+            "winnipeg", "regina", "mexico city", "monterrey", "guadalajara", "puebla", "cancun" -> REGION_CENTRAL
 
-            "los angeles", "san francisco", "las vegas", "seattle", "portland", "denver",
-            "phoenix", "san diego", "salt lake city", "sacramento", "honolulu", "albuquerque",
-            "boise", "vancouver", "calgary" -> REGION_WEST
+            "los angeles", "san francisco", "san jose", "las vegas", "seattle", "portland", "denver",
+            "phoenix", "san diego", "salt lake city", "sacramento", "fresno", "honolulu",
+            "albuquerque", "boise", "el paso", "tucson", "vancouver", "calgary",
+            "edmonton", "tijuana", "anchorage" -> REGION_WEST
 
             else -> when (conference) {
                 Conference.EASTERN -> REGION_EAST
                 Conference.WESTERN -> REGION_WEST
-                else -> REGION_INTERNATIONAL
+                else -> if (inferredBloc == CONTINENT_NORTH_AMERICA) REGION_EAST else REGION_INTERNATIONAL
             }
         }
     }

@@ -35,7 +35,7 @@ import com.example.viewmodel.LeagueUiState
 import com.example.viewmodel.LeagueViewModel
 import com.example.viewmodel.StandingsSortMode
 import com.example.viewmodel.StandingsViewModel
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -165,13 +165,15 @@ class BroadcastStandingsAndNamingRightsTest {
     }
 
     @Test
-    fun roomStandingsSchemaAndViewModelTrackAndDisplayWinsLossesAndPointDifferentials(): Unit = runBlocking {
+    fun roomStandingsSchemaAndViewModelTrackAndDisplayWinsLossesAndPointDifferentials() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = LeagueRepository(context)
         repo.clearPrefsSync()
 
         val db = AppDatabase.getInstance(context)
-        db.leagueStandingDao().clearStandings()
+        runBlocking {
+            db.leagueStandingDao().clearStandings()
+        }
 
         val baseTeams = InitialLeagueData.getInitialFranchises(SportType.BASKETBALL)
         val alphaTeam = baseTeams[0].copy(wins = 12, losses = 2, pointsFor = 1480, pointsAgainst = 1320) // +160, .857
@@ -182,47 +184,67 @@ class BroadcastStandingsAndNamingRightsTest {
         }
 
         val standingsVm = StandingsViewModel(context as Application, repo)
-        standingsVm.syncStandingsFromFranchises(
-            franchises = configuredTeams,
-            seasonYear = 2028,
-            currentWeek = 14
-        )
-
-        // Wait briefly for IO coroutine to persist into Room and verify directly via DAO
-        var persisted = db.leagueStandingDao().getAllStandings()
-        var attempts = 0
-        while (persisted.size < configuredTeams.size && attempts < 20) {
-            Thread.sleep(25L)
-            persisted = db.leagueStandingDao().getAllStandings()
-            attempts++
+        val collectorJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            standingsVm.liveStandings.collect {}
         }
-        assertEquals(configuredTeams.size, persisted.size)
-        val persistedBeta = persisted.first { it.franchiseId == betaTeam.id }
-        assertEquals(13, persistedBeta.wins)
-        assertEquals(4, persistedBeta.losses)
-        assertEquals(185, persistedBeta.pointDifferential)
-
-        // Check default WIN_PCT order vs POINT_DIFF / WINS order
-        val winPctList = standingsVm.liveStandings.first { it.isNotEmpty() }
-        assertEquals(alphaTeam.id, winPctList.first().franchiseId)
-
-        standingsVm.setSortMode(StandingsSortMode.POINT_DIFF)
-        val diffSorted = standingsVm.liveStandings.first {
-            it.firstOrNull()?.franchiseId == betaTeam.id
+        fun awaitStandings(predicate: (List<com.example.data.LeagueStandingEntity>) -> Boolean): List<com.example.data.LeagueStandingEntity> {
+            val deadline = System.currentTimeMillis() + 5000L
+            while (System.currentTimeMillis() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                val current = standingsVm.liveStandings.value
+                if (predicate(current)) return current
+                Thread.sleep(15L)
+            }
+            return standingsVm.liveStandings.value
         }
-        assertEquals(betaTeam.id, diffSorted.first().franchiseId)
-        assertEquals(185, diffSorted.first().pointDifferential)
 
-        // Conference filtering works
-        val targetConf = alphaTeam.conference.displayName
-        standingsVm.setConferenceFilter(targetConf)
-        val confFiltered = standingsVm.liveStandings.first {
-            it.all { item -> item.conferenceName == targetConf }
+        try {
+            standingsVm.syncStandingsFromFranchises(
+                franchises = configuredTeams,
+                seasonYear = 2028,
+                currentWeek = 14
+            )
+
+            // Wait briefly for IO coroutine to persist into Room and verify directly via DAO
+            var persisted = runBlocking { db.leagueStandingDao().getAllStandings() }
+            var attempts = 0
+            while (persisted.size < configuredTeams.size && attempts < 40) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(25L)
+                persisted = runBlocking { db.leagueStandingDao().getAllStandings() }
+                attempts++
+            }
+            assertEquals(configuredTeams.size, persisted.size)
+            val persistedBeta = persisted.first { it.franchiseId == betaTeam.id }
+            assertEquals(13, persistedBeta.wins)
+            assertEquals(4, persistedBeta.losses)
+            assertEquals(185, persistedBeta.pointDifferential)
+
+            // Check default WIN_PCT order vs POINT_DIFF / WINS order
+            val winPctList = awaitStandings { it.isNotEmpty() }
+            assertEquals(alphaTeam.id, winPctList.first().franchiseId)
+
+            standingsVm.setSortMode(StandingsSortMode.POINT_DIFF)
+            val diffSorted = awaitStandings {
+                it.firstOrNull()?.franchiseId == betaTeam.id
+            }
+            assertEquals(betaTeam.id, diffSorted.first().franchiseId)
+            assertEquals(185, diffSorted.first().pointDifferential)
+
+            // Conference filtering works
+            val targetConf = alphaTeam.conference.displayName
+            standingsVm.setConferenceFilter(targetConf)
+            val confFiltered = awaitStandings {
+                it.isNotEmpty() && it.all { item -> item.conferenceName == targetConf }
+            }
+            assertTrue(confFiltered.isNotEmpty())
+            assertTrue(confFiltered.all { it.conferenceName == targetConf })
+            standingsVm.setConferenceFilter(null)
+            standingsVm.setSortMode(StandingsSortMode.WIN_PCT)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            collectorJob.cancel()
         }
-        assertTrue(confFiltered.isNotEmpty())
-        assertTrue(confFiltered.all { it.conferenceName == targetConf })
-        standingsVm.setConferenceFilter(null)
-        standingsVm.setSortMode(StandingsSortMode.WIN_PCT)
 
         // Verify StandingsScheduleScreen displays Room live standings card & records/differentials
         val leagueVm = LeagueViewModel(context)
@@ -241,16 +263,18 @@ class BroadcastStandingsAndNamingRightsTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("standings_room_summary_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("standings_screen_content")
+            .performScrollToNode(hasTestTag("standing_row_${alphaTeam.id}"))
         composeTestRule.onNodeWithTag("standing_row_${alphaTeam.id}")
-            .performScrollTo()
             .assertIsDisplayed()
         composeTestRule.onNodeWithTag("standing_record_${alphaTeam.id}", useUnmergedTree = true)
-            .assertTextContains("12-2", substring = true)
+            .assertTextContains("12 - 2", substring = true)
         composeTestRule.onNodeWithTag("standing_diff_${alphaTeam.id}", useUnmergedTree = true)
             .assertTextContains("+160", substring = true)
 
+        composeTestRule.onNodeWithTag("standings_screen_content")
+            .performScrollToNode(hasTestTag("standings_sort_POINT_DIFF"))
         composeTestRule.onNodeWithTag("standings_sort_POINT_DIFF")
-            .performScrollTo()
             .performClick()
         composeTestRule.waitForIdle()
         assertEquals(StandingsSortMode.POINT_DIFF, standingsVm.sortMode.value)

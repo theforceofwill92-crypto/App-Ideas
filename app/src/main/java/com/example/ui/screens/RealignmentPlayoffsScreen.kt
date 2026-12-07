@@ -274,10 +274,12 @@ fun RealignmentPlayoffsScreen(
                             )
                         } else {
                             warnings.forEach { warn ->
+                                val isTravelAdvisory = warn.type == RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL
+                                val warnAccent = if (isTravelAdvisory) GoldPrimary else CrimsonAlert
                                 Surface(
-                                    color = CrimsonAlert.copy(alpha = 0.12f),
+                                    color = warnAccent.copy(alpha = 0.12f),
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.35f)),
+                                    border = BorderStroke(1.dp, warnAccent.copy(alpha = 0.35f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("warning_item_${warn.id}")
@@ -287,7 +289,7 @@ fun RealignmentPlayoffsScreen(
                                             text = "${warn.type.label}: ${warn.title}",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Black,
-                                            color = CrimsonAlert
+                                            color = warnAccent
                                         )
                                         Text(
                                             text = warn.description,
@@ -295,7 +297,7 @@ fun RealignmentPlayoffsScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "Penalty: ${warn.penaltySummary}",
+                                            text = if (isTravelAdvisory) "Advisory: ${warn.penaltySummary}" else "Penalty: ${warn.penaltySummary}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = GoldPrimary
@@ -423,6 +425,36 @@ fun RealignmentPlayoffsScreen(
                 }
             }
 
+            // Section 3B: Regional Postseason Vote & World Championship Configuration
+            item(key = "realign_playoff_series_vote") {
+                com.example.ui.components.PlayoffFormatCommitteeCard(
+                    playoffSystemState = uiState.playoffSystemState,
+                    onVoteFormat = { format -> viewModel.votePlayoffSeriesFormatInCommittee(format) },
+                    onToggleAsymmetricRules = { enabled -> viewModel.toggleAsymmetricConferenceRules(enabled) }
+                )
+            }
+
+            if ((uiState.playoffSystemState.seriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL ||
+                    (uiState.worldChampionshipState.isIntercontinentalEnabled &&
+                        uiState.worldChampionshipState.selectedFormat != WorldChampionshipFormat.BEST_OF_7_2_3_2)) &&
+                uiState.playoffSystemState.hostCityBids.isNotEmpty()
+            ) {
+                item(key = "realign_super_bowl_host_bids") {
+                    com.example.ui.components.SuperBowlHostSelectionCard(
+                        playoffSystemState = uiState.playoffSystemState,
+                        onSelectBid = { bidId -> viewModel.selectSuperBowlHostBid(bidId) }
+                    )
+                }
+            }
+
+            item(key = "realign_world_championship_config") {
+                com.example.ui.components.WorldChampionshipConfigCard(
+                    worldState = uiState.worldChampionshipState,
+                    onSelectFormat = { fmt -> viewModel.selectWorldChampionshipFormat(fmt) },
+                    onSelectBroadcastTimeZone = { tz -> viewModel.selectGlobalBroadcastTimeZone(tz) }
+                )
+            }
+
             // Section 4: Divisions & Team Reassignment Roster
             activeConferences.forEach { conf ->
                 val confDivs = activeDivisions.filter { it.conference == conf }
@@ -505,6 +537,10 @@ fun RealignmentPlayoffsScreen(
                                 } else {
                                     divTeams.forEach { team ->
                                         val isMismatched = team.id in realignState.mismatchedTeamIds
+                                        val hasOverseasTravelWarning = realignState.warnings.any {
+                                            it.type == RealignmentWarningType.OVERSEAS_COASTAL_TRAVEL &&
+                                                it.franchiseId == team.id
+                                        }
                                         val hasSplitRival = realignState.warnings.any {
                                             it.type == RealignmentWarningType.HISTORIC_RIVAL_SEPARATED &&
                                                 (it.franchiseId == team.id || it.secondaryFranchiseId == team.id)
@@ -516,7 +552,7 @@ fun RealignmentPlayoffsScreen(
                                                 1.dp,
                                                 when {
                                                     isMismatched -> CrimsonAlert.copy(alpha = 0.7f)
-                                                    hasSplitRival -> GoldPrimary.copy(alpha = 0.7f)
+                                                    hasOverseasTravelWarning || hasSplitRival -> GoldPrimary.copy(alpha = 0.7f)
                                                     else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                                                 }
                                             ),
@@ -549,7 +585,7 @@ fun RealignmentPlayoffsScreen(
                                                         )
                                                     }
                                                     Text(
-                                                        text = "Region: ${team.region} • Fatigue ${team.fatigue}/100 • Owner ${team.ownership.ownerApproval}%",
+                                                        text = "${team.resolvedContinentBloc} (${team.resolvedTimeZoneBelt}) • Fatigue ${team.fatigue}/100 • Owner ${team.ownership.ownerApproval}%",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -559,6 +595,13 @@ fun RealignmentPlayoffsScreen(
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontWeight = FontWeight.Bold,
                                                             color = CrimsonAlert
+                                                        )
+                                                    } else if (hasOverseasTravelWarning) {
+                                                        Text(
+                                                            text = "Coastal NA Attachment • Transoceanic Travel Warning",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = GoldPrimary
                                                         )
                                                     } else if (hasSplitRival) {
                                                         Text(
@@ -616,7 +659,7 @@ fun RealignmentPlayoffsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Team Region: ${selectedTeam.region} • Current Division: ${selectedTeam.divisionId}",
+                        text = "${selectedTeam.resolvedContinentBloc} (${selectedTeam.resolvedTimeZoneBelt}) • Division: ${selectedTeam.divisionId}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -632,7 +675,8 @@ fun RealignmentPlayoffsScreen(
                             val wouldMismatch = RealignmentPlayoffEngine.isTeamGeographicallyMismatched(
                                 team = selectedTeam,
                                 division = targetDiv,
-                                enabledConferences = realignState.enabledConferences
+                                enabledConferences = realignState.enabledConferences,
+                                allFranchises = uiState.franchises
                             )
                             Surface(
                                 color = if (isCurrent) GoldPrimary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,

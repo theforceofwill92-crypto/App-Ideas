@@ -1087,12 +1087,48 @@ class CoreSimulationViewModel : ViewModel() {
             }
         }
 
-        val nextState = when (state.seasonPhase) {
-            SeasonPhase.PRE_SEASON -> launchRegularSeasonFromPreSeason(state)
-            SeasonPhase.REGULAR_SEASON -> simulateRegularSeasonWeek(state)
-            SeasonPhase.ALL_STAR_INTERNATIONAL -> simulateAllStarWeek(state)
-            SeasonPhase.PLAYOFFS -> simulatePlayoffWeek(state)
-            SeasonPhase.OFF_SEASON -> state.copy(showOffSeasonScreen = true)
+        val flightTick = RivalLeagueEngine.processPendingFlightRiskDefections(
+            rivalLeague = state.rivalLeague,
+            franchises = state.franchises,
+            playerCareers = state.playerCareers,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek
+        )
+        if (flightTick.defectedPlayers.isNotEmpty()) {
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_flight_defect_${state.currentYear}_w${state.currentWeek}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = flightTick.headlines.firstOrNull()
+                        ?: "${flightTick.defectedPlayers.first().name} defected to ${state.rivalLeague.name}!",
+                    actionLabel = "Rival Watch",
+                    targetRoute = DashboardSnackbarRoute.RIVAL_WATCH
+                )
+            )
+        }
+        val stateAfterFlightTick = if (
+            flightTick.defectedPlayers.isNotEmpty() ||
+            flightTick.newlyFlaggedAlerts.isNotEmpty() ||
+            flightTick.updatedRivalLeague != state.rivalLeague ||
+            flightTick.updatedFranchises != state.franchises
+        ) {
+            state.copy(
+                franchises = flightTick.updatedFranchises,
+                rivalLeague = flightTick.updatedRivalLeague,
+                playerCareers = flightTick.updatedPlayerCareers,
+                recentNews = (flightTick.headlines + state.recentNews).take(20)
+            )
+        } else {
+            state
+        }
+
+        val nextState = when (stateAfterFlightTick.seasonPhase) {
+            SeasonPhase.PRE_SEASON -> launchRegularSeasonFromPreSeason(stateAfterFlightTick)
+            SeasonPhase.REGULAR_SEASON -> simulateRegularSeasonWeek(stateAfterFlightTick)
+            SeasonPhase.ALL_STAR_INTERNATIONAL -> simulateAllStarWeek(stateAfterFlightTick)
+            SeasonPhase.PLAYOFFS -> simulatePlayoffWeek(stateAfterFlightTick)
+            SeasonPhase.OFF_SEASON -> stateAfterFlightTick.copy(showOffSeasonScreen = true)
         }
         evaluateFinancialMilestonesAndEmit(
             previousValuation = state.leagueValuationMillions,
@@ -1117,8 +1153,24 @@ class CoreSimulationViewModel : ViewModel() {
             urgentOnly = false
         )
         val openingHeadline = "Pre-season concludes. Regular season games officially underway!"
+        val ensuredSchedulePlan = state.seasonScheduleState.activeSeasonSchedule
+            ?.takeIf { plan ->
+                plan.targetYear == state.currentYear &&
+                    plan.slots.isNotEmpty() &&
+                    faSweep.updatedFranchises.all { team ->
+                        plan.slots.any { it.homeTeamId == team.id || it.awayTeamId == team.id }
+                    }
+            }
+            ?: ScheduleCalendarEngine.generateFullSeasonSchedule(
+                targetYear = state.currentYear,
+                regularSeasonWeeks = state.ruleBook.regularSeasonWeeks,
+                franchises = faSweep.updatedFranchises,
+                rivalries = state.rivalries,
+                cities = state.cities,
+                sportType = state.sportType
+            )
         val openingMatches = ScheduleCalendarEngine.buildWeekMatchesFromPlan(
-            plan = state.seasonScheduleState.activeSeasonSchedule,
+            plan = ensuredSchedulePlan,
             week = 1,
             franchises = faSweep.updatedFranchises,
             rivalries = state.rivalries,
@@ -1142,6 +1194,7 @@ class CoreSimulationViewModel : ViewModel() {
             franchises = faSweep.updatedFranchises,
             freeAgentPool = faSweep.updatedPool,
             freeAgentSignings = (faSweep.newSignings + state.freeAgentSignings).take(40),
+            seasonScheduleState = state.seasonScheduleState.copy(activeSeasonSchedule = ensuredSchedulePlan),
             currentWeekMatches = openingMatches,
             officiatingState = refreshedOfficiating
         )
@@ -1361,7 +1414,8 @@ class CoreSimulationViewModel : ViewModel() {
             cities = state.cities,
             committeeModifiers = committeeModifiers,
             seasonYear = state.currentYear,
-            unpatchedExploitTeamId = state.headCoachingState.activeRuleLoophole?.franchiseId
+            unpatchedExploitTeamId = state.headCoachingState.activeRuleLoophole?.franchiseId,
+            playoffSystemState = state.playoffSystemState
         )
 
         val weekPlayerStats = mutableListOf<PlayerGameStatLine>()
@@ -1658,91 +1712,146 @@ class CoreSimulationViewModel : ViewModel() {
                 franchises = resultState.franchises,
                 sportType = sport
             )
-            val bracket = LeagueSimulationEngine.buildInitialPlayoffBracket(
-                week = nextWeek,
+            val dualHemisphereActive = WorldChampionshipEngine.isDualHemisphereActive(
                 franchises = resultState.franchises,
-                playoffRules = resultState.ruleBook.playoffRules,
-                rivalries = resultState.rivalries,
-                cities = resultState.cities
+                enabledConferences = resultState.realignmentPlayoffState.enabledConferences
             )
-            if (bracket != null) {
-                if (ensuredPlayoffSys.seriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
-                    val matchups = bracket.first.mapNotNull { gm ->
-                        val h = resultState.franchises.find { it.id == gm.homeTeamId }
-                        val a = resultState.franchises.find { it.id == gm.awayTeamId }
-                        if (h != null && a != null) h to a else null
-                    }
-                    val openingRoundName = bracket.first.firstOrNull()?.roundName ?: "Playoff Opening Round"
-                    val (seriesList, game1Matches) = PlayoffSystemEngine.buildSeriesForRound(
-                        roundName = openingRoundName,
-                        roundIndex = 1,
-                        week = nextWeek,
-                        matchups = matchups,
-                        rivalries = resultState.rivalries,
-                        cities = resultState.cities,
-                        ruleBook = resultState.ruleBook,
-                        playoffSystemState = ensuredPlayoffSys,
-                        allFranchises = resultState.franchises
-                    )
-                    resultState = resultState.copy(
-                        playoffMatches = game1Matches,
-                        playoffSystemState = ensuredPlayoffSys.copy(
-                            activeSeries = seriesList,
-                            superBowlByeWeeksRemaining = 0,
-                            activeHalftimeAdEvent = null,
-                            halftimeChoiceResolved = null,
-                            halftimeControversyTriggered = false,
-                            lastSuperBowlSnowGame = false,
-                            activeGame7JackpotAlert = null,
-                            totalPlayoffGateMillionsThisSeason = 0L,
-                            totalPlayoffTvJackpotMillionsThisSeason = 0L,
-                            lastSummary = "Best-of-7 (2-2-1-1-1) $openingRoundName locked (${seriesList.size} series)."
-                        ),
-                        recentNews = (listOf("${bracket.second} Format: Best-of-7 (2-2-1-1-1).") + resultState.recentNews).take(20)
-                    )
-                } else {
-                    val isDirectFinals = bracket.first.size == 1 && bracket.first.first().roundName == "Championship Finals"
-                    val hostBid = ensuredPlayoffSys.selectedHostBid
-                    val annotatedHostMatches = if (isDirectFinals && hostBid != null) {
-                        bracket.first.map { it.copy(internationalVenueLabel = "${hostBid.stadiumName} (${hostBid.cityName})") }
-                    } else {
-                        bracket.first
-                    }
-                    resultState = resultState.copy(
-                        playoffMatches = annotatedHostMatches,
-                        playoffSystemState = ensuredPlayoffSys.copy(
-                            activeSeries = emptyList(),
-                            superBowlByeWeeksRemaining = if (isDirectFinals) PlayoffSystemEngine.SUPER_BOWL_BYE_WEEKS else 0,
-                            activeHalftimeAdEvent = null,
-                            halftimeChoiceResolved = null,
-                            halftimeControversyTriggered = false,
-                            lastSuperBowlSnowGame = false,
-                            activeGame7JackpotAlert = null,
-                            totalPlayoffGateMillionsThisSeason = 0L,
-                            totalPlayoffTvJackpotMillionsThisSeason = 0L,
-                            lastSummary = if (isDirectFinals) {
-                                "Neutral-Site Super Bowl Finals set for ${hostBid?.cityName ?: "Host City"} after 2-week Bye."
-                            } else {
-                                "Single-Elimination bracket underway toward Neutral-Site Super Bowl (${hostBid?.cityName ?: "Host TBD"})."
-                            }
-                        ),
-                        recentNews = (listOf(bracket.second) + resultState.recentNews).take(20)
-                    )
-                }
-                val seedCount = calculatePlayoffSeeds(resultState.franchises, resultState.ruleBook.playoffRules).size
+            if (dualHemisphereActive) {
+                val regionalKickoff = WorldChampionshipEngine.kickoffRegionalPlayoffs(
+                    week = nextWeek,
+                    franchises = resultState.franchises,
+                    rivalries = resultState.rivalries,
+                    cities = resultState.cities,
+                    ruleBook = resultState.ruleBook,
+                    playoffSystemState = ensuredPlayoffSys,
+                    worldState = resultState.worldChampionshipState
+                )
+                resultState = resultState.copy(
+                    playoffMatches = regionalKickoff.initialMatches,
+                    playoffSystemState = ensuredPlayoffSys.copy(
+                        activeSeries = regionalKickoff.initialSeries,
+                        superBowlByeWeeksRemaining = 0,
+                        activeHalftimeAdEvent = null,
+                        halftimeChoiceResolved = null,
+                        halftimeControversyTriggered = false,
+                        lastSuperBowlSnowGame = false,
+                        activeGame7JackpotAlert = null,
+                        totalPlayoffGateMillionsThisSeason = 0L,
+                        totalPlayoffTvJackpotMillionsThisSeason = 0L,
+                        lastSummary = regionalKickoff.headline
+                    ),
+                    worldChampionshipState = regionalKickoff.updatedWorldState,
+                    recentNews = (listOf(regionalKickoff.headline) + resultState.recentNews).take(20)
+                )
+                val seedCount = regionalKickoff.initialMatches.size * 2
                 _seasonProgressionEvents.tryEmit(
-                    SeasonProgressionEvent.PlayoffsLocked(resultState.currentYear, seedCount)
+                    SeasonProgressionEvent.PlayoffsLocked(resultState.currentYear, seedCount.coerceAtLeast(2))
                 )
                 emitDashboardSnackbar(
                     DashboardSnackbarEvent(
-                        id = "snack_playoffs_${resultState.currentYear}",
+                        id = "snack_world_regional_${resultState.currentYear}",
                         type = DashboardAlertType.SEASON_MILESTONE,
                         severity = DashboardAlertSeverity.INFO,
-                        message = "Playoffs Locked: Top $seedCount teams qualify for the ${resultState.currentYear} (${ensuredPlayoffSys.seriesFormat.shortBadge}) bracket!",
-                        actionLabel = "Table",
+                        message = "Regional Playoffs Locked: NA & Overseas Champions advance to ${regionalKickoff.updatedWorldState.selectedFormat.shortBadge}!",
+                        actionLabel = "Bracket",
                         targetRoute = DashboardSnackbarRoute.STANDINGS
                     )
                 )
+            } else {
+                val bracket = LeagueSimulationEngine.buildInitialPlayoffBracket(
+                    week = nextWeek,
+                    franchises = resultState.franchises,
+                    playoffRules = resultState.ruleBook.playoffRules,
+                    rivalries = resultState.rivalries,
+                    cities = resultState.cities
+                )
+                if (bracket != null) {
+                    if (ensuredPlayoffSys.seriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+                        val matchups = bracket.first.mapNotNull { gm ->
+                            val h = resultState.franchises.find { it.id == gm.homeTeamId }
+                            val a = resultState.franchises.find { it.id == gm.awayTeamId }
+                            if (h != null && a != null) h to a else null
+                        }
+                        val openingRoundName = bracket.first.firstOrNull()?.roundName ?: "Playoff Opening Round"
+                        val (seriesList, game1Matches) = PlayoffSystemEngine.buildSeriesForRound(
+                            roundName = openingRoundName,
+                            roundIndex = 1,
+                            week = nextWeek,
+                            matchups = matchups,
+                            rivalries = resultState.rivalries,
+                            cities = resultState.cities,
+                            ruleBook = resultState.ruleBook,
+                            playoffSystemState = ensuredPlayoffSys,
+                            allFranchises = resultState.franchises
+                        )
+                        resultState = resultState.copy(
+                            playoffMatches = game1Matches,
+                            playoffSystemState = ensuredPlayoffSys.copy(
+                                activeSeries = seriesList,
+                                superBowlByeWeeksRemaining = 0,
+                                activeHalftimeAdEvent = null,
+                                halftimeChoiceResolved = null,
+                                halftimeControversyTriggered = false,
+                                lastSuperBowlSnowGame = false,
+                                activeGame7JackpotAlert = null,
+                                totalPlayoffGateMillionsThisSeason = 0L,
+                                totalPlayoffTvJackpotMillionsThisSeason = 0L,
+                                lastSummary = "Best-of-7 (2-2-1-1-1) $openingRoundName locked (${seriesList.size} series)."
+                            ),
+                            worldChampionshipState = resultState.worldChampionshipState.copy(
+                                isIntercontinentalEnabled = false,
+                                stage = WorldChampionshipStage.INACTIVE
+                            ),
+                            recentNews = (listOf("${bracket.second} Format: Best-of-7 (2-2-1-1-1).") + resultState.recentNews).take(20)
+                        )
+                    } else {
+                        val isDirectFinals = bracket.first.size == 1 && bracket.first.first().roundName == "Championship Finals"
+                        val hostBid = ensuredPlayoffSys.selectedHostBid
+                        val annotatedHostMatches = if (isDirectFinals && hostBid != null) {
+                            bracket.first.map { it.copy(internationalVenueLabel = "${hostBid.stadiumName} (${hostBid.cityName})") }
+                        } else {
+                            bracket.first
+                        }
+                        resultState = resultState.copy(
+                            playoffMatches = annotatedHostMatches,
+                            playoffSystemState = ensuredPlayoffSys.copy(
+                                activeSeries = emptyList(),
+                                superBowlByeWeeksRemaining = if (isDirectFinals) PlayoffSystemEngine.SUPER_BOWL_BYE_WEEKS else 0,
+                                activeHalftimeAdEvent = null,
+                                halftimeChoiceResolved = null,
+                                halftimeControversyTriggered = false,
+                                lastSuperBowlSnowGame = false,
+                                activeGame7JackpotAlert = null,
+                                totalPlayoffGateMillionsThisSeason = 0L,
+                                totalPlayoffTvJackpotMillionsThisSeason = 0L,
+                                lastSummary = if (isDirectFinals) {
+                                    "Neutral-Site Super Bowl Finals set for ${hostBid?.cityName ?: "Host City"} after 2-week Bye."
+                                } else {
+                                    "Single-Elimination bracket underway toward Neutral-Site Super Bowl (${hostBid?.cityName ?: "Host TBD"})."
+                                }
+                            ),
+                            worldChampionshipState = resultState.worldChampionshipState.copy(
+                                isIntercontinentalEnabled = false,
+                                stage = WorldChampionshipStage.INACTIVE
+                            ),
+                            recentNews = (listOf(bracket.second) + resultState.recentNews).take(20)
+                        )
+                    }
+                    val seedCount = calculatePlayoffSeeds(resultState.franchises, resultState.ruleBook.playoffRules).size
+                    _seasonProgressionEvents.tryEmit(
+                        SeasonProgressionEvent.PlayoffsLocked(resultState.currentYear, seedCount)
+                    )
+                    emitDashboardSnackbar(
+                        DashboardSnackbarEvent(
+                            id = "snack_playoffs_${resultState.currentYear}",
+                            type = DashboardAlertType.SEASON_MILESTONE,
+                            severity = DashboardAlertSeverity.INFO,
+                            message = "Playoffs Locked: Top $seedCount teams qualify for the ${resultState.currentYear} (${ensuredPlayoffSys.seriesFormat.shortBadge}) bracket!",
+                            actionLabel = "Table",
+                            targetRoute = DashboardSnackbarRoute.STANDINGS
+                        )
+                    )
+                }
             }
         }
 
@@ -2252,6 +2361,53 @@ class CoreSimulationViewModel : ViewModel() {
             franchises = postTickReceivershipFranchises,
             fallbackApproval = nextOwnerApproval
         )
+        val prevFxId = resultState.internationalOperationsState.activeCurrencySqueeze?.id
+        val prevBorderId = resultState.internationalOperationsState.activeBorderDelayEvent?.id
+        val afterFxOps = InternationalOperationsEngine.evaluateSeasonalCurrencyExchangeSqueeze(
+            opsState = resultState.internationalOperationsState,
+            franchises = postTickReceivershipFranchises,
+            cities = resultState.cities,
+            seasonYear = resultState.currentYear,
+            weekNumber = week
+        )
+        val newFxEvent = afterFxOps.activeCurrencySqueeze
+        if (newFxEvent != null && newFxEvent.id != prevFxId) {
+            scandalExtraHeadlines.add(0, newFxEvent.headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_fx_${newFxEvent.id}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.WARNING,
+                    message = newFxEvent.headline,
+                    actionLabel = "Resolve",
+                    targetRoute = DashboardSnackbarRoute.FINANCES
+                )
+            )
+        }
+        val borderTargetMatches = upcomingWeekMatches.ifEmpty { annotatedPlayedMatches }
+        val afterBorderOps = InternationalOperationsEngine.evaluateWeeklyBorderVisaCustomsDelay(
+            opsState = afterFxOps,
+            weekMatches = borderTargetMatches,
+            franchises = postTickReceivershipFranchises,
+            cities = resultState.cities,
+            seasonYear = resultState.currentYear,
+            weekNumber = week
+        )
+        val newBorderEvent = afterBorderOps.activeBorderDelayEvent
+        if (newBorderEvent != null && newBorderEvent.id != prevBorderId) {
+            scandalExtraHeadlines.add(0, newBorderEvent.headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_border_${newBorderEvent.id}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.WARNING,
+                    message = newBorderEvent.headline,
+                    actionLabel = "Clear",
+                    targetRoute = DashboardSnackbarRoute.STANDINGS
+                )
+            )
+        }
+
         resultState = resultState.copy(
             franchises = postTickReceivershipFranchises,
             headCoachingState = coachScandalEval.updatedCoachingState,
@@ -2265,6 +2421,7 @@ class CoreSimulationViewModel : ViewModel() {
             rsnCrisis = updatedRsnCrisis,
             annualRandomEventState = annualEval.updatedAnnualState,
             prDamageControlState = nextPrControlState,
+            internationalOperationsState = afterBorderOps,
             leagueIntegrityScore = (resultState.leagueIntegrityScore + scandalIntegrityDelta).coerceIn(10, 100),
             ownerApprovalRating = nextOwnerApproval,
             smallMarketApproval = factionApprovals.smallMarketApproval,
@@ -2509,6 +2666,10 @@ class CoreSimulationViewModel : ViewModel() {
         if (unplayed.isEmpty()) return state
 
         val effectiveSeriesFormat = state.ruleBook.playoffRules.seriesFormat
+        val isWorldFinalsBestOf7 = state.worldChampionshipState.isIntercontinentalEnabled &&
+            state.worldChampionshipState.stage == WorldChampionshipStage.WORLD_FINALS &&
+            state.worldChampionshipState.selectedFormat == WorldChampionshipFormat.BEST_OF_7_2_3_2
+        val seriesModeActiveThisRound = effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES || isWorldFinalsBestOf7
         val ensuredPlayoffSys = PlayoffSystemEngine.ensureHostBidsForSeason(
             state = state.playoffSystemState.copy(seriesFormat = effectiveSeriesFormat),
             seasonYear = state.currentYear,
@@ -2516,9 +2677,13 @@ class CoreSimulationViewModel : ViewModel() {
             franchises = state.franchises,
             sportType = sport
         )
-        val isSingleElimFinalsPending = effectiveSeriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL &&
+        val firstUnplayedRound = unplayed.first().roundName
+        val isFinalTitleMatch = firstUnplayedRound.startsWith("Championship Finals") ||
+            firstUnplayedRound == "World Super Bowl Finals" ||
+            firstUnplayedRound == "World Final Four Championship"
+        val isSingleElimFinalsPending = !seriesModeActiveThisRound &&
             unplayed.size == 1 &&
-            unplayed.first().roundName.startsWith("Championship Finals")
+            isFinalTitleMatch
 
         // 2-Week Super Bowl Bye: resets finalists' fatigue to 0 & triggers Halftime Show & Ad Auction
         if (isSingleElimFinalsPending && ensuredPlayoffSys.superBowlByeWeeksRemaining > 0) {
@@ -2617,7 +2782,7 @@ class CoreSimulationViewModel : ViewModel() {
         } else null
 
         val recoveredFranchises = hostModResult?.updatedFranchises ?: recoveryTick.updatedFranchises
-        if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES && workingPlayoffSys.activeSeries.isEmpty()) {
+        if (seriesModeActiveThisRound && workingPlayoffSys.activeSeries.isEmpty()) {
             val bootstrapped = unplayed.mapNotNull { m ->
                 val h = recoveredFranchises.find { it.id == m.homeTeamId }
                 val a = recoveredFranchises.find { it.id == m.awayTeamId }
@@ -2647,7 +2812,7 @@ class CoreSimulationViewModel : ViewModel() {
             val rivalryImpact = RivalryEngine.evaluateMatchupImpact(
                 home = home, away = away, rivalries = state.rivalries, cities = state.cities, isPlayoffs = true
             )
-            val confRule = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+            val confRule = if (!isSingleElimFinalsPending) {
                 PlayoffSystemEngine.resolveHomeConferenceRule(home, state.ruleBook, workingPlayoffSys)
             } else null
             val confScoringDelta = confRule?.scoringDeltaPerTeam ?: 0.0
@@ -2717,7 +2882,7 @@ class CoreSimulationViewModel : ViewModel() {
             val home = recoveredFranchises.find { it.id == m.homeTeamId }
             val away = recoveredFranchises.find { it.id == m.awayTeamId }
             if (home != null && away != null) {
-                val confRule = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+                val confRule = if (!isSingleElimFinalsPending) {
                     PlayoffSystemEngine.resolveHomeConferenceRule(home, state.ruleBook, workingPlayoffSys)
                 } else null
                 val snowDefMult = if (isSingleElimFinalsPending && hostModResult?.snowGameTriggered == true) hostModResult.snowDefenseMultiplier else 1.0
@@ -2758,11 +2923,12 @@ class CoreSimulationViewModel : ViewModel() {
             rivalryResult = playoffRivalryResult
         )
         val playoffFatigueHeadlines = mutableListOf<String>()
-        val postFatigueFranchises = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+        val postFatigueFranchises = if (seriesModeActiveThisRound) {
             PlayoffSystemEngine.applyBestOf7GameFatigue(
                 franchises = postRivalryPlayoffFranchises,
                 playedMatches = playedCurrentRound,
-                mismatchedTeamIds = state.realignmentPlayoffState.mismatchedTeamIds
+                mismatchedTeamIds = state.realignmentPlayoffState.mismatchedTeamIds,
+                seriesList = workingPlayoffSys.activeSeries
             )
         } else {
             val upd = TravelFatigueMarketEngine.applyWeeklyFatigueUpdates(
@@ -2781,7 +2947,7 @@ class CoreSimulationViewModel : ViewModel() {
                 upd.updatedFranchises
             }
         }
-        val bestOf7GateOutcome = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+        val bestOf7GateOutcome = if (seriesModeActiveThisRound) {
             PlayoffSystemEngine.awardBestOf7HomeGates(
                 franchises = postFatigueFranchises,
                 playedMatches = playedCurrentRound,
@@ -2919,7 +3085,7 @@ class CoreSimulationViewModel : ViewModel() {
         val currentRoundName = unplayed.firstOrNull()?.roundName?.substringBefore(" • ") ?: "Playoffs"
 
         // Tally Best-of-7 wins & check Game 7 Ratings Jackpots (3-3)
-        val talliedSeriesAfterGames = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+        val talliedSeriesAfterGames = if (seriesModeActiveThisRound) {
             workingPlayoffSys.activeSeries.map { series ->
                 val playedMatch = playedCurrentRound.find {
                     it.seriesId == series.seriesId ||
@@ -2956,7 +3122,7 @@ class CoreSimulationViewModel : ViewModel() {
             }
         } else emptyList()
 
-        val jackpotOutcome = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+        val jackpotOutcome = if (seriesModeActiveThisRound) {
             PlayoffSystemEngine.checkGame7RatingsJackpots(
                 seriesList = talliedSeriesAfterGames,
                 seasonYear = state.currentYear
@@ -2983,7 +3149,7 @@ class CoreSimulationViewModel : ViewModel() {
             }
         }
 
-        val incompleteSeries = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+        val incompleteSeries = if (seriesModeActiveThisRound) {
             workingPlayoffSys.activeSeries.filter { !it.isComplete }
         } else emptyList()
 
@@ -3026,8 +3192,32 @@ class CoreSimulationViewModel : ViewModel() {
             bestOf7GateOutcome?.headlines?.let { addAll(it) }
         }
 
-        val isSeriesRoundStillActive = effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES && incompleteSeries.isNotEmpty()
-        val isParentFinalsCompleted = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+        val isWorldChampionshipTrack = state.worldChampionshipState.isIntercontinentalEnabled &&
+            state.worldChampionshipState.stage != WorldChampionshipStage.INACTIVE &&
+            state.worldChampionshipState.stage != WorldChampionshipStage.COMPLETED
+        val worldTransition = if (isWorldChampionshipTrack) {
+            WorldChampionshipEngine.advanceIntercontinentalPlayoffs(
+                worldState = state.worldChampionshipState,
+                allMatchesSoFar = annotatedAllMatchesSoFar,
+                justPlayedMatches = playedCurrentRound,
+                activeSeries = workingPlayoffSys.activeSeries,
+                franchises = jackpotFranchises,
+                rivalries = playoffRivalryResult.updatedRivalries,
+                cities = state.cities,
+                ruleBook = state.ruleBook,
+                playoffSystemState = workingPlayoffSys,
+                nextWeek = nextWeek
+            )
+        } else null
+
+        val isSeriesRoundStillActive = if (isWorldChampionshipTrack) {
+            false
+        } else {
+            effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES && incompleteSeries.isNotEmpty()
+        }
+        val isParentFinalsCompleted = if (isWorldChampionshipTrack) {
+            worldTransition?.worldBracketCompleted == true
+        } else if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
             !isSeriesRoundStillActive && (
                 currentRoundName.startsWith("Championship Finals") ||
                     (workingPlayoffSys.activeSeries.size == 1 && (state.playoffMatches.any { it.isPlayed } || state.ruleBook.playoffRules.fieldSize == 2))
@@ -3049,18 +3239,26 @@ class CoreSimulationViewModel : ViewModel() {
             val away = jackpotFranchises.find { it.id == finalsMatch.awayTeamId }
                 ?: jackpotFranchises.lastOrNull { it.id != home.id }
                 ?: home
-            val champion = if (finalsSeries?.winnerTeamId != null) {
+            val champion = worldTransition?.worldChampion ?: if (finalsSeries?.winnerTeamId != null) {
                 jackpotFranchises.find { it.id == finalsSeries.winnerTeamId } ?: if (finalsMatch.homeScore > finalsMatch.awayScore) home else away
             } else {
                 if (finalsMatch.homeScore > finalsMatch.awayScore) home else away
             }
-            val runnerUp = if (finalsSeries?.loserTeamId != null) {
+            val runnerUp = worldTransition?.worldRunnerUp ?: if (finalsSeries?.loserTeamId != null) {
                 jackpotFranchises.find { it.id == finalsSeries.loserTeamId } ?: if (champion.id == home.id) away else home
             } else {
                 if (champion.id == home.id) away else home
             }
 
-            val preMinorFinalsFranchises = jackpotFranchises.map {
+            val globalBroadcastOutcome = if (worldTransition != null) {
+                WorldChampionshipEngine.applyGlobalBroadcastWindow(
+                    timeZone = state.worldChampionshipState.selectedBroadcastTimeZone,
+                    franchises = jackpotFranchises,
+                    participatingTeamIds = setOf(champion.id, runnerUp.id)
+                )
+            } else null
+
+            val preMinorFinalsFranchises = (globalBroadcastOutcome?.updatedFranchises ?: jackpotFranchises).map {
                 if (it.id == champion.id) {
                     FanLoyaltyEngine.applyChampionLoyaltyBoost(it.copy(championships = it.championships + 1, fanMorale = 99))
                 } else it
@@ -3299,7 +3497,7 @@ class CoreSimulationViewModel : ViewModel() {
                     lotteryResults = offSeasonSession.lotteryResults,
                     seasonYear = state.currentYear
                 )
-            val finalsCashAfterRec = (state.cashReservesMillions + playoffRivalryCashCut + extraPlayoffSystemCashMillions - poReceivershipTick.weeklyCashLossMillions).coerceAtLeast(0L)
+            val finalsCashAfterRec = (state.cashReservesMillions + playoffRivalryCashCut + extraPlayoffSystemCashMillions + (globalBroadcastOutcome?.tvCashMillions ?: 0L) - poReceivershipTick.weeklyCashLossMillions).coerceAtLeast(0L)
             val (poTribunalState, poTribunalHeadline) = LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
                 state = poLotteryConflictState,
                 franchises = poLotteryConflictFranchises,
@@ -3326,12 +3524,17 @@ class CoreSimulationViewModel : ViewModel() {
                 franchises = poLotteryConflictFranchises,
                 sportType = sport
             )
-            val poConflictNews = listOfNotNull(poTribunalHeadline) + poLotteryHeadlines + poReceivershipTick.headlines + poWinConflictHeadlines
+            val completedWorldState = worldTransition?.updatedWorldState?.copy(
+                globalBroadcastRevenueMillions = globalBroadcastOutcome?.tvCashMillions ?: 0L,
+                lastWorldSummary = worldTransition.headline
+            ) ?: state.worldChampionshipState
+            val poConflictNews = listOfNotNull(poTribunalHeadline, globalBroadcastOutcome?.headline, worldTransition?.headline) + poLotteryHeadlines + poReceivershipTick.headlines + poWinConflictHeadlines
             val preTrendState = state.copy(
                 currentWeek = nextWeek,
                 seasonPhase = SeasonPhase.OFF_SEASON,
                 seasonChampion = champion,
                 seasonRunnerUp = runnerUp,
+                totalLeagueFanbaseMillions = Math.round((state.totalLeagueFanbaseMillions + (globalBroadcastOutcome?.fanbaseGainMillions ?: 0.0)) * 100.0) / 100.0,
                 franchises = poLotteryConflictFranchises.let { recUpdated ->
                     seasonLoggedFranchises.map { logged ->
                         recUpdated.find { it.id == logged.id }?.let { ru ->
@@ -3351,6 +3554,7 @@ class CoreSimulationViewModel : ViewModel() {
                 bigMarketApproval = finalsFactionApprovals.bigMarketApproval,
                 receivershipState = poTribunalState,
                 playoffSystemState = nextSeasonHostState,
+                worldChampionshipState = completedWorldState,
                 minorLeagueState = minorPoFinals.minorState,
                 cashReservesMillions = finalsCashAfterRec,
                 leagueValuationMillions = state.leagueValuationMillions + playoffFacilityTick.totalLeagueValuationGainMillions,
@@ -3571,60 +3775,72 @@ class CoreSimulationViewModel : ViewModel() {
                 completeAllRemainingRounds = false
             )
             val postMinorPlayoffFranchises = minorPoRound.updatedFranchises
-            val completedRoundWinners = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
-                workingPlayoffSys.activeSeries.mapNotNull { s ->
-                    postMinorPlayoffFranchises.find { it.id == s.winnerTeamId }
-                }.ifEmpty { roundWinners }
-            } else roundWinners
-            val nextRoundPairings = resolveNextRoundPairings(
-                currentRoundName = currentRoundName,
-                franchises = postMinorPlayoffFranchises,
-                playoffRules = state.ruleBook.playoffRules,
-                roundWinners = completedRoundWinners
-            )
             val nextMatches: List<GameMatch>
             val roundHeadline: String
             var nextPlayoffSysAfterRound = workingPlayoffSys
-            if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES && nextRoundPairings.matchups.isNotEmpty()) {
-                val nextRoundIndex = (workingPlayoffSys.activeSeries.maxOfOrNull { it.roundIndex } ?: 1) + 1
-                val (newSeries, game1Matches) = PlayoffSystemEngine.buildSeriesForRound(
-                    roundName = nextRoundPairings.nextRoundName,
-                    roundIndex = nextRoundIndex,
-                    week = nextWeek,
-                    matchups = nextRoundPairings.matchups,
-                    rivalries = playoffRivalryResult.updatedRivalries,
-                    cities = state.cities,
-                    ruleBook = state.ruleBook,
-                    playoffSystemState = workingPlayoffSys,
-                    allFranchises = postMinorPlayoffFranchises
-                )
-                nextMatches = game1Matches
-                roundHeadline = "${nextRoundPairings.headline} (Best-of-7 2-2-1-1-1)"
+            var nextWorldStateAfterRound = state.worldChampionshipState
+            if (worldTransition != null) {
+                nextMatches = worldTransition.nextMatches
+                roundHeadline = worldTransition.headline
+                nextWorldStateAfterRound = worldTransition.updatedWorldState
                 nextPlayoffSysAfterRound = workingPlayoffSys.copy(
-                    activeSeries = newSeries,
-                    lastSummary = roundHeadline
+                    activeSeries = worldTransition.nextSeries,
+                    superBowlByeWeeksRemaining = if (worldTransition.enterWorldSuperBowlBye) PlayoffSystemEngine.SUPER_BOWL_BYE_WEEKS else 0,
+                    lastSummary = worldTransition.headline
                 )
             } else {
-                val (builtMatches, builtHeadline) = buildNextPlayoffRound(
+                val completedRoundWinners = if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+                    workingPlayoffSys.activeSeries.mapNotNull { s ->
+                        postMinorPlayoffFranchises.find { it.id == s.winnerTeamId }
+                    }.ifEmpty { roundWinners }
+                } else roundWinners
+                val nextRoundPairings = resolveNextRoundPairings(
                     currentRoundName = currentRoundName,
-                    nextWeek = nextWeek,
                     franchises = postMinorPlayoffFranchises,
                     playoffRules = state.ruleBook.playoffRules,
-                    roundWinners = completedRoundWinners,
-                    rivalries = playoffRivalryResult.updatedRivalries,
-                    cities = state.cities
+                    roundWinners = completedRoundWinners
                 )
-                val enteringFinals = builtMatches.size == 1 && builtMatches.first().roundName == "Championship Finals"
-                val hostBid = workingPlayoffSys.selectedHostBid
-                nextMatches = if (enteringFinals && hostBid != null) {
-                    builtMatches.map { it.copy(internationalVenueLabel = "${hostBid.stadiumName} (${hostBid.cityName})") }
-                } else builtMatches
-                roundHeadline = builtHeadline
-                nextPlayoffSysAfterRound = workingPlayoffSys.copy(
-                    activeSeries = emptyList(),
-                    superBowlByeWeeksRemaining = if (enteringFinals) PlayoffSystemEngine.SUPER_BOWL_BYE_WEEKS else 0,
-                    lastSummary = builtHeadline
-                )
+                if (effectiveSeriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES && nextRoundPairings.matchups.isNotEmpty()) {
+                    val nextRoundIndex = (workingPlayoffSys.activeSeries.maxOfOrNull { it.roundIndex } ?: 1) + 1
+                    val (newSeries, game1Matches) = PlayoffSystemEngine.buildSeriesForRound(
+                        roundName = nextRoundPairings.nextRoundName,
+                        roundIndex = nextRoundIndex,
+                        week = nextWeek,
+                        matchups = nextRoundPairings.matchups,
+                        rivalries = playoffRivalryResult.updatedRivalries,
+                        cities = state.cities,
+                        ruleBook = state.ruleBook,
+                        playoffSystemState = workingPlayoffSys,
+                        allFranchises = postMinorPlayoffFranchises
+                    )
+                    nextMatches = game1Matches
+                    roundHeadline = "${nextRoundPairings.headline} (Best-of-7 2-2-1-1-1)"
+                    nextPlayoffSysAfterRound = workingPlayoffSys.copy(
+                        activeSeries = newSeries,
+                        lastSummary = roundHeadline
+                    )
+                } else {
+                    val (builtMatches, builtHeadline) = buildNextPlayoffRound(
+                        currentRoundName = currentRoundName,
+                        nextWeek = nextWeek,
+                        franchises = postMinorPlayoffFranchises,
+                        playoffRules = state.ruleBook.playoffRules,
+                        roundWinners = completedRoundWinners,
+                        rivalries = playoffRivalryResult.updatedRivalries,
+                        cities = state.cities
+                    )
+                    val enteringFinals = builtMatches.size == 1 && builtMatches.first().roundName == "Championship Finals"
+                    val hostBid = workingPlayoffSys.selectedHostBid
+                    nextMatches = if (enteringFinals && hostBid != null) {
+                        builtMatches.map { it.copy(internationalVenueLabel = "${hostBid.stadiumName} (${hostBid.cityName})") }
+                    } else builtMatches
+                    roundHeadline = builtHeadline
+                    nextPlayoffSysAfterRound = workingPlayoffSys.copy(
+                        activeSeries = emptyList(),
+                        superBowlByeWeeksRemaining = if (enteringFinals) PlayoffSystemEngine.SUPER_BOWL_BYE_WEEKS else 0,
+                        lastSummary = builtHeadline
+                    )
+                }
             }
             val playoffOfficiating = OfficiatingEngine.evaluateWeekOfficiating(
                 state = state.officiatingState,
@@ -3733,6 +3949,15 @@ class CoreSimulationViewModel : ViewModel() {
                 bigMarketApproval = roundFactionApprovals.bigMarketApproval,
                 receivershipState = poRoundTribunalState,
                 playoffSystemState = nextPlayoffSysAfterRound,
+                worldChampionshipState = nextWorldStateAfterRound,
+                internationalOperationsState = InternationalOperationsEngine.evaluateWeeklyBorderVisaCustomsDelay(
+                    opsState = state.internationalOperationsState,
+                    weekMatches = nextMatches,
+                    franchises = poRoundReceivershipTick.updatedFranchises,
+                    cities = state.cities,
+                    seasonYear = state.currentYear,
+                    weekNumber = nextWeek
+                ),
                 disciplinaryState = playoffDisciplinary.updatedState,
                 officiatingState = playoffOfficiating.updatedState,
                 stadiumDealState = playoffRoundStadiumState,
@@ -4333,6 +4558,23 @@ class CoreSimulationViewModel : ViewModel() {
             franchises = postCarouselFranchises,
             headCoachingState = rolledHeadCoachingState,
             playoffSystemState = rolledPlayoffSystem,
+            worldChampionshipState = state.worldChampionshipState.copy(
+                isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                    franchises = postCarouselFranchises,
+                    enabledConferences = state.realignmentPlayoffState.enabledConferences
+                ),
+                stage = WorldChampionshipStage.INACTIVE,
+                regionalChampions = emptyList(),
+                worldChampionId = null,
+                worldChampionName = null,
+                worldRunnerUpName = null,
+                globalBroadcastRevenueMillions = 0L,
+                lastWorldSummary = "World Championship format (${state.worldChampionshipState.selectedFormat.shortBadge}) ready for Season $nextYear."
+            ),
+            internationalOperationsState = state.internationalOperationsState.copy(
+                activeCurrencySqueeze = null,
+                activeBorderDelayEvent = null
+            ),
             minorLeagueState = minorRollover.minorState,
             freeAgentPool = offseasonRivalCheck.updatedFreeAgentPool,
             rivalLeague = finalRolloverRivalLeague,

@@ -330,7 +330,9 @@ data class LeagueUiState(
     val selectedPlayerCareerProfile: PlayerCareerProfile? = null,
     val headCoachingState: HeadCoachingSystemState = HeadCoachingSystemState(),
     val receivershipState: LeagueReceivershipState = LeagueReceivershipState(),
-    val playoffSystemState: PlayoffSystemState = initialPlayoffSystemBoot
+    val playoffSystemState: PlayoffSystemState = initialPlayoffSystemBoot,
+    val worldChampionshipState: WorldChampionshipState = WorldChampionshipState(),
+    val internationalOperationsState: InternationalOperationsState = InternationalOperationsState()
 ) {
     val managedFranchise: Franchise?
         get() = franchises.find { it.id == managedFranchiseId } ?: franchises.firstOrNull()
@@ -754,12 +756,25 @@ class LeagueViewModel(
                                 franchises = finalized.franchises,
                                 sportType = finalized.sportType
                             )
+                            val loadedWorld = repository.loadWorldChampionshipState() ?: finalized.worldChampionshipState
+                            val dualHemActive = WorldChampionshipEngine.isDualHemisphereActive(
+                                franchises = finalized.franchises,
+                                enabledConferences = resolvedRealignment.enabledConferences
+                            )
+                            val syncedWorld = loadedWorld.copy(
+                                isIntercontinentalEnabled = dualHemActive,
+                                selectedHostCityLabel = loadedWorld.selectedHostCityLabel
+                                    ?: syncedPlayoffSys.selectedHostBid?.let { "${it.cityName} (${it.stadiumName})" }
+                            )
+                            val loadedIntlOps = repository.loadInternationalOperationsState() ?: finalized.internationalOperationsState
                             finalized.copy(
                                 ruleBook = resolvedRuleBook,
                                 realignmentPlayoffState = resolvedRealignment,
                                 headCoachingState = repository.loadHeadCoachingState() ?: finalized.headCoachingState,
                                 receivershipState = repository.loadLeagueReceivershipState() ?: finalized.receivershipState,
                                 playoffSystemState = syncedPlayoffSys,
+                                worldChampionshipState = syncedWorld,
+                                internationalOperationsState = loadedIntlOps,
                                 ownerApprovalRating = computed.overallApproval,
                                 smallMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL }) computed.smallMarketApproval else (savedMarkets?.first ?: computed.smallMarketApproval),
                                 bigMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }) computed.bigMarketApproval else (savedMarkets?.second ?: computed.bigMarketApproval)
@@ -871,7 +886,23 @@ class LeagueViewModel(
                         )
                     ).let { updated ->
                         val perfInput = updated.toPerformanceInput()
-                        updated.copy(
+                            val syncedFreshPlayoff = PlayoffSystemEngine.ensureHostBidsForSeason(
+                                state = repository.loadPlayoffSystemState() ?: it.playoffSystemState,
+                                seasonYear = stateNow.currentYear,
+                                cities = stateNow.cities,
+                                franchises = franchises,
+                                sportType = stateNow.sportType
+                            )
+                            val loadedFreshWorld = repository.loadWorldChampionshipState() ?: it.worldChampionshipState
+                            val syncedFreshWorld = loadedFreshWorld.copy(
+                                isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                                    franchises = franchises,
+                                    enabledConferences = updated.realignmentPlayoffState.enabledConferences
+                                ),
+                                selectedHostCityLabel = loadedFreshWorld.selectedHostCityLabel
+                                    ?: syncedFreshPlayoff.selectedHostBid?.let { "${it.cityName} (${it.stadiumName})" }
+                            )
+                            updated.copy(
                             jobSecurityLegacyState = JobSecurityLegacyEngine.createInitialState(perfInput),
                             rivalLeague = loadedRival,
                             stadiumDealState = repository.loadStadiumDealState() ?: it.stadiumDealState,
@@ -884,13 +915,9 @@ class LeagueViewModel(
                                 ?: AnnualRandomEventEngine.ensureSeasonPlan(it.annualRandomEventState, stateNow.currentYear),
                             headCoachingState = repository.loadHeadCoachingState() ?: it.headCoachingState,
                             receivershipState = repository.loadLeagueReceivershipState() ?: it.receivershipState,
-                            playoffSystemState = PlayoffSystemEngine.ensureHostBidsForSeason(
-                                state = repository.loadPlayoffSystemState() ?: it.playoffSystemState,
-                                seasonYear = stateNow.currentYear,
-                                cities = stateNow.cities,
-                                franchises = franchises,
-                                sportType = stateNow.sportType
-                            ),
+                            playoffSystemState = syncedFreshPlayoff,
+                            worldChampionshipState = syncedFreshWorld,
+                            internationalOperationsState = repository.loadInternationalOperationsState() ?: it.internationalOperationsState,
                             fanSentimentState = repository.loadFanSentimentState()
                                 ?: FanSentimentEngine.createInitialState(
                                     sportType = stateNow.sportType,
@@ -997,6 +1024,8 @@ class LeagueViewModel(
         repository.saveHeadCoachingState(snapshotNow.headCoachingState)
         repository.saveLeagueReceivershipState(snapshotNow.receivershipState)
         repository.savePlayoffSystemState(snapshotNow.playoffSystemState)
+        repository.saveWorldChampionshipState(snapshotNow.worldChampionshipState)
+        repository.saveInternationalOperationsState(snapshotNow.internationalOperationsState)
         masterLeagueLocalStore.saveActiveSchemaSnapshot(
             MASTER_LEAGUE_SCHEMA.extractSnapshot(
                 runId = snapshotNow.activeRunId,
@@ -1195,6 +1224,40 @@ class LeagueViewModel(
                     seasonYear = current.currentYear,
                     weekNumber = current.currentWeek
                 )
+            val flightAwayEval = RivalLeagueEngine.applyStarMoraleImpact(
+                franchises = flexConflictFranchises,
+                rivalLeague = current.rivalLeague,
+                targetFranchiseIds = setOf(demand.regionalAwayTeamId),
+                moraleDelta = -40,
+                triggerSource = FlightRiskTriggerSource.SHORT_REST_FLEX,
+                triggerSummary = "Short-rest cross-country flex (${demand.regionalMatchupTitle}) to ${demand.nationalBroadcastSlot.displayName}",
+                seasonYear = current.currentYear,
+                weekNumber = demand.week
+            )
+            val flightHomeEval = RivalLeagueEngine.applyStarMoraleImpact(
+                franchises = flightAwayEval.updatedFranchises,
+                rivalLeague = flightAwayEval.updatedRivalLeague,
+                targetFranchiseIds = setOf(demand.regionalHomeTeamId),
+                moraleDelta = -24,
+                triggerSource = FlightRiskTriggerSource.SHORT_REST_FLEX,
+                triggerSummary = "Short-rest broadcast flex (${demand.regionalMatchupTitle})",
+                seasonYear = current.currentYear,
+                weekNumber = demand.week
+            )
+            val flightHeadlines = flightAwayEval.headlines + flightHomeEval.headlines
+            if (flightAwayEval.newlyFlaggedAlerts.isNotEmpty() || flightHomeEval.newlyFlaggedAlerts.isNotEmpty()) {
+                val firstAlert = (flightAwayEval.newlyFlaggedAlerts + flightHomeEval.newlyFlaggedAlerts).first()
+                coreSimulationViewModel.emitDashboardSnackbar(
+                    DashboardSnackbarEvent(
+                        id = "snack_flight_flex_${firstAlert.id}",
+                        type = DashboardAlertType.CRISIS_ALERT,
+                        severity = DashboardAlertSeverity.CRITICAL,
+                        message = "FLIGHT RISK: ${firstAlert.playerName} (${firstAlert.morale} morale) after short-rest flex!",
+                        actionLabel = "Rival Watch",
+                        targetRoute = DashboardSnackbarRoute.RIVAL_WATCH
+                    )
+                )
+            }
             val headline = "NETWORK FLEX APPROVED (W${demand.week}): ${demand.regionalMatchupTitle} moved to ${demand.nationalBroadcastSlot.displayName}; +${ScheduleCalendarEngine.FLEX_NETWORK_SATISFACTION_GAIN} Network Satisfaction, +${ScheduleCalendarEngine.FLEX_INJURY_RISK_BONUS_PCT}% injury risk for flexed teams, ${ScheduleCalendarEngine.FLEX_APPROVE_UNION_DELTA} Union, ${ScheduleCalendarEngine.FLEX_APPROVE_FAN_SENTIMENT_DELTA} Fan Sentiment."
             val updatedFanSentiment = FanSentimentEngine.recordDecisionReaction(
                 currentState = current.fanSentimentState,
@@ -1215,10 +1278,11 @@ class LeagueViewModel(
                 currentWeekMatches = refreshedWeekMatches,
                 broadcastDeals = updatedBroadcastDeals,
                 unionAgreement = updatedUnion,
-                franchises = flexConflictFranchises,
+                franchises = flightHomeEval.updatedFranchises,
+                rivalLeague = flightHomeEval.updatedRivalLeague,
                 receivershipState = flexTribunalRecState,
                 fanSentimentState = updatedFanSentiment,
-                recentNews = (listOfNotNull(flexTribunalHeadline) + flexConflictHeadlines + listOf(headline) + current.recentNews).take(20)
+                recentNews = (flightHeadlines + listOfNotNull(flexTribunalHeadline) + flexConflictHeadlines + listOf(headline) + current.recentNews).take(20)
             )
         } else {
             val updatedUnion = current.unionAgreement.copy(
@@ -1887,6 +1951,61 @@ class LeagueViewModel(
         return true to outcome.headline
     }
 
+    fun resolveStarFlightRiskAlert(
+        alertId: String,
+        interveneAndRetain: Boolean
+    ): Pair<Boolean, String> {
+        val state = _uiState.value
+        val outcome = RivalLeagueEngine.interveneFlightRisk(
+            rivalLeague = state.rivalLeague,
+            alertId = alertId,
+            retainWithIntervention = interveneAndRetain,
+            currentCashMillions = state.cashReservesMillions,
+            franchises = state.franchises,
+            playerCareers = state.playerCareers,
+            seasonYear = state.currentYear
+        )
+        if (!outcome.success) return false to outcome.message
+
+        val nextCash = (state.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L)
+        val nextOwner = (state.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(10, 100)
+        val nextUnion = state.unionAgreement.copy(
+            unionSatisfaction = (state.unionAgreement.unionSatisfaction + outcome.unionSatisfactionDelta).coerceIn(10, 100)
+        )
+        _uiState.update { current ->
+            current.copy(
+                cashReservesMillions = nextCash,
+                ownerApprovalRating = nextOwner,
+                unionAgreement = nextUnion,
+                franchises = outcome.updatedFranchises,
+                rivalLeague = outcome.updatedRivalLeague,
+                playerCareers = outcome.updatedPlayerCareers,
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        recordFanReaction(
+            category = FanDecisionCategory.RIVAL_LEAGUE,
+            decisionTitle = if (outcome.intervened) "Star Peace Summit Defused Flight Risk" else "Star Defected to Rival League",
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta
+        )
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_flight_risk_res_${state.currentYear}_${alertId}",
+                type = if (outcome.intervened) DashboardAlertType.SEASON_MILESTONE else DashboardAlertSeverity.CRITICAL.let { DashboardAlertType.CRISIS_ALERT },
+                severity = if (outcome.intervened) DashboardAlertSeverity.MILESTONE else DashboardAlertSeverity.CRITICAL,
+                message = outcome.headline,
+                actionLabel = "Rival Watch",
+                targetRoute = DashboardSnackbarRoute.RIVAL_WATCH
+            )
+        )
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return true to outcome.headline
+    }
+
     fun pickProspectForManagedFranchise(prospectId: String): Pair<Boolean, String> {
         val state = _uiState.value
         val managed = state.managedFranchise ?: return false to "No managed franchise selected."
@@ -2361,12 +2480,33 @@ class LeagueViewModel(
             enabledDivisions = state.ruleBook.enabledDivisions
         )
         val shouldRealignOnRelocate = relocConf.isContinentalInternational || state.ruleBook.isRuleEnacted("rule_geographic_realignment")
+        val matchingRelocDiv = state.realignmentPlayoffState.divisions.firstOrNull {
+            it.legacyDivision == relocDiv && it.conference == relocConf
+        } ?: state.realignmentPlayoffState.divisions.firstOrNull {
+            it.conference == relocConf
+        }
+        val resolvedRelocConf = if (shouldRealignOnRelocate) (matchingRelocDiv?.conference ?: relocConf) else team.conference
+        val resolvedRelocDiv = if (shouldRealignOnRelocate) (matchingRelocDiv?.legacyDivision ?: relocDiv) else team.division
+        val resolvedRelocDivId = if (shouldRealignOnRelocate) (matchingRelocDiv?.id ?: relocDiv.name) else team.divisionId
+        val (relocMarketTier, relocRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
+            cityName = targetCity.name,
+            conference = resolvedRelocConf,
+            division = resolvedRelocDiv,
+            fanBaseMillions = Math.round(newFanBase * 10.0) / 10.0,
+            isInternational = targetCity.isInternational,
+            marketTierHint = targetCity.tier
+        )
 
         val movedRaw = team.copy(
             cityId = targetCity.id,
             cityName = targetCity.name,
-            conference = if (shouldRealignOnRelocate) relocConf else team.conference,
-            division = if (shouldRealignOnRelocate) relocDiv else team.division,
+            conference = resolvedRelocConf,
+            division = resolvedRelocDiv,
+            divisionId = resolvedRelocDivId,
+            continentBloc = targetCity.continentBloc,
+            timeZoneBelt = targetCity.timeZoneBelt,
+            marketTier = relocMarketTier,
+            region = relocRegion,
             fanBaseMillions = Math.round(newFanBase * 10.0) / 10.0,
             fanMorale = 85,
             localSponsorRevenueMillions = newSponsorRevenue
@@ -2412,6 +2552,14 @@ class LeagueViewModel(
                 cities = updatedCities,
                 currentWeekMatches = reannotatedMatches,
                 rivalries = syncedRivalries,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(
+                    warnings = RealignmentPlayoffEngine.evaluateWarnings(
+                        franchises = minorSync.updatedFranchises,
+                        divisions = it.realignmentPlayoffState.divisions,
+                        enabledConferences = it.realignmentPlayoffState.enabledConferences,
+                        rivalries = syncedRivalries
+                    )
+                ),
                 ruleBook = it.ruleBook.copy(playoffRules = adaptedPlayoffRules),
                 recentNews = (listOf(relocHeadline) + minorSync.headlines + it.recentNews).take(20)
             )
@@ -2465,11 +2613,19 @@ class LeagueViewModel(
             enabledConferences = state.ruleBook.enabledConferences,
             enabledDivisions = state.ruleBook.enabledDivisions
         )
+        val matchingDiv = state.realignmentPlayoffState.divisions.firstOrNull {
+            it.legacyDivision == div && it.conference == conf
+        } ?: state.realignmentPlayoffState.divisions.firstOrNull {
+            it.conference == conf
+        }
+        val resolvedConf = matchingDiv?.conference ?: conf
+        val resolvedDiv = matchingDiv?.legacyDivision ?: div
+        val resolvedDivId = matchingDiv?.id ?: div.name
         val newTeamId = "team_${city.id}_${System.currentTimeMillis() % 1000}"
         val (inferredMarketTier, inferredRegion) = TravelFatigueMarketEngine.inferMarketTierAndRegion(
             cityName = city.name,
-            conference = conf,
-            division = div,
+            conference = resolvedConf,
+            division = resolvedDiv,
             fanBaseMillions = reachGainMillions,
             isInternational = city.isInternational,
             marketTierHint = city.tier
@@ -2482,8 +2638,9 @@ class LeagueViewModel(
             colorHex = resolvedPrimary,
             secondaryColorHex = resolvedSecondary,
             ownership = owner,
-            conference = conf,
-            division = div,
+            conference = resolvedConf,
+            division = resolvedDiv,
+            divisionId = resolvedDivId,
             rosterRating = 78,
             fanBaseMillions = reachGainMillions,
             fanMorale = 88,
@@ -2503,6 +2660,8 @@ class LeagueViewModel(
             draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(newTeamId, "${city.name} $nickname", state.currentYear),
             marketTier = inferredMarketTier,
             region = inferredRegion,
+            continentBloc = city.continentBloc,
+            timeZoneBelt = city.timeZoneBelt,
             fatigue = 0
         )
 
@@ -2558,8 +2717,16 @@ class LeagueViewModel(
                 rivalries = syncedRivalries,
                 pendingExpansionRequests = recalculatedPending,
                 reviewedExpansionRequests = updatedReviewed.take(30),
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(
+                    warnings = RealignmentPlayoffEngine.evaluateWarnings(
+                        franchises = minorSync.updatedFranchises,
+                        divisions = it.realignmentPlayoffState.divisions,
+                        enabledConferences = it.realignmentPlayoffState.enabledConferences,
+                        rivalries = syncedRivalries
+                    )
+                ),
                 ruleBook = it.ruleBook.copy(playoffRules = adaptedPlayoffRules),
-                recentNews = (listOf("HISTORIC EXPANSION: Welcome the ${newTeam.teamFullName} (${owner.primaryOwner.fullName}, ${owner.primaryOwner.archetype.title}) to the ${conf.displayName}! Market reach +${reachGainMillions}M fans, +\$${broadcastUplift}M TV escalator, \$${expansionFee}M fee.") + minorSync.headlines + it.recentNews).take(20)
+                recentNews = (listOf("HISTORIC EXPANSION: Welcome the ${newTeam.teamFullName} (${owner.primaryOwner.fullName}, ${owner.primaryOwner.archetype.title}) to the ${resolvedConf.displayName}! Market reach +${reachGainMillions}M fans, +\$${broadcastUplift}M TV escalator, \$${expansionFee}M fee.") + minorSync.headlines + it.recentNews).take(20)
             ).withSyncedMarketApprovals()
         }
         notifyFinancialMilestones(state, _uiState.value)
@@ -2665,6 +2832,13 @@ class LeagueViewModel(
             initialValuationMillions = initialValuationMillions
         )
 
+        val matchingManagedDiv = state.realignmentPlayoffState.divisions.firstOrNull {
+            it.legacyDivision == resolvedDiv && it.conference == resolvedConf
+        } ?: state.realignmentPlayoffState.divisions.firstOrNull {
+            it.conference == resolvedConf
+        }
+        val resolvedDivId = matchingManagedDiv?.id ?: resolvedDiv.name
+
         val newTeam = Franchise(
             id = newTeamId,
             cityId = targetCity.id,
@@ -2675,6 +2849,7 @@ class LeagueViewModel(
             ownership = owner,
             conference = resolvedConf,
             division = resolvedDiv,
+            divisionId = resolvedDivId,
             rosterRating = derivedRosterRating,
             fanBaseMillions = derivedFanbase,
             fanMorale = 85,
@@ -2695,6 +2870,8 @@ class LeagueViewModel(
             initialValuationMillions = initialValuationMillions,
             marketTier = inferredMarketTier,
             region = inferredRegion,
+            continentBloc = targetCity.continentBloc,
+            timeZoneBelt = targetCity.timeZoneBelt,
             fatigue = 0
         )
 
@@ -3301,7 +3478,11 @@ class LeagueViewModel(
             customOwnerName = session.ownerFullName
         ).copy(ownerApproval = 92)
 
-        val (conf, div) = InitialLeagueData.getGeographicAlignment(city.name)
+        val (conf, div) = InitialLeagueData.getGeographicAlignment(
+            cityName = city.name,
+            enabledConferences = state.ruleBook.enabledConferences,
+            enabledDivisions = state.ruleBook.enabledDivisions
+        )
         val calculatedRosterRating = if (session.draftedPlayers.isNotEmpty()) {
             session.draftedPlayers.map { it.overallRating }.average().toInt()
         } else 78
@@ -3366,6 +3547,14 @@ class LeagueViewModel(
             isInternational = city.isInternational,
             marketTierHint = city.tier
         )
+        val matchingExpDraftDiv = state.realignmentPlayoffState.divisions.firstOrNull {
+            it.legacyDivision == div && it.conference == conf
+        } ?: state.realignmentPlayoffState.divisions.firstOrNull {
+            it.conference == conf
+        }
+        val resolvedExpConf = matchingExpDraftDiv?.conference ?: conf
+        val resolvedExpDiv = matchingExpDraftDiv?.legacyDivision ?: div
+        val resolvedExpDivId = matchingExpDraftDiv?.id ?: div.name
         val newTeam = Franchise(
             id = newTeamId,
             cityId = city.id,
@@ -3374,8 +3563,9 @@ class LeagueViewModel(
             colorHex = session.brandColorHex,
             secondaryColorHex = session.secondaryColorHex,
             ownership = owner,
-            conference = conf,
-            division = div,
+            conference = resolvedExpConf,
+            division = resolvedExpDiv,
+            divisionId = resolvedExpDivId,
             rosterRating = calculatedRosterRating,
             fanBaseMillions = reachGainMillions,
             fanMorale = 90,
@@ -3387,6 +3577,8 @@ class LeagueViewModel(
             draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(newTeamId, newTeamFullName, state.currentYear),
             marketTier = inferredMarketTier,
             region = inferredRegion,
+            continentBloc = city.continentBloc,
+            timeZoneBelt = city.timeZoneBelt,
             fatigue = 0
         )
 
@@ -3497,6 +3689,7 @@ class LeagueViewModel(
         }
 
         _uiState.update {
+            val nextConfs = it.ruleBook.enabledConferences + conf
             it.copy(
                 cashReservesMillions = it.cashReservesMillions + expansionFee,
                 leagueValuationMillions = it.leagueValuationMillions + (expansionFee * 2),
@@ -3511,8 +3704,14 @@ class LeagueViewModel(
                 freeAgentPool = replenishedFaPool,
                 freeAgentSignings = (expansionFaTransactions + it.freeAgentSignings).take(40),
                 ruleBook = it.ruleBook.copy(
-                    enabledConferences = it.ruleBook.enabledConferences + conf,
+                    enabledConferences = nextConfs,
                     enabledDivisions = it.ruleBook.enabledDivisions + div
+                ),
+                worldChampionshipState = it.worldChampionshipState.copy(
+                    isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                        franchises = minorSync.updatedFranchises,
+                        enabledConferences = nextConfs
+                    )
                 ),
                 activeExpansionDraftSession = null,
                 recentNews = (listOf(newsHeadline) + minorSync.headlines + it.recentNews).take(20)
@@ -3532,7 +3731,9 @@ class LeagueViewModel(
     fun startMultiTeamExpansionDraft(
         entries: List<MultiTeamExpansionEntryRequest>,
         initialPreset: ExpansionProtectionRulePreset = ExpansionProtectionRulePreset.BALANCED,
-        minOrgDepthPerTeam: Int = MultiTeamExpansionDraftEngine.DEFAULT_ORG_DEPTH_FLOOR
+        minOrgDepthPerTeam: Int = MultiTeamExpansionDraftEngine.DEFAULT_ORG_DEPTH_FLOOR,
+        customProtectionLimit: Int? = null,
+        customMaxLossesPerTeam: Int? = null
     ): Boolean {
         val state = _uiState.value
         val session = MultiTeamExpansionDraftEngine.createSession(
@@ -3543,7 +3744,9 @@ class LeagueViewModel(
             freeAgentPool = state.freeAgentPool,
             sportType = state.sportType,
             initialPreset = initialPreset,
-            minOrgDepthPerTeam = minOrgDepthPerTeam
+            minOrgDepthPerTeam = minOrgDepthPerTeam,
+            customProtectionLimit = customProtectionLimit,
+            customMaxLossesPerTeam = customMaxLossesPerTeam
         ) ?: return false
 
         _uiState.update {
@@ -3564,6 +3767,26 @@ class LeagueViewModel(
         val updated = MultiTeamExpansionDraftEngine.selectProtectionRule(
             session = session,
             preset = preset,
+            existingFranchises = state.franchises,
+            minorState = state.minorLeagueState,
+            freeAgentPool = state.freeAgentPool,
+            sportType = state.sportType,
+            minOrgDepthPerTeam = minOrgDepthPerTeam
+        )
+        _uiState.update { it.copy(activeMultiTeamExpansionDraft = updated) }
+    }
+
+    fun updateMultiTeamExpansionConfig(
+        protectionLimit: Int? = null,
+        maxLossesPerTeam: Int? = null,
+        minOrgDepthPerTeam: Int = MultiTeamExpansionDraftEngine.DEFAULT_ORG_DEPTH_FLOOR
+    ) {
+        val state = _uiState.value
+        val session = state.activeMultiTeamExpansionDraft ?: return
+        val updated = MultiTeamExpansionDraftEngine.updateDraftConfiguration(
+            session = session,
+            protectionLimit = protectionLimit,
+            maxLossesPerTeam = maxLossesPerTeam,
             existingFranchises = state.franchises,
             minorState = state.minorLeagueState,
             freeAgentPool = state.freeAgentPool,
@@ -3746,6 +3969,8 @@ class LeagueViewModel(
                     draftPicks = TradeEngine.generateDefaultDraftPicksForFranchise(newTeamId, cfg.fullName, state.currentYear),
                     marketTier = marketTier,
                     region = region,
+                    continentBloc = city.continentBloc,
+                    timeZoneBelt = city.timeZoneBelt,
                     fatigue = 0
                 )
             )
@@ -3966,6 +4191,12 @@ class LeagueViewModel(
                     playoffRules = adaptedPlayoffRules
                 ),
                 realignmentPlayoffState = updatedRealignmentState,
+                worldChampionshipState = it.worldChampionshipState.copy(
+                    isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                        franchises = rebalancedFranchises,
+                        enabledConferences = newEnabledConfs
+                    )
+                ),
                 activeMultiTeamExpansionDraft = null,
                 showRealignmentPlayoffsScreen = true,
                 recentNews = (listOf(headline) + minorSync.headlines + it.recentNews).take(20)
@@ -4283,6 +4514,12 @@ class LeagueViewModel(
                 ),
                 seasonScheduleState = nextSched,
                 currentWeekMatches = nextMatches,
+                worldChampionshipState = it.worldChampionshipState.copy(
+                    isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                        franchises = minorSync.updatedFranchises,
+                        enabledConferences = nextConfs
+                    )
+                ),
                 recentNews = (listOf(newsItem) + it.recentNews).take(20)
             )
         }
@@ -4343,6 +4580,12 @@ class LeagueViewModel(
                 ),
                 seasonScheduleState = nextSched,
                 currentWeekMatches = nextMatches,
+                worldChampionshipState = it.worldChampionshipState.copy(
+                    isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                        franchises = minorSync.updatedFranchises,
+                        enabledConferences = updatedConfs
+                    )
+                ),
                 recentNews = (listOf(newsItem) + it.recentNews).take(20)
             )
         }
@@ -4351,12 +4594,30 @@ class LeagueViewModel(
 
     fun autoAlignByGeography() {
         val state = _uiState.value
-        val divisions = state.realignmentPlayoffState.divisions
-        val confs = state.realignmentPlayoffState.enabledConferences
+        val recommendedConfs = RealignmentPlayoffEngine.recommendedConferencesForAutoAlign(
+            franchises = state.franchises,
+            currentConfs = state.realignmentPlayoffState.enabledConferences
+        )
+        val intlCount = recommendedConfs.count { it.isContinentalInternational }
+        val effectiveTargetDivCount = if (intlCount >= 3) {
+            maxOf(state.realignmentPlayoffState.targetDivisionCount, 6)
+        } else {
+            state.realignmentPlayoffState.targetDivisionCount
+        }
+        val divisions = if (
+            recommendedConfs != state.realignmentPlayoffState.enabledConferences ||
+            effectiveTargetDivCount != state.realignmentPlayoffState.targetDivisionCount ||
+            state.realignmentPlayoffState.divisions.isEmpty()
+        ) {
+            RealignmentPlayoffEngine.buildDivisionsFor(effectiveTargetDivCount, recommendedConfs)
+        } else {
+            state.realignmentPlayoffState.divisions
+        }
+        val syncedDivEnums = divisions.map { it.legacyDivision }.toSet()
         val alignedList = RealignmentPlayoffEngine.autoAlignByGeography(
             franchises = state.franchises,
             divisions = divisions,
-            enabledConferences = confs,
+            enabledConferences = recommendedConfs,
             rivalries = state.rivalries
         )
         val syncedRivalries = state.rivalries
@@ -4364,10 +4625,10 @@ class LeagueViewModel(
             previousState = state.realignmentPlayoffState,
             franchises = alignedList,
             divisions = divisions,
-            enabledConferences = confs,
+            enabledConferences = recommendedConfs,
             rivalries = syncedRivalries,
             fanSentimentState = state.fanSentimentState,
-            targetDivisionCount = state.realignmentPlayoffState.targetDivisionCount,
+            targetDivisionCount = effectiveTargetDivCount,
             selectedPreset = state.realignmentPlayoffState.selectedPlayoffPreset,
             appliedPreset = state.realignmentPlayoffState.appliedPlayoffPreset,
             seasonYear = state.currentYear,
@@ -4379,8 +4640,13 @@ class LeagueViewModel(
             sportType = state.sportType,
             seasonYear = state.currentYear
         )
+        val adaptedPlayoffRules = PlayoffStructureEngine.adaptRulesForLeagueStructure(
+            currentRules = state.ruleBook.playoffRules,
+            franchises = minorSync.updatedFranchises,
+            enabledConferences = recommendedConfs
+        )
         val (nextSched, nextMatches) = refreshScheduleForRealignment(state, minorSync.updatedFranchises, syncedRivalries)
-        val newsItem = "AUTO-ALIGN BY GEOGRAPHY: All ${minorSync.updatedFranchises.size} teams aligned into regional divisions (${divisions.size} divisions)."
+        val newsItem = "AUTO-ALIGN BY GEOGRAPHY: All ${minorSync.updatedFranchises.size} teams aligned into regional divisions (${divisions.size} divisions across ${recommendedConfs.size} conferences)."
 
         _uiState.update {
             it.copy(
@@ -4392,8 +4658,19 @@ class LeagueViewModel(
                 smallMarketApproval = reconciled.updatedApprovals.smallMarketApproval,
                 bigMarketApproval = reconciled.updatedApprovals.bigMarketApproval,
                 realignmentPlayoffState = reconciled.updatedRealignmentState,
+                ruleBook = it.ruleBook.copy(
+                    enabledConferences = recommendedConfs,
+                    enabledDivisions = syncedDivEnums,
+                    playoffRules = adaptedPlayoffRules
+                ),
                 seasonScheduleState = nextSched,
                 currentWeekMatches = nextMatches,
+                worldChampionshipState = it.worldChampionshipState.copy(
+                    isIntercontinentalEnabled = WorldChampionshipEngine.isDualHemisphereActive(
+                        franchises = minorSync.updatedFranchises,
+                        enabledConferences = recommendedConfs
+                    )
+                ),
                 recentNews = (listOf(newsItem) + it.recentNews).take(20)
             )
         }
@@ -4531,36 +4808,100 @@ class LeagueViewModel(
         persistCurrentState()
     }
 
+    private fun resolveActiveDivisionsForRuleBook(state: LeagueUiState): List<LeagueDivision> {
+        val enabledConfs = state.ruleBook.enabledConferences.ifEmpty {
+            setOf(Conference.EASTERN, Conference.WESTERN)
+        }
+        val fromRealignment = state.realignmentPlayoffState.divisions.filter { div ->
+            div.conference in enabledConfs &&
+                (state.ruleBook.enabledDivisions.isEmpty() || div.legacyDivision in state.ruleBook.enabledDivisions)
+        }
+        if (fromRealignment.any { !it.conference.isContinentalInternational }) {
+            return fromRealignment
+        }
+        return RealignmentPlayoffEngine.buildDivisionsFor(
+            targetDivisionCount = state.realignmentPlayoffState.targetDivisionCount,
+            enabledConferences = enabledConfs
+        )
+    }
+
+    private fun alignTeamWithinNorthAmericanEastWest(
+        team: Franchise,
+        enabledConferences: Set<Conference>,
+        enabledDivisions: Set<Division>
+    ): Franchise {
+        val naConfs = enabledConferences.filter { !it.isContinentalInternational }
+            .toSet()
+            .ifEmpty { setOf(Conference.EASTERN, Conference.WESTERN) }
+        val naDivs = enabledDivisions.filter { !it.conference.isContinentalInternational }.toSet()
+        val (conf, div) = InitialLeagueData.getGeographicAlignment(
+            cityName = team.cityName,
+            enabledConferences = naConfs,
+            enabledDivisions = naDivs
+        )
+        val bloc = TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA
+        val tz = TravelFatigueMarketEngine.inferTimeZoneBelt(team.cityName, bloc)
+        val normalizedRegion = TravelFatigueMarketEngine.normalizeRegion(
+            rawRegion = team.region.takeUnless { it.equals(TravelFatigueMarketEngine.REGION_INTERNATIONAL, ignoreCase = true) },
+            cityName = team.cityName,
+            conference = conf,
+            isInternationalHint = false
+        )
+        return team.copy(
+            conference = conf,
+            division = div,
+            divisionId = div.name,
+            region = normalizedRegion,
+            continentBloc = bloc,
+            timeZoneBelt = tz
+        )
+    }
+
     fun autoRealignAllFranchisesGeographically() {
         val state = _uiState.value
-        val updatedList = state.franchises.map { team ->
-            val (conf, div) = InitialLeagueData.getGeographicAlignment(
-                cityName = team.cityName,
-                enabledConferences = state.ruleBook.enabledConferences,
-                enabledDivisions = state.ruleBook.enabledDivisions
-            )
-            team.copy(conference = conf, division = div, divisionId = div.name)
-        }
+        val activeDivisions = resolveActiveDivisionsForRuleBook(state)
+        val alignedList = RealignmentPlayoffEngine.autoAlignByGeography(
+            franchises = state.franchises,
+            divisions = activeDivisions,
+            enabledConferences = state.ruleBook.enabledConferences,
+            rivalries = state.rivalries
+        )
         val adaptedPlayoffRules = PlayoffStructureEngine.adaptRulesForLeagueStructure(
             currentRules = state.ruleBook.playoffRules,
-            franchises = updatedList,
+            franchises = alignedList,
             enabledConferences = state.ruleBook.enabledConferences
         )
-        val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedList, state.cities, state.rivalries, state.currentYear)
-        val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedList, state.minorLeagueState, state.sportType, state.currentYear)
-        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
-            franchises = minorSync.updatedFranchises,
-            divisions = state.realignmentPlayoffState.divisions,
-            enabledConferences = state.realignmentPlayoffState.enabledConferences,
-            rivalries = syncedRivalries
+        val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(alignedList, state.cities, state.rivalries, state.currentYear)
+        val reconciled = reconcileRealignmentPenalties(
+            previousState = state.realignmentPlayoffState,
+            franchises = alignedList,
+            divisions = activeDivisions,
+            enabledConferences = state.ruleBook.enabledConferences,
+            rivalries = syncedRivalries,
+            fanSentimentState = state.fanSentimentState,
+            targetDivisionCount = state.realignmentPlayoffState.targetDivisionCount,
+            selectedPreset = state.realignmentPlayoffState.selectedPlayoffPreset,
+            appliedPreset = state.realignmentPlayoffState.appliedPlayoffPreset,
+            seasonYear = state.currentYear,
+            currentWeek = state.currentWeek
         )
-        val newsItem = "COMMISSIONER REALIGNMENT: Geographic conference and division realignment enacted across all ${updatedList.size} franchises."
+        val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(
+            franchises = reconciled.updatedFranchises,
+            currentMinorState = state.minorLeagueState,
+            sportType = state.sportType,
+            seasonYear = state.currentYear
+        )
+        val newsItem = "COMMISSIONER REALIGNMENT: Geographic conference and division realignment enacted across all ${alignedList.size} franchises."
         _uiState.update {
             it.copy(
                 franchises = minorSync.updatedFranchises,
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
-                realignmentPlayoffState = it.realignmentPlayoffState.copy(warnings = refreshedWarnings),
+                fanSentimentState = reconciled.updatedFanSentiment,
+                ownerApprovalRating = reconciled.updatedApprovals.overallApproval,
+                smallMarketApproval = reconciled.updatedApprovals.smallMarketApproval,
+                bigMarketApproval = reconciled.updatedApprovals.bigMarketApproval,
+                realignmentPlayoffState = reconciled.updatedRealignmentState,
                 ruleBook = it.ruleBook.copy(playoffRules = adaptedPlayoffRules),
                 recentNews = (listOf(newsItem) + it.recentNews).take(20)
             )
@@ -4578,12 +4919,19 @@ class LeagueViewModel(
         }
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedList, state.cities, state.rivalries, state.currentYear)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedList, state.minorLeagueState, state.sportType, state.currentYear)
+        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = minorSync.updatedFranchises,
+            divisions = state.realignmentPlayoffState.divisions,
+            enabledConferences = state.realignmentPlayoffState.enabledConferences,
+            rivalries = syncedRivalries
+        )
         val newsItem = "COMMISSIONER EXECUTIVE ORDER: Comprehensive franchise realignment enacted under league bylaws."
         _uiState.update {
             it.copy(
                 franchises = minorSync.updatedFranchises,
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(warnings = refreshedWarnings),
                 recentNews = (listOf(newsItem) + it.recentNews).take(20)
             )
         }
@@ -4593,16 +4941,15 @@ class LeagueViewModel(
     fun applyRealignmentPreset(preset: RealignmentPreset) {
         val state = _uiState.value
         val activeConfs = state.ruleBook.effectiveConferences(state.franchises)
+        val activeDivisions = resolveActiveDivisionsForRuleBook(state)
         val updatedList = when (preset) {
             RealignmentPreset.GEOGRAPHIC_OPTIMAL -> {
-                state.franchises.map { team ->
-                    val (conf, div) = InitialLeagueData.getGeographicAlignment(
-                        cityName = team.cityName,
-                        enabledConferences = state.ruleBook.enabledConferences,
-                        enabledDivisions = state.ruleBook.enabledDivisions
-                    )
-                    team.copy(conference = conf, division = div, divisionId = div.name)
-                }
+                RealignmentPlayoffEngine.autoAlignByGeography(
+                    franchises = state.franchises,
+                    divisions = activeDivisions,
+                    enabledConferences = state.ruleBook.enabledConferences,
+                    rivalries = state.rivalries
+                )
             }
             RealignmentPreset.COASTAL_VS_HEARTLAND -> {
                 val coastalCities = listOf("New York", "Los Angeles", "Seattle", "Miami", "San Francisco", "Boston", "London", "Tokyo")
@@ -4638,12 +4985,19 @@ class LeagueViewModel(
 
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedList, state.cities, state.rivalries, state.currentYear)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedList, state.minorLeagueState, state.sportType, state.currentYear)
+        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = minorSync.updatedFranchises,
+            divisions = activeDivisions,
+            enabledConferences = state.ruleBook.enabledConferences,
+            rivalries = syncedRivalries
+        )
         val newsItem = "REALIGNMENT RATIFIED: '${preset.title}' format enacted into official competition codex."
         _uiState.update {
             it.copy(
                 franchises = minorSync.updatedFranchises,
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(warnings = refreshedWarnings),
                 ruleBook = it.ruleBook.copy(playoffRules = adaptedPlayoffRules),
                 recentNews = (listOf(newsItem) + it.recentNews).take(20)
             )
@@ -4677,7 +5031,14 @@ class LeagueViewModel(
         }
 
         val updatedFranchises = state.franchises.map { team ->
-            if (enable && autoAlignNonNorthAmerican && !InitialLeagueData.isNorthAmericanCity(team.cityName)) {
+            val isNa = InitialLeagueData.isNorthAmericanCity(team.cityName)
+            if (isNa) {
+                if (team.conference.isContinentalInternational) {
+                    alignTeamWithinNorthAmericanEastWest(team, updatedConfs, updatedDivs)
+                } else {
+                    team
+                }
+            } else if (enable && autoAlignNonNorthAmerican) {
                 val targetConf = InitialLeagueData.getTargetContinentalConference(team.cityName)
                 if (targetConf == conference) {
                     val (c, d) = InitialLeagueData.getGeographicAlignment(team.cityName, updatedConfs, updatedDivs)
@@ -4710,6 +5071,12 @@ class LeagueViewModel(
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedFranchises, state.cities, state.rivalries, state.currentYear)
         val reannotated = RivalryEngine.annotateMatchesWithRivalries(state.currentWeekMatches, updatedFranchises, syncedRivalries, state.cities)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedFranchises, state.minorLeagueState, state.sportType, state.currentYear)
+        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = minorSync.updatedFranchises,
+            divisions = state.realignmentPlayoffState.divisions,
+            enabledConferences = updatedConfs,
+            rivalries = syncedRivalries
+        )
 
         _uiState.update {
             it.copy(
@@ -4717,6 +5084,10 @@ class LeagueViewModel(
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
                 currentWeekMatches = reannotated,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(
+                    enabledConferences = updatedConfs,
+                    warnings = refreshedWarnings
+                ),
                 ruleBook = it.ruleBook.copy(
                     enabledConferences = updatedConfs,
                     enabledDivisions = updatedDivs,
@@ -4736,14 +5107,20 @@ class LeagueViewModel(
         val allConfs = Conference.values().toSet()
         val allDivs = Division.values().toSet()
 
-        val updatedFranchises = if (autoAlignNonNorthAmerican) {
-            state.franchises.map { team ->
-                if (!InitialLeagueData.isNorthAmericanCity(team.cityName)) {
-                    val (c, d) = InitialLeagueData.getGeographicAlignment(team.cityName, allConfs, allDivs)
-                    team.copy(conference = c, division = d, divisionId = d.name)
-                } else team
+        val updatedFranchises = state.franchises.map { team ->
+            if (InitialLeagueData.isNorthAmericanCity(team.cityName)) {
+                if (team.conference.isContinentalInternational) {
+                    alignTeamWithinNorthAmericanEastWest(team, allConfs, allDivs)
+                } else {
+                    team
+                }
+            } else if (autoAlignNonNorthAmerican) {
+                val (c, d) = InitialLeagueData.getGeographicAlignment(team.cityName, allConfs, allDivs)
+                team.copy(conference = c, division = d, divisionId = d.name)
+            } else {
+                team
             }
-        } else state.franchises
+        }
 
         val updatedPlayoffRules = if (adaptPlayoffs) {
             PlayoffStructureEngine.adaptRulesForLeagueStructure(
@@ -4756,6 +5133,12 @@ class LeagueViewModel(
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedFranchises, state.cities, state.rivalries, state.currentYear)
         val reannotated = RivalryEngine.annotateMatchesWithRivalries(state.currentWeekMatches, updatedFranchises, syncedRivalries, state.cities)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedFranchises, state.minorLeagueState, state.sportType, state.currentYear)
+        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = minorSync.updatedFranchises,
+            divisions = state.realignmentPlayoffState.divisions,
+            enabledConferences = allConfs,
+            rivalries = syncedRivalries
+        )
 
         val intlCount = updatedFranchises.count { it.conference.isContinentalInternational }
         val newsItem = "GLOBAL CHARTER RATIFIED: European, South American & Asia-Oceania Conferences created across 9 international divisions ($intlCount international clubs aligned)!"
@@ -4766,6 +5149,10 @@ class LeagueViewModel(
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
                 currentWeekMatches = reannotated,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(
+                    enabledConferences = allConfs,
+                    warnings = refreshedWarnings
+                ),
                 ruleBook = it.ruleBook.copy(
                     enabledConferences = allConfs,
                     enabledDivisions = allDivs,
@@ -4797,21 +5184,42 @@ class LeagueViewModel(
 
         val fallbackDiv = Division.values().firstOrNull { it.conference == conf && it in updatedDivs } ?: division
         val updatedFranchises = state.franchises.map { team ->
+            val isNa = InitialLeagueData.isNorthAmericanCity(team.cityName)
             if (isCurrentlyEnabled && team.division == division) {
-                team.copy(division = fallbackDiv, divisionId = fallbackDiv.name)
-            } else if (!isCurrentlyEnabled && !InitialLeagueData.isNorthAmericanCity(team.cityName)) {
-                val (geoConf, geoDiv) = InitialLeagueData.getGeographicAlignment(team.cityName, state.ruleBook.enabledConferences, updatedDivs)
-                if (geoConf == conf && geoDiv == division) team.copy(division = geoDiv, divisionId = geoDiv.name) else team
+                if (isNa) {
+                    alignTeamWithinNorthAmericanEastWest(team, state.ruleBook.enabledConferences, updatedDivs)
+                } else {
+                    val (geoConf, geoDiv) = InitialLeagueData.getGeographicAlignment(team.cityName, setOf(conf), updatedDivs)
+                    val resolvedDiv = if (geoConf == conf && geoDiv in updatedDivs) geoDiv else fallbackDiv
+                    team.copy(conference = conf, division = resolvedDiv, divisionId = resolvedDiv.name)
+                }
+            } else if (!isCurrentlyEnabled) {
+                if (isNa) {
+                    val (geoConf, geoDiv) = InitialLeagueData.getGeographicAlignment(team.cityName, state.ruleBook.enabledConferences, updatedDivs)
+                    if (geoDiv == division) {
+                        team.copy(conference = geoConf, division = geoDiv, divisionId = geoDiv.name)
+                    } else team
+                } else {
+                    val (geoConf, geoDiv) = InitialLeagueData.getGeographicAlignment(team.cityName, state.ruleBook.enabledConferences, updatedDivs)
+                    if (geoConf == conf && geoDiv == division) team.copy(division = geoDiv, divisionId = geoDiv.name) else team
+                }
             } else team
         }
 
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedFranchises, state.cities, state.rivalries, state.currentYear)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedFranchises, state.minorLeagueState, state.sportType, state.currentYear)
+        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = minorSync.updatedFranchises,
+            divisions = state.realignmentPlayoffState.divisions,
+            enabledConferences = state.ruleBook.enabledConferences,
+            rivalries = syncedRivalries
+        )
         _uiState.update {
             it.copy(
                 franchises = minorSync.updatedFranchises,
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(warnings = refreshedWarnings),
                 ruleBook = it.ruleBook.copy(enabledDivisions = updatedDivs)
             )
         }
@@ -4821,14 +5229,24 @@ class LeagueViewModel(
     fun alignInternationalFranchisesToContinentalConferences(adaptPlayoffs: Boolean = true) {
         val state = _uiState.value
         val updatedFranchises = state.franchises.map { team ->
-            if (!InitialLeagueData.isNorthAmericanCity(team.cityName)) {
+            if (InitialLeagueData.isNorthAmericanCity(team.cityName)) {
+                if (team.conference.isContinentalInternational) {
+                    alignTeamWithinNorthAmericanEastWest(
+                        team = team,
+                        enabledConferences = state.ruleBook.enabledConferences,
+                        enabledDivisions = state.ruleBook.enabledDivisions
+                    )
+                } else {
+                    team
+                }
+            } else {
                 val (c, d) = InitialLeagueData.getGeographicAlignment(
                     cityName = team.cityName,
                     enabledConferences = state.ruleBook.enabledConferences,
                     enabledDivisions = state.ruleBook.enabledDivisions
                 )
-                team.copy(conference = c, division = d)
-            } else team
+                team.copy(conference = c, division = d, divisionId = d.name)
+            }
         }
         val updatedPlayoffRules = if (adaptPlayoffs) {
             PlayoffStructureEngine.adaptRulesForLeagueStructure(
@@ -4839,12 +5257,19 @@ class LeagueViewModel(
         } else state.ruleBook.playoffRules
         val syncedRivalries = RivalryEngine.syncRivalriesForLeagueTopology(updatedFranchises, state.cities, state.rivalries, state.currentYear)
         val minorSync = MinorLeagueEngine.syncAffiliatesWithParentLeague(updatedFranchises, state.minorLeagueState, state.sportType, state.currentYear)
+        val refreshedWarnings = RealignmentPlayoffEngine.evaluateWarnings(
+            franchises = minorSync.updatedFranchises,
+            divisions = state.realignmentPlayoffState.divisions,
+            enabledConferences = state.ruleBook.enabledConferences,
+            rivalries = syncedRivalries
+        )
 
         _uiState.update {
             it.copy(
                 franchises = minorSync.updatedFranchises,
                 minorLeagueState = minorSync.minorState,
                 rivalries = syncedRivalries,
+                realignmentPlayoffState = it.realignmentPlayoffState.copy(warnings = refreshedWarnings),
                 ruleBook = it.ruleBook.copy(playoffRules = updatedPlayoffRules),
                 recentNews = (listOf("INTERNATIONAL ALIGNMENT: Non-North-American franchises reassigned to their continental conferences & divisions.") + it.recentNews).take(20)
             )
@@ -7772,7 +8197,9 @@ class LeagueViewModel(
     fun startNewLeagueGame(
         config: NewGameSetupConfig,
         backgroundOverride: CommissionerBackground? = null,
-        cashOverrideMillions: Long? = null
+        cashOverrideMillions: Long? = null,
+        rivalStartActiveOverride: Boolean? = null,
+        applyArchetypeDeltaToFranchises: Boolean = true
     ) {
         val prevState = _uiState.value
         if (prevState.currentWeek > 1 ||
@@ -7825,7 +8252,7 @@ class LeagueViewModel(
         )
         val initialRival = RivalLeagueEngine.createDefaultRivalLeague(
             sportType = sport,
-            startActive = era.startsWithActiveRivalLeague,
+            startActive = rivalStartActiveOverride ?: era.startsWithActiveRivalLeague,
             initialCapital = if (era == StartingEra.MERGER_WARS_1970S) 85L else 120L,
             initialHype = if (era == StartingEra.MERGER_WARS_1970S) 68 else 58
         )
@@ -7838,32 +8265,41 @@ class LeagueViewModel(
             rivalLeague = initialRival,
             inauguralHof = newHof
         )
-        val initialFranchises = newCareerBoot.first.map { team ->
-            team.copy(
-                fanMorale = (team.fanMorale + arch.fanSentimentDelta).coerceIn(15, 99),
-                fanLoyalty = (team.fanLoyalty + (arch.fanSentimentDelta / 2)).coerceIn(15, 100),
-                ownership = team.ownership.copy(
-                    ownerApproval = (team.ownership.ownerApproval + arch.ownerApprovalDelta).coerceIn(15, 100)
-                )
-            )
-        }
-
         val enabledConfs = if (era.overseasConferencesActive) {
             Conference.values().toSet()
         } else {
             setOf(Conference.EASTERN, Conference.WESTERN)
         }
-        val enabledDivs = if (era.overseasConferencesActive) {
-            Division.values().toSet()
-        } else {
-            setOf(
-                Division.ATLANTIC,
-                Division.CENTRAL,
-                Division.SOUTHEAST,
-                Division.PACIFIC,
-                Division.SOUTHWEST,
-                Division.NORTHWEST
-            )
+        val targetDivCount = if (era.overseasConferencesActive) 8 else 6
+        val initialRealignmentDivisions = RealignmentPlayoffEngine.buildDivisionsFor(
+            targetDivisionCount = targetDivCount,
+            enabledConferences = enabledConfs
+        )
+        val enabledDivs = initialRealignmentDivisions.map { it.legacyDivision }.toSet()
+        val rawCareerFranchises = newCareerBoot.first.let { list ->
+            if (era.overseasConferencesActive) {
+                RealignmentPlayoffEngine.rebalanceTeamsIntoDivisions(
+                    franchises = list,
+                    divisions = initialRealignmentDivisions,
+                    enabledConferences = enabledConfs,
+                    rivalries = emptyList()
+                )
+            } else {
+                list
+            }
+        }
+        val initialFranchises = rawCareerFranchises.map { team ->
+            if (!applyArchetypeDeltaToFranchises) {
+                team
+            } else {
+                team.copy(
+                    fanMorale = (team.fanMorale + arch.fanSentimentDelta).coerceIn(15, 99),
+                    fanLoyalty = (team.fanLoyalty + (arch.fanSentimentDelta / 2)).coerceIn(15, 100),
+                    ownership = team.ownership.copy(
+                        ownerApproval = (team.ownership.ownerApproval + arch.ownerApprovalDelta).coerceIn(15, 100)
+                    )
+                )
+            }
         }
 
         val initialRules = LeagueRuleBook(
@@ -8068,6 +8504,12 @@ class LeagueViewModel(
             headCoachingState = HeadCoachingSystemState(),
             receivershipState = LeagueReceivershipState(),
             playoffSystemState = initialPlayoffSys,
+            worldChampionshipState = WorldChampionshipState(
+                isIntercontinentalEnabled = era.overseasConferencesActive ||
+                    WorldChampionshipEngine.isDualHemisphereActive(initialFranchises, enabledConfs),
+                selectedHostCityLabel = initialPlayoffSys.selectedHostBid?.let { "${it.cityName} (${it.stadiumName})" }
+            ),
+            internationalOperationsState = InternationalOperationsState(),
             recentNews = listOf(
                 "$commName inaugurates $lgName (${sport.displayName} • ${era.title} • ${makeup.displayName} • ${arch.title})! ${regWeeks}W season & ${defaultPlayoffFormat.displayName} active."
             )
@@ -8105,7 +8547,9 @@ class LeagueViewModel(
                 commissionerArchetype = mappedArchetype
             ),
             backgroundOverride = background,
-            cashOverrideMillions = if (background == CommissionerBackground.WALL_STREET_FINANCIER) 120L else null
+            cashOverrideMillions = if (background == CommissionerBackground.WALL_STREET_FINANCIER) 120L else null,
+            rivalStartActiveOverride = true,
+            applyArchetypeDeltaToFranchises = false
         )
     }
 
@@ -8951,15 +9395,50 @@ class LeagueViewModel(
                 reasonPrefix = "Disciplinary Desk (${target.caseCode})"
             )
 
+            val fineDrop = if (fineThousands > 0) (fineThousands / 2).coerceIn(15, 48) else 0
+            val suspDrop = (suspensionGames * 8).coerceIn(0, 28)
+            val totalMoraleDrop = -(fineDrop + suspDrop)
+            val flightImpact = if (totalMoraleDrop < 0) {
+                RivalLeagueEngine.applyStarMoraleImpact(
+                    franchises = careerSyncedTeams,
+                    rivalLeague = it.rivalLeague,
+                    targetPlayerIds = setOf(target.playerId),
+                    targetPlayerNames = setOf(target.playerName),
+                    targetFranchiseIds = setOf(target.franchiseId),
+                    moraleDelta = totalMoraleDrop,
+                    triggerSource = FlightRiskTriggerSource.FINE,
+                    triggerSummary = "${target.caseCode} ruling (${suspensionGames}G / \$${fineThousands}K fine)",
+                    seasonYear = it.currentYear,
+                    weekNumber = it.currentWeek
+                )
+            } else {
+                FlightRiskImpactResult(careerSyncedTeams, it.rivalLeague, emptyList(), emptyList())
+            }
+
             it.copy(
                 disciplinaryState = outcome.updatedState,
-                franchises = careerSyncedTeams,
+                franchises = flightImpact.updatedFranchises,
+                rivalLeague = flightImpact.updatedRivalLeague,
                 playerCareers = careerSyncedProfiles,
                 unionAgreement = outcome.updatedUnion,
                 leagueSponsors = updatedLeagueSponsors,
                 cashReservesMillions = (it.cashReservesMillions + outcome.cashTreasuryGainMillions).coerceAtLeast(0L),
                 leagueIntegrityScore = (it.leagueIntegrityScore + outcome.integrityDelta).coerceIn(20, 100),
-                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+                recentNews = (flightImpact.headlines + listOf(outcome.headline) + it.recentNews).take(20)
+            )
+        }
+        val newFlightAlerts = _uiState.value.rivalLeague.activeFlightRiskAlerts.filter { it.playerId == target.playerId || it.playerName == target.playerName }
+        if (newFlightAlerts.isNotEmpty() && _uiState.value.rivalLeague.isActive) {
+            val alert = newFlightAlerts.first()
+            coreSimulationViewModel.emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_flight_disc_${alert.id}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = "${alert.playerName} dropped to ${alert.morale} morale — Flight Risk to ${ _uiState.value.rivalLeague.name }!",
+                    actionLabel = "Rival Watch",
+                    targetRoute = DashboardSnackbarRoute.RIVAL_WATCH
+                )
             )
         }
         notifyFinancialMilestones(prevState, _uiState.value)
@@ -11209,17 +11688,55 @@ class LeagueViewModel(
         )
         if (!outcome.success) return outcome
 
+        val moraleImpact = when (choice) {
+            EndorsementCrisisPath.FINE_AND_WARN -> RivalLeagueEngine.applyStarMoraleImpact(
+                franchises = outcome.updatedFranchises,
+                rivalLeague = state.rivalLeague,
+                targetPlayerNames = setOf(state.endorsementCrisis.starName),
+                moraleDelta = -42,
+                triggerSource = FlightRiskTriggerSource.FINE,
+                triggerSummary = "Endorsement fine & warning (${state.endorsementCrisis.affectedSponsorName})",
+                seasonYear = state.currentYear,
+                weekNumber = state.currentWeek
+            )
+            EndorsementCrisisPath.STRICT_ARENA_GEAR_BAN -> RivalLeagueEngine.applyStarMoraleImpact(
+                franchises = outcome.updatedFranchises,
+                rivalLeague = state.rivalLeague,
+                targetPlayerNames = (listOf(state.endorsementCrisis.starName) + state.endorsementCrisis.coStarNames).toSet(),
+                moraleDelta = -44,
+                triggerSource = FlightRiskTriggerSource.GEAR_BAN,
+                triggerSummary = "Strict Arena Gear Ban (${state.endorsementCrisis.affectedSponsorName})",
+                seasonYear = state.currentYear,
+                weekNumber = state.currentWeek
+            )
+            else -> FlightRiskImpactResult(outcome.updatedFranchises, state.rivalLeague, emptyList(), emptyList())
+        }
+
         _uiState.update {
             it.copy(
                 endorsementCrisis = outcome.updatedState,
                 leagueSponsors = outcome.updatedSponsorsState,
-                franchises = outcome.updatedFranchises,
+                franchises = moraleImpact.updatedFranchises,
+                rivalLeague = moraleImpact.updatedRivalLeague,
                 unionAgreement = outcome.updatedUnion,
                 fanSentimentState = outcome.updatedFanSentiment,
                 cashReservesMillions = (it.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L),
                 ownerApprovalRating = (it.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100),
-                recentNews = (listOf(outcome.headline) + it.recentNews).take(20)
+                recentNews = (moraleImpact.headlines + listOf(outcome.headline) + it.recentNews).take(20)
             ).withSyncedMarketApprovals()
+        }
+        if (moraleImpact.newlyFlaggedAlerts.isNotEmpty()) {
+            val alert = moraleImpact.newlyFlaggedAlerts.first()
+            coreSimulationViewModel.emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_flight_endorse_${alert.id}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = "${alert.playerName} hit ${alert.morale} morale (${alert.triggerSource.label}) — Flight Risk alert!",
+                    actionLabel = "Rival Watch",
+                    targetRoute = DashboardSnackbarRoute.RIVAL_WATCH
+                )
+            )
         }
         notifyFinancialMilestones(state, _uiState.value)
         recordDashboardTrend("EndorseS${choice.stageNumber}", "endorse_${choice.name.lowercase()}")
@@ -11937,6 +12454,182 @@ class LeagueViewModel(
             )
         }
         persistCurrentState()
+    }
+
+    fun selectWorldChampionshipFormat(format: WorldChampionshipFormat) {
+        val state = _uiState.value
+        val hostLabel = state.playoffSystemState.selectedHostBid?.let { "${it.cityName} (${it.stadiumName})" }
+            ?: state.worldChampionshipState.selectedHostCityLabel
+        val headline = "WORLD CHAMPIONSHIP FORMAT LOCKED: ${format.displayName} (${state.worldChampionshipState.selectedBroadcastTimeZone.shortCode})."
+        _uiState.update { current ->
+            current.copy(
+                worldChampionshipState = current.worldChampionshipState.copy(
+                    selectedFormat = format,
+                    selectedHostCityLabel = hostLabel,
+                    lastWorldSummary = headline
+                ),
+                recentNews = (listOf(headline) + current.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_wc_fmt_${format.name}",
+                type = DashboardAlertType.FINANCIAL_MILESTONE,
+                severity = DashboardAlertSeverity.INFO,
+                message = "World Finals format: ${format.shortBadge}",
+                actionLabel = "Standings",
+                targetRoute = DashboardSnackbarRoute.STANDINGS
+            )
+        )
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+    }
+
+    fun selectGlobalBroadcastTimeZone(timeZone: GlobalBroadcastTimeZone) {
+        val headline = "GLOBAL BROADCAST WINDOW SET: ${timeZone.displayName} (+$${timeZone.broadcastRevenueMillions}M TV projection)."
+        _uiState.update { current ->
+            current.copy(
+                worldChampionshipState = current.worldChampionshipState.copy(
+                    selectedBroadcastTimeZone = timeZone,
+                    lastWorldSummary = headline
+                ),
+                recentNews = (listOf(headline) + current.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_wc_tz_${timeZone.name}",
+                type = DashboardAlertType.FINANCIAL_MILESTONE,
+                severity = DashboardAlertSeverity.INFO,
+                message = "Global Broadcast: ${timeZone.shortCode} (+\$${timeZone.broadcastRevenueMillions}M)",
+                actionLabel = "Standings",
+                targetRoute = DashboardSnackbarRoute.STANDINGS
+            )
+        )
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+    }
+
+    fun resolveCurrencyExchangeSqueeze(choice: CurrencySqueezeChoice): CrossBorderResolutionOutcome {
+        val state = _uiState.value
+        val outcome = InternationalOperationsEngine.resolveCurrencyExchangeSqueeze(
+            opsState = state.internationalOperationsState,
+            franchises = state.franchises,
+            choice = choice
+        )
+        val reactedFranchises = OwnerGovernanceEngine.applyLeagueOwnerApprovalDelta(
+            franchises = outcome.updatedFranchises,
+            delta = outcome.ownerApprovalDelta
+        )
+        val updatedSentiment = FanSentimentEngine.recordDecisionReaction(
+            currentState = state.fanSentimentState,
+            category = FanDecisionCategory.LABOR_CBA,
+            decisionTitle = choice.title,
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta,
+            franchiseName = state.leagueName,
+            cityName = "International Operations",
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            seedOffset = state.currentYear + choice.ordinal * 19
+        )
+        val nextCash = (state.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L)
+        _uiState.update { current ->
+            current.copy(
+                franchises = reactedFranchises,
+                cashReservesMillions = nextCash,
+                ownerApprovalRating = (current.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100),
+                unionAgreement = current.unionAgreement.copy(
+                    unionSatisfaction = (current.unionAgreement.unionSatisfaction + outcome.unionSatisfactionDelta).coerceIn(5, 100)
+                ),
+                fanSentimentState = updatedSentiment,
+                internationalOperationsState = outcome.updatedState,
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_fx_res_${state.currentYear}_${state.currentWeek}",
+                type = DashboardAlertType.FINANCIAL_MILESTONE,
+                severity = if (choice == CurrencySqueezeChoice.ENFORCE_HARD_USD_CONVERSION) {
+                    DashboardAlertSeverity.WARNING
+                } else {
+                    DashboardAlertSeverity.INFO
+                },
+                message = outcome.headline,
+                actionLabel = "Standings",
+                targetRoute = DashboardSnackbarRoute.STANDINGS
+            )
+        )
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("FXOps", "fx_${choice.name.lowercase()}")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun resolveBorderVisaCustomsDelay(choice: BorderDelayChoice): CrossBorderResolutionOutcome {
+        val state = _uiState.value
+        val outcome = InternationalOperationsEngine.resolveBorderVisaCustomsDelay(
+            opsState = state.internationalOperationsState,
+            franchises = state.franchises,
+            choice = choice
+        )
+        val reactedFranchises = OwnerGovernanceEngine.applyLeagueOwnerApprovalDelta(
+            franchises = outcome.updatedFranchises,
+            delta = outcome.ownerApprovalDelta
+        )
+        val updatedSentiment = FanSentimentEngine.recordDecisionReaction(
+            currentState = state.fanSentimentState,
+            category = FanDecisionCategory.ALL_STAR_SCHEDULE,
+            decisionTitle = choice.title,
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta,
+            franchiseName = state.leagueName,
+            cityName = "Cross-Border Port",
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            seedOffset = state.currentYear + choice.ordinal * 23
+        )
+        val nextCash = (state.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L)
+        _uiState.update { current ->
+            current.copy(
+                franchises = reactedFranchises,
+                cashReservesMillions = nextCash,
+                ownerApprovalRating = (current.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100),
+                unionAgreement = current.unionAgreement.copy(
+                    unionSatisfaction = (current.unionAgreement.unionSatisfaction + outcome.unionSatisfactionDelta).coerceIn(5, 100)
+                ),
+                fanSentimentState = updatedSentiment,
+                internationalOperationsState = outcome.updatedState,
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        coreSimulationViewModel.emitDashboardSnackbar(
+            DashboardSnackbarEvent(
+                id = "snack_border_res_${state.currentYear}_${state.currentWeek}",
+                type = DashboardAlertType.FINANCIAL_MILESTONE,
+                severity = if (choice == BorderDelayChoice.PLAY_SHORTHANDED_SLOT) {
+                    DashboardAlertSeverity.WARNING
+                } else {
+                    DashboardAlertSeverity.INFO
+                },
+                message = outcome.headline,
+                actionLabel = "Schedule",
+                targetRoute = DashboardSnackbarRoute.STANDINGS
+            )
+        )
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("BorderOps", "border_${choice.name.lowercase()}")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
     }
 }
 

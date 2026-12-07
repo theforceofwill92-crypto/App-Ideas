@@ -43,12 +43,15 @@ import com.example.model.LaborTriggerSeverity
 import com.example.model.ScheduleCalendarEngine
 import com.example.model.SeasonPhase
 import com.example.model.StadiumDealEngine
+import com.example.ui.components.BorderVisaCustomsDelayAlertCard
 import com.example.ui.components.CoachRuleLoopholeAlertCard
 import com.example.ui.components.CoachingScandalAlertCard
+import com.example.ui.components.CurrencyExchangeSqueezeAlertCard
 import com.example.ui.components.GenerationalRivalPoachAlertCard
 import com.example.ui.components.LeagueNewsComponent
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StadiumUltimatumCard
+import com.example.ui.components.StarFlightRiskAlertCard
 import com.example.ui.components.TeamBadge
 import com.example.ui.theme.*
 import com.example.viewmodel.LeagueUiState
@@ -410,6 +413,28 @@ fun HomeScreen(
             }
         }
 
+        uiState.internationalOperationsState.activeCurrencySqueeze?.let { fxEvent ->
+            item(key = "active_currency_exchange_squeeze") {
+                CurrencyExchangeSqueezeAlertCard(
+                    event = fxEvent,
+                    onSelectChoice = { choice -> viewModel.resolveCurrencyExchangeSqueeze(choice) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        uiState.internationalOperationsState.activeBorderDelayEvent?.let { borderEvent ->
+            item(key = "active_border_visa_delay") {
+                BorderVisaCustomsDelayAlertCard(
+                    event = borderEvent,
+                    onSelectChoice = { choice -> viewModel.resolveBorderVisaCustomsDelay(choice) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
         uiState.headCoachingState.activeCoachingScandal?.let { scandal ->
             item(key = "active_coaching_scandal") {
                 CoachingScandalAlertCard(
@@ -438,6 +463,21 @@ fun HomeScreen(
                     attempt = attempt,
                     onMatchAndRetain = { viewModel.resolveGenerationalRivalPoach(true) },
                     onAllowRivalPoach = { viewModel.resolveGenerationalRivalPoach(false) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        if (uiState.rivalLeague.activeFlightRiskAlerts.isNotEmpty()) {
+            items(
+                items = uiState.rivalLeague.activeFlightRiskAlerts,
+                key = { "flight_risk_home_${it.id}" }
+            ) { alert ->
+                StarFlightRiskAlertCard(
+                    alert = alert,
+                    onInterveneAndRetain = { viewModel.resolveStarFlightRiskAlert(alert.id, true) },
+                    onAllowDefection = { viewModel.resolveStarFlightRiskAlert(alert.id, false) },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 Spacer(modifier = Modifier.height(10.dp))

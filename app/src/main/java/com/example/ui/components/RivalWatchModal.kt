@@ -34,6 +34,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.GenerationalRivalPoachAttempt
 import com.example.model.RivalLeague
 import com.example.model.RivalWatchAction
+import com.example.model.StarFlightRiskAlert
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldAccent
@@ -51,6 +52,7 @@ fun RivalWatchModal(
     onExecuteAction: (RivalWatchAction) -> Unit,
     onOpenMergerNegotiation: () -> Unit = {},
     onResolveGenerationalPoach: (Boolean) -> Unit = {},
+    onResolveFlightRiskAlert: (String, Boolean) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val threatAccent = Color(rivalLeague.threatColorHex)
@@ -330,6 +332,14 @@ fun RivalWatchModal(
                             attempt = attempt,
                             onMatchAndRetain = { onResolveGenerationalPoach(true) },
                             onAllowRivalPoach = { onResolveGenerationalPoach(false) }
+                        )
+                    }
+
+                    rivalLeague.activeFlightRiskAlerts.forEach { alert ->
+                        StarFlightRiskAlertCard(
+                            alert = alert,
+                            onInterveneAndRetain = { onResolveFlightRiskAlert(alert.id, true) },
+                            onAllowDefection = { onResolveFlightRiskAlert(alert.id, false) }
                         )
                     }
 
@@ -844,4 +854,112 @@ fun GenerationalRivalPoachAlertCard(
         }
     }
 }
+
+@Composable
+fun StarFlightRiskAlertCard(
+    alert: StarFlightRiskAlert,
+    onInterveneAndRetain: () -> Unit,
+    onAllowDefection: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = CrimsonAlert.copy(alpha = 0.13f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.5.dp, CrimsonAlert),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("card_flight_risk_${alert.playerId}")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = CrimsonAlert.copy(alpha = 0.24f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "FLIGHT RISK • ${alert.triggerSource.label.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp,
+                        color = CrimsonAlert,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+                Surface(
+                    color = GoldPrimary.copy(alpha = 0.2f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "MORALE ${alert.morale}/100 • ${alert.overallRating} OVR",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp,
+                        color = GoldPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(
+                text = "${alert.playerName} (${alert.position}, Age ${alert.age}) • ${alert.franchiseName}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${alert.triggerSummary}. Rival offer: \$${alert.rivalOfferMillions}M/yr (${alert.weeksUntilDefection} wk until defection).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onInterveneAndRetain,
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_flight_risk_intervene_${alert.playerId}")
+                ) {
+                    Text(
+                        text = "Intervene & Retain (-\$${alert.interventionCostMillions}M)",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = onAllowDefection,
+                    border = BorderStroke(1.dp, CrimsonAlert),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_flight_risk_let_defect_${alert.playerId}")
+                ) {
+                    Text(
+                        text = "Let Walk",
+                        color = CrimsonAlert,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 

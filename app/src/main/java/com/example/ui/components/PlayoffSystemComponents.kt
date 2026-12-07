@@ -575,8 +575,9 @@ fun BestOf7SeriesSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val patternLabel = if (series.homePattern == SeriesHomePattern.PATTERN_2_3_2) "2-3-2" else "2-2-1-1-1"
                 Text(
-                    text = "${series.roundName.uppercase(Locale.US)} • BEST-OF-7 (2-2-1-1-1)",
+                    text = "${series.roundName.uppercase(Locale.US)} • BEST-OF-7 ($patternLabel)",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Black,
                     color = accent
@@ -642,11 +643,13 @@ fun BestOf7SeriesSummaryCard(
             }
 
             if (seriesGames.isNotEmpty()) {
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    seriesGames.takeLast(4).forEach { gm ->
+                    seriesGames.forEach { gm ->
                         val gNum = gm.seriesGameNumber ?: 1
                         Surface(
                             color = MaterialTheme.colorScheme.surface,

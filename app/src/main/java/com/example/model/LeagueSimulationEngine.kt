@@ -467,7 +467,8 @@ object LeagueSimulationEngine {
         cities: List<MarketCity>,
         committeeModifiers: RuleCommitteeModifierSummary = RuleCommitteeModifierSummary.NONE,
         seasonYear: Int = 2026,
-        unpatchedExploitTeamId: String? = null
+        unpatchedExploitTeamId: String? = null,
+        playoffSystemState: PlayoffSystemState = PlayoffSystemState()
     ): List<GameMatch> {
         val baseScore = sport.baseScoreScale
         val isSalaryCapEnacted = ruleBook.isRuleEnacted("rule_salary_cap")
@@ -524,6 +525,8 @@ object LeagueSimulationEngine {
             val homeScoringMult = HeadCoachEngine.offensiveScoringMultiplier(home, away, unpatchedExploitTeamId)
             val awayScoringMult = HeadCoachEngine.offensiveScoringMultiplier(away, home, unpatchedExploitTeamId)
             val hardlinerOddsAdj = HeadCoachEngine.hardlinerWinOddsAdjustment(home, away)
+            val confRule = PlayoffSystemEngine.resolveHomeConferenceRule(home, ruleBook, playoffSystemState)
+            val confScoreDelta = confRule?.scoringDeltaPerTeam ?: 0.0
 
             var homeScore: Int
             var awayScore: Int
@@ -533,8 +536,8 @@ object LeagueSimulationEngine {
             when (sport) {
                 SportType.BASKETBALL -> {
                     val spread = (8 + commVariance).coerceIn(4, 16)
-                    val rawHome = (adjustedBaseScore + (homeStrength * 0.4) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * homeScoringMult
-                    val rawAway = (adjustedBaseScore + (awayStrength * 0.4) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * awayScoringMult
+                    val rawHome = (adjustedBaseScore + (homeStrength * 0.4) + commScoreDelta + confScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (adjustedBaseScore + (awayStrength * 0.4) + commScoreDelta + confScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(45, rawHome.toInt())
                     awayScore = maxOf(45, rawAway.toInt()).let {
                         if (it == homeScore) it + if (homeStrength >= awayStrength) -1 else 1 else it
@@ -547,8 +550,8 @@ object LeagueSimulationEngine {
                 }
                 SportType.FOOTBALL -> {
                     val spread = (7 + commVariance).coerceIn(4, 14)
-                    val rawHome = (adjustedBaseScore + ((homeStrength - 75) * 0.3) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * homeScoringMult
-                    val rawAway = (adjustedBaseScore + ((awayStrength - 75) * 0.3) + commScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * awayScoringMult
+                    val rawHome = (adjustedBaseScore + ((homeStrength - 75) * 0.3) + commScoreDelta + confScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (adjustedBaseScore + ((awayStrength - 75) * 0.3) + commScoreDelta + confScoreDelta + Random.nextInt(-spread, spread + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(3, rawHome.toInt())
                     awayScore = maxOf(3, rawAway.toInt()).let {
                         if (it == homeScore) it + if (homeStrength >= awayStrength) -3 else 3 else it
@@ -560,8 +563,8 @@ object LeagueSimulationEngine {
                 }
                 SportType.SOCCER -> {
                     val goalJitter = (1 + commVariance.coerceAtLeast(0).coerceAtMost(2))
-                    val rawHome = (baseScore + ((homeStrength - 75) * 0.05) + commScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale * homeScoringMult
-                    val rawAway = (baseScore + ((awayStrength - 75) * 0.05) + commScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale * awayScoringMult
+                    val rawHome = (baseScore + ((homeStrength - 75) * 0.05) + commScoreDelta + confScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (baseScore + ((awayStrength - 75) * 0.05) + commScoreDelta + confScoreDelta + Random.nextInt(-1, goalJitter + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(0, kotlin.math.round(rawHome).toInt())
                     awayScore = maxOf(0, kotlin.math.round(rawAway).toInt())
                     if (homeScore == awayScore) {
@@ -575,8 +578,8 @@ object LeagueSimulationEngine {
                 }
                 SportType.BASEBALL -> {
                     val runJitter = (3 + commVariance.coerceAtLeast(0).coerceAtMost(3))
-                    val rawHome = (4.4 + ((homeStrength - 75) * 0.14) + commScoreDelta + Random.nextInt(-3, runJitter + 1)) * lengthScale * homeScoringMult
-                    val rawAway = (4.1 + ((awayStrength - 75) * 0.14) + commScoreDelta + Random.nextInt(-3, runJitter + 1)) * lengthScale * awayScoringMult
+                    val rawHome = (4.4 + ((homeStrength - 75) * 0.14) + commScoreDelta + confScoreDelta + Random.nextInt(-3, runJitter + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (4.1 + ((awayStrength - 75) * 0.14) + commScoreDelta + confScoreDelta + Random.nextInt(-3, runJitter + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(1, kotlin.math.round(rawHome).toInt())
                     awayScore = maxOf(1, kotlin.math.round(rawAway).toInt())
                     if (homeScore == awayScore) {
@@ -588,8 +591,8 @@ object LeagueSimulationEngine {
                 }
                 SportType.HOCKEY -> {
                     val goalJitter = (2 + commVariance.coerceAtLeast(0).coerceAtMost(2))
-                    val rawHome = (baseScore + ((homeStrength - 75) * 0.1) + commScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale * homeScoringMult
-                    val rawAway = (baseScore + ((awayStrength - 75) * 0.1) + commScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale * awayScoringMult
+                    val rawHome = (baseScore + ((homeStrength - 75) * 0.1) + commScoreDelta + confScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale * homeScoringMult
+                    val rawAway = (baseScore + ((awayStrength - 75) * 0.1) + commScoreDelta + confScoreDelta + Random.nextInt(-2, goalJitter + 1)) * lengthScale * awayScoringMult
                     homeScore = maxOf(1, kotlin.math.round(rawHome).toInt())
                     awayScore = maxOf(1, kotlin.math.round(rawAway).toInt())
                     if (homeScore == awayScore) {
@@ -673,12 +676,15 @@ object LeagueSimulationEngine {
                 else -> "$winnerName edge out $loserName in thrilling Week $week finish ($homeScore - $awayScore)!"
             }
 
+            val resolvedConfRuleNote = confRule?.let { "${home.conference.shortCode} Home Rules: ${it.ruleTitle}" }
+                ?: match.conferenceRuleNote
             val draftPlayedMatch = match.copy(
                 homeScore = homeScore,
                 awayScore = awayScore,
                 isPlayed = true,
                 highlightStory = storyPrefix,
-                ruleImpactNote = ruleBadgeNote
+                ruleImpactNote = ruleBadgeNote,
+                conferenceRuleNote = resolvedConfRuleNote
             )
             val generatedBoxScore = BoxScoreEngine.generateGameBoxScore(
                 match = draftPlayedMatch,
@@ -689,7 +695,8 @@ object LeagueSimulationEngine {
                 committeeModifiers = committeeModifiers,
                 seasonYear = seasonYear,
                 isPlayoffs = false,
-                overtimeTriggered = shootoutDecided
+                overtimeTriggered = shootoutDecided,
+                conferenceRuleProfile = confRule
             )
             draftPlayedMatch.copy(boxScore = generatedBoxScore)
         }
