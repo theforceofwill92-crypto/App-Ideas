@@ -1,5 +1,7 @@
 package com.example.model
 
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -164,6 +166,8 @@ data class FanSentimentState(
 }
 
 object FanSentimentEngine {
+
+    private val reactionCounter = AtomicLong(0L)
 
     private data class PersonaSpec(val displayName: String, val handle: String)
 
@@ -346,20 +350,39 @@ object FanSentimentEngine {
         sportType: SportType = SportType.BASKETBALL,
         seasonYear: Int = 2026,
         weekNumber: Int = 1,
-        seedOffset: Int = 0
+        seedOffset: Int = 0,
+        muteTabloidHeadlines: Boolean = false
     ): FanSentimentState {
         val nextCasual = (currentState.casualSentimentScore + casualDelta).coerceIn(0, 100)
         val nextDieHard = (currentState.dieHardSentimentScore + dieHardDelta).coerceIn(0, 100)
         val actualCasualDelta = nextCasual - currentState.casualSentimentScore
         val actualDieHardDelta = nextDieHard - currentState.dieHardSentimentScore
 
-        val seq = currentState.decisionReactions.size + 1 + abs(seedOffset)
+        val existingIds = buildSet(
+            currentState.socialFeed.size +
+                currentState.radioSegments.size +
+                currentState.newspaperHeadlines.size +
+                currentState.decisionReactions.size
+        ) {
+            currentState.socialFeed.forEach { add(it.id) }
+            currentState.radioSegments.forEach { add(it.id) }
+            currentState.newspaperHeadlines.forEach { add(it.id) }
+            currentState.decisionReactions.forEach { add(it.id) }
+        }
+        val counterSeq = reactionCounter.incrementAndGet()
+        val styleSeq = ((counterSeq + abs(seedOffset).toLong()) % Int.MAX_VALUE.toLong()).toInt()
+        val uniqueSuffix = generateUniqueSuffix(
+            seasonYear = seasonYear,
+            weekNumber = weekNumber,
+            counterSeq = counterSeq,
+            existingIds = existingIds
+        )
         val timeTag = if (weekNumber > 0) "S$seasonYear • W$weekNumber" else "S$seasonYear • Off-Season"
 
-        val casualPersona = casualPersonas(sportType)[seq % casualPersonas(sportType).size]
-        val dieHardPersona = dieHardPersonas(sportType)[(seq + 1) % dieHardPersonas(sportType).size]
-        val radioShow = radioShows[seq % radioShows.size]
-        val pub = publications[seq % publications.size]
+        val casualPersona = casualPersonas(sportType)[styleSeq % casualPersonas(sportType).size]
+        val dieHardPersona = dieHardPersonas(sportType)[(styleSeq + 1) % dieHardPersonas(sportType).size]
+        val radioShow = radioShows[styleSeq % radioShows.size]
+        val pub = publications[styleSeq % publications.size]
 
         val casualTone = toneForDelta(actualCasualDelta, actualDieHardDelta)
         val dieHardTone = toneForDelta(actualDieHardDelta, actualCasualDelta)
@@ -377,7 +400,7 @@ object FanSentimentEngine {
         }
 
         val casualPost = buildSocialPost(
-            id = "soc_c_${seasonYear}_${weekNumber}_$seq",
+            id = "soc_c_$uniqueSuffix",
             persona = casualPersona,
             segment = FanSegmentType.CASUAL,
             tone = casualTone,
@@ -388,11 +411,11 @@ object FanSentimentEngine {
             ownDelta = actualCasualDelta,
             otherDelta = actualDieHardDelta,
             timestampLabel = timeTag,
-            seed = seq
+            seed = styleSeq
         )
 
         val dieHardPost = buildSocialPost(
-            id = "soc_d_${seasonYear}_${weekNumber}_$seq",
+            id = "soc_d_$uniqueSuffix",
             persona = dieHardPersona,
             segment = FanSegmentType.DIE_HARD,
             tone = dieHardTone,
@@ -403,7 +426,7 @@ object FanSentimentEngine {
             ownDelta = actualDieHardDelta,
             otherDelta = actualCasualDelta,
             timestampLabel = timeTag,
-            seed = seq + 7
+            seed = styleSeq + 7
         )
 
         val callerSegment = if (abs(actualDieHardDelta) >= abs(actualCasualDelta)) {
@@ -412,12 +435,12 @@ object FanSentimentEngine {
             FanSegmentType.CASUAL
         }
         val callerNames = listOf("Mike", "Brianna", "Carlos", "Devon", "Hannah", "Rico")
-        val callerName = callerNames[seq % callerNames.size]
+        val callerName = callerNames[styleSeq % callerNames.size]
 
         val heatedness = (38 + abs(actualCasualDelta) * 5 + abs(actualDieHardDelta) * 6 + (gapAfter / 2)).coerceIn(25, 99)
 
         val radioSegment = buildRadioSegment(
-            id = "rad_${seasonYear}_${weekNumber}_$seq",
+            id = "rad_$uniqueSuffix",
             showName = radioShow.first,
             hostNames = radioShow.second,
             callerName = callerName,
@@ -435,31 +458,47 @@ object FanSentimentEngine {
             timestampLabel = timeTag
         )
 
-        val newspaperItem = buildNewspaperHeadline(
-            id = "news_${seasonYear}_${weekNumber}_$seq",
-            publicationName = pub.first,
-            sectionKicker = when {
-                showSplit -> "FANBASE DIVIDE"
-                combinedDelta <= -5 -> "BACKLASH REPORT"
-                combinedDelta >= 5 -> "LEAGUE SURGE"
-                else -> pub.second
-            },
-            byline = pub.third,
-            category = category,
-            decisionTitle = decisionTitle,
-            decisionSummary = decisionSummary,
-            franchiseName = franchiseName,
-            cityName = cityName,
-            casualDelta = actualCasualDelta,
-            dieHardDelta = actualDieHardDelta,
-            nextCasual = nextCasual,
-            nextDieHard = nextDieHard,
-            tone = headlineTone,
-            timestampLabel = timeTag
-        )
+        val newspaperItem = if (muteTabloidHeadlines) {
+            NewspaperHeadlineItem(
+                id = "news_$uniqueSuffix",
+                publicationName = "THE NATIONAL SPORTS CHRONICLE",
+                sectionKicker = "SOLEMN LEAGUE DISPATCH",
+                headline = "$decisionTitle — Official Medical & Safety Update",
+                subheadline = "Tabloid speculation paused out of respect for affected players and clubs.",
+                byline = "League Communications Office",
+                leadParagraph = decisionSummary,
+                tone = MediaReactionTone.ANALYTICAL,
+                timestampLabel = timeTag,
+                category = category,
+                relatedEntity = franchiseName
+            )
+        } else {
+            buildNewspaperHeadline(
+                id = "news_$uniqueSuffix",
+                publicationName = pub.first,
+                sectionKicker = when {
+                    showSplit -> "FANBASE DIVIDE"
+                    combinedDelta <= -5 -> "BACKLASH REPORT"
+                    combinedDelta >= 5 -> "LEAGUE SURGE"
+                    else -> pub.second
+                },
+                byline = pub.third,
+                category = category,
+                decisionTitle = decisionTitle,
+                decisionSummary = decisionSummary,
+                franchiseName = franchiseName,
+                cityName = cityName,
+                casualDelta = actualCasualDelta,
+                dieHardDelta = actualDieHardDelta,
+                nextCasual = nextCasual,
+                nextDieHard = nextDieHard,
+                tone = headlineTone,
+                timestampLabel = timeTag
+            )
+        }
 
         val record = FanDecisionReactionRecord(
-            id = "rec_${seasonYear}_${weekNumber}_$seq",
+            id = "rec_$uniqueSuffix",
             category = category,
             decisionTitle = decisionTitle,
             summary = decisionSummary,
@@ -713,5 +752,39 @@ object FanSentimentEngine {
             category = category,
             relatedEntity = franchiseName
         )
+    }
+
+    fun isTabloidHeadline(text: String): Boolean {
+        val lower = text.lowercase()
+        val tabloidMarkers = listOf(
+            "tabloid", "rumor", "hot takes", "meltdown", "sellout", "slap in the face", "trash",
+            "backlash", "outrage", "bombshell", "soap opera", "roast", "clown",
+            "revolt", "boycott", "circus", "scorched", "feud", "gossip"
+        )
+        return tabloidMarkers.any { it in lower }
+    }
+
+    private fun generateUniqueSuffix(
+        seasonYear: Int,
+        weekNumber: Int,
+        counterSeq: Long,
+        existingIds: Set<String>
+    ): String {
+        var attempt = 0
+        while (true) {
+            val uuidToken = UUID.randomUUID().toString().replace("-", "").take(10)
+            val suffix = if (attempt == 0) {
+                "${seasonYear}_${weekNumber}_${counterSeq}_$uuidToken"
+            } else {
+                "${seasonYear}_${weekNumber}_${counterSeq}_${uuidToken}_$attempt"
+            }
+            val collides = "soc_c_$suffix" in existingIds ||
+                "soc_d_$suffix" in existingIds ||
+                "rad_$suffix" in existingIds ||
+                "news_$suffix" in existingIds ||
+                "rec_$suffix" in existingIds
+            if (!collides) return suffix
+            attempt++
+        }
     }
 }

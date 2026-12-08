@@ -247,6 +247,7 @@ object MASTER_LEAGUE_SCHEMA {
     const val PREFS_NAME = "master_league_schema_local_store"
     const val KEY_ACTIVE_STATE = "master_league_schema_v1"
     const val KEY_HALL_OF_COMMISSIONERS = "hall_of_commissioners_v1"
+    const val KEY_LEGACY_PLAQUES = "legacy_score_plaques_v1"
 
     val CORE_SECTIONS = listOf(
         "identity" to "Commissioner, League Name, Sport, Player Makeup, Era, Archetype",

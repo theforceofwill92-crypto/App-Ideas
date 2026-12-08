@@ -1311,8 +1311,16 @@ fun MarketsScreen(
                 customOwnerName = customOwnerNameInput.ifBlank { null }
             )
         }
-        var selectedColor by remember(city.id) { mutableStateOf(FranchiseIdentityEngine.brandColorPalette[12].hex) } // Crimson Red
-        var selectedSecondaryColor by remember(city.id) { mutableStateOf(FranchiseIdentityEngine.brandColorPalette[8].hex) } // Championship Gold
+        var selectedColor by remember(city.id) {
+            mutableStateOf(
+                FranchiseIdentityEngine.brandColorPalette.firstOrNull { it.id == "color_crimson_red" }?.hex ?: 0xFFDC2626L
+            )
+        }
+        var selectedSecondaryColor by remember(city.id) {
+            mutableStateOf(
+                FranchiseIdentityEngine.brandColorPalette.firstOrNull { it.id == "color_championship_gold" }?.hex ?: 0xFFFACC15L
+            )
+        }
         var selectedDraftRounds by remember { mutableStateOf(6) }
 
         Dialog(onDismissRequest = { selectedCityForExpansion = null }) {

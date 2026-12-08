@@ -956,7 +956,7 @@ private fun StandingRowCard(
                     modifier = Modifier.testTag("standing_record_${team.id}")
                 )
                 Text(
-                    text = "${subtitlePrefix}${String.format("%.3f", team.winPct)} • PF ${team.pointsFor}/PA ${team.pointsAgainst} • Diff: $diffFormatted",
+                    text = "${subtitlePrefix}${String.format(java.util.Locale.US, "%.3f", team.winPct)} • PF ${team.pointsFor}/PA ${team.pointsAgainst} • Diff: $diffFormatted",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (diff >= 0) EmeraldAccent else CrimsonAlert,
                     fontWeight = FontWeight.SemiBold,

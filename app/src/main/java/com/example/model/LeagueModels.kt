@@ -1102,6 +1102,7 @@ data class LaborUnionAgreement(
     val isLockoutActive: Boolean = false,
     val lockoutWeeksLost: Int = 0,
     val lastLockoutSeasonYear: Int = 0,
+    val consecutiveLockoutSeasons: Int = 0,
     val negotiatedRosterRule: RosterSizeRule = RosterSizeRule.STANDARD_15,
     val luxuryTaxThresholdMillions: Long = 102L,
     val rookieScaleMultiplierPct: Int = 100,
@@ -2813,10 +2814,10 @@ data class CollegiateMetrics(
     val accolades: String
 ) {
     val formattedStatLine: String
-        get() = "${String.format("%.1f", primaryStatValue)} $primaryStatLabel • " +
-                "${String.format("%.1f", secondaryStatValue)} $secondaryStatLabel • " +
-                "${String.format("%.1f", tertiaryStatValue)} $tertiaryStatLabel • " +
-                "${String.format("%.1f", efficiencyPct)}% EFF"
+        get() = "${String.format(java.util.Locale.US, "%.1f", primaryStatValue)} $primaryStatLabel • " +
+                "${String.format(java.util.Locale.US, "%.1f", secondaryStatValue)} $secondaryStatLabel • " +
+                "${String.format(java.util.Locale.US, "%.1f", tertiaryStatValue)} $tertiaryStatLabel • " +
+                "${String.format(java.util.Locale.US, "%.1f", efficiencyPct)}% EFF"
 }
 
 data class ScoutingReport(

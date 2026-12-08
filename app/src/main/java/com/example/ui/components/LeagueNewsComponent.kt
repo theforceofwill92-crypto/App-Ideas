@@ -56,11 +56,15 @@ fun LeagueNewsComponent(
     var selectedNewsItemForDetail by remember { mutableStateOf<LeagueNewsItem?>(null) }
     var isGeneratingNews by remember { mutableStateOf(false) }
 
+    val isSolemnMuted = uiState.crisisDirectorState.shouldMuteTabloidHeadlines
+
     // Parse all raw strings from uiState into structured news items
-    val allStructuredNews = remember(uiState.recentNews, uiState.currentWeek, uiState.currentYear) {
-        uiState.recentNews.map { raw ->
-            LeagueNewsParser.parseFromRawString(raw, uiState.currentWeek, uiState.currentYear)
-        }
+    val allStructuredNews = remember(uiState.recentNews, uiState.currentWeek, uiState.currentYear, isSolemnMuted) {
+        uiState.recentNews
+            .filterNot { isSolemnMuted && FanSentimentEngine.isTabloidHeadline(it) }
+            .map { raw ->
+                LeagueNewsParser.parseFromRawString(raw, uiState.currentWeek, uiState.currentYear)
+            }
     }
 
     val filteredNews = remember(allStructuredNews, selectedCategoryFilter) {
@@ -179,6 +183,37 @@ fun LeagueNewsComponent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (isSolemnMuted) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    color = CyanAccent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("banner_news_solemn_protocol")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.HealthAndSafety,
+                            contentDescription = "Solemn Protocol",
+                            tint = CyanAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "SOLEMN PROTOCOL ACTIVE: Tabloid headlines muted on wire.",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = CyanAccent
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,23 +43,41 @@ fun FanSentimentScreen(
     BackHandler { viewModel.openFanSentimentScreen(false) }
 
     val fs = uiState.fanSentimentState
+    val isSolemnMuteActive = uiState.crisisDirectorState.shouldMuteTabloidHeadlines
     var selectedChannel by remember { mutableStateOf(FanMediaChannel.ALL) }
     var selectedSegmentFilter by remember { mutableStateOf(FanSegmentFilter.ALL) }
     var actionFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val feedListState = rememberLazyListState()
+    LaunchedEffect(selectedChannel) {
+        feedListState.scrollToItem(0)
+    }
 
-    val filteredSocial = remember(fs.socialFeed, selectedSegmentFilter) {
-        when (selectedSegmentFilter) {
-            FanSegmentFilter.ALL -> fs.socialFeed
-            FanSegmentFilter.CASUAL -> fs.socialFeed.filter { it.segment == FanSegmentType.CASUAL }
-            FanSegmentFilter.DIE_HARD -> fs.socialFeed.filter { it.segment == FanSegmentType.DIE_HARD }
+    val visibleHeadlines = remember(fs.newspaperHeadlines, isSolemnMuteActive) {
+        if (!isSolemnMuteActive) fs.newspaperHeadlines
+        else fs.newspaperHeadlines.filterNot {
+            it.tone == MediaReactionTone.OUTRAGE || FanSentimentEngine.isTabloidHeadline("${it.headline} ${it.sectionKicker}")
         }
     }
 
-    val filteredRadio = remember(fs.radioSegments, selectedSegmentFilter) {
+    val filteredSocial = remember(fs.socialFeed, selectedSegmentFilter, isSolemnMuteActive) {
+        val base = if (!isSolemnMuteActive) fs.socialFeed else fs.socialFeed.filterNot {
+            it.tone == MediaReactionTone.OUTRAGE || FanSentimentEngine.isTabloidHeadline(it.body)
+        }
         when (selectedSegmentFilter) {
-            FanSegmentFilter.ALL -> fs.radioSegments
-            FanSegmentFilter.CASUAL -> fs.radioSegments.filter { it.callerSegment == FanSegmentType.CASUAL || it.casualApprovalPct != it.dieHardApprovalPct }
-            FanSegmentFilter.DIE_HARD -> fs.radioSegments.filter { it.callerSegment == FanSegmentType.DIE_HARD || it.casualApprovalPct != it.dieHardApprovalPct }
+            FanSegmentFilter.ALL -> base
+            FanSegmentFilter.CASUAL -> base.filter { it.segment == FanSegmentType.CASUAL }
+            FanSegmentFilter.DIE_HARD -> base.filter { it.segment == FanSegmentType.DIE_HARD }
+        }
+    }
+
+    val filteredRadio = remember(fs.radioSegments, selectedSegmentFilter, isSolemnMuteActive) {
+        val base = if (!isSolemnMuteActive) fs.radioSegments else fs.radioSegments.filterNot {
+            it.tone == MediaReactionTone.OUTRAGE || FanSentimentEngine.isTabloidHeadline(it.segmentTitle)
+        }
+        when (selectedSegmentFilter) {
+            FanSegmentFilter.ALL -> base
+            FanSegmentFilter.CASUAL -> base.filter { it.callerSegment == FanSegmentType.CASUAL || it.casualApprovalPct != it.dieHardApprovalPct }
+            FanSegmentFilter.DIE_HARD -> base.filter { it.callerSegment == FanSegmentType.DIE_HARD || it.casualApprovalPct != it.dieHardApprovalPct }
         }
     }
 
@@ -174,12 +193,53 @@ fun FanSentimentScreen(
             }
 
             LazyColumn(
+                state = feedListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("fan_sentiment_feed_list"),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (isSolemnMuteActive) {
+                    item(key = "solemn_medical_protocol_banner") {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.2.dp, CyanAccent.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("banner_solemn_medical_protocol")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.HealthAndSafety,
+                                    contentDescription = "Solemn League Protocol",
+                                    tint = CyanAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "SOLEMN PROTOCOL • TABLOID HEADLINES MUTED",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = CyanAccent
+                                    )
+                                    Text(
+                                        text = uiState.crisisDirectorState.solemnProtocolHeadline
+                                            ?: "Sensational tabloid headlines & hot-take banter are muted out of respect for the active player medical emergency.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // 1. Casual vs Die-Hard Scorecard & Outreach Card
                 if (selectedChannel == FanMediaChannel.ALL) {
                     item(key = "cohort_comparison") {
@@ -254,15 +314,15 @@ fun FanSentimentScreen(
                     item(key = "newspaper_header") {
                         FanSectionTitle(
                             icon = Icons.Default.Newspaper,
-                            title = "NEWSPAPER HEADLINES",
-                            badge = "${fs.newspaperHeadlines.size} Editions",
+                            title = if (isSolemnMuteActive) "OFFICIAL DISPATCHES (TABLOIDS MUTED)" else "NEWSPAPER HEADLINES",
+                            badge = "${visibleHeadlines.size} Editions",
                             accent = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     val papersToShow = if (selectedChannel == FanMediaChannel.ALL) {
-                        fs.newspaperHeadlines.take(3)
+                        visibleHeadlines.take(3)
                     } else {
-                        fs.newspaperHeadlines
+                        visibleHeadlines
                     }
                     items(papersToShow, key = { it.id }) { paper ->
                         NewspaperHeadlineCard(item = paper)

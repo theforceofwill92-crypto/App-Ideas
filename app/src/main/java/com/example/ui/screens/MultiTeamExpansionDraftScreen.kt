@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1348,6 +1351,53 @@ fun MultiTeamExpansionSetupDialog(
                                                     .testTag("btn_random_multi_nick_${city.id}")
                                             ) {
                                                 Icon(Icons.Default.Casino, contentDescription = "Randomize Nickname", tint = Color(brandHex))
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = FranchiseIdentityEngine.colorNameFor(brandHex),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(min = 84.dp, max = 112.dp)
+                                            )
+                                            LazyRow(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("list_multi_colors_${city.id}"),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                itemsIndexed(colorPalette, key = { _, c -> c.id }) { idx, colorOpt ->
+                                                    val isColorSel = brandHex == colorOpt.hex
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(30.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable { colorMap[city.id] = colorOpt.hex }
+                                                            .semantics { contentDescription = colorOpt.name }
+                                                            .testTag("multi_setup_color_${city.id}_$idx"),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(22.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(colorOpt.hex))
+                                                                .border(
+                                                                    width = if (isColorSel) 2.dp else 1.dp,
+                                                                    color = if (isColorSel) GoldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                                                    shape = CircleShape
+                                                                )
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

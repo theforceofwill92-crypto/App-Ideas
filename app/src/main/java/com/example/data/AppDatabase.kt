@@ -596,20 +596,21 @@ abstract class AppDatabase : RoomDatabase() {
         )
 
         @Volatile
-        private var cachedContext: android.content.Context? = null
+        private var cachedContextIdentity: Int = 0
 
         @Volatile
         private var instance: AppDatabase? = null
 
         fun getInstance(context: android.content.Context): AppDatabase {
             val appCtx = context.applicationContext ?: context
+            val ctxIdentity = System.identityHashCode(appCtx)
             val existing = instance
-            if (existing != null && cachedContext === appCtx) {
+            if (existing != null && cachedContextIdentity == ctxIdentity) {
                 return existing
             }
             return synchronized(this) {
                 val again = instance
-                if (again != null && cachedContext === appCtx) {
+                if (again != null && cachedContextIdentity == ctxIdentity) {
                     again
                 } else {
                     val created = Room.databaseBuilder(
@@ -619,7 +620,7 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                         .addMigrations(*ALL_MIGRATIONS)
                         .build()
-                    cachedContext = appCtx
+                    cachedContextIdentity = ctxIdentity
                     instance = created
                     created
                 }

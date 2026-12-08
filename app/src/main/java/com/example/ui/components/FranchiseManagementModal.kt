@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.Conference
+import com.example.model.FranchiseIdentityEngine
 import com.example.model.MarketCity
 import com.example.ui.theme.*
 
@@ -58,10 +61,8 @@ fun FranchiseManagementModal(
     var cityName by remember { mutableStateOf("") }
     var initialValuationText by remember { mutableStateOf("250") }
     var selectedConference by remember { mutableStateOf<Conference?>(null) }
-    val clubColors = remember {
-        listOf(0xFF0EA5E9L, 0xFF10B981L, 0xFFF59E0BL, 0xFFEF4444L, 0xFF8B5CF6L, 0xFFEC4899L)
-    }
-    var selectedColorHex by remember { mutableStateOf(clubColors.firstOrNull() ?: 0xFF0EA5E9L) }
+    val clubColors = remember { FranchiseIdentityEngine.brandColorPalette }
+    var selectedColorHex by remember { mutableStateOf(0xFF0EA5E9L) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val parsedValuation = initialValuationText.trim().toLongOrNull()
@@ -320,32 +321,47 @@ fun FranchiseManagementModal(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Colors:",
+                        text = "Club Color (${clubColors.size} Options): ${FranchiseIdentityEngine.colorNameFor(selectedColorHex)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.SemiBold
                     )
-                    clubColors.forEach { hex ->
-                        val isSelected = selectedColorHex == hex
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) Color.White else Color.Transparent,
-                                    shape = CircleShape
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("list_management_66_colors"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(clubColors, key = { it.id }) { colorOption ->
+                            val isSelected = selectedColorHex == colorOption.hex
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .clickable { selectedColorHex = colorOption.hex }
+                                    .semantics { contentDescription = colorOption.name }
+                                    .testTag("swatch_color_${colorOption.hex.toString(16)}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(colorOption.hex))
+                                        .border(
+                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                            shape = CircleShape
+                                        )
                                 )
-                                .clickable { selectedColorHex = hex }
-                                .testTag("swatch_color_${hex.toString(16)}")
-                        )
+                            }
+                        }
                     }
                 }
 

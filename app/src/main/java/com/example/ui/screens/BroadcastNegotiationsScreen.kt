@@ -1096,7 +1096,7 @@ fun BroadcastNegotiationsScreen(
                             Column {
                                 Text("REACH", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = "${String.format("%.2f", BroadcastBiddingEngine.effectiveReachForOffer(currentOffer))}x",
+                                    text = "${String.format(java.util.Locale.US, "%.2f", BroadcastBiddingEngine.effectiveReachForOffer(currentOffer))}x",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (currentOffer.isExclusivityExpired) CrimsonAlert else MaterialTheme.colorScheme.onSurface

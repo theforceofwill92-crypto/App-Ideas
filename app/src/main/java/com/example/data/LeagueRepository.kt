@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.room.Room
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
@@ -584,9 +585,9 @@ class LeagueRepository(
     }
 
     fun clearPrefsSync() {
-        faPrefs.edit().clear().apply()
-        settingsPrefs.edit().clear().apply()
-        minorPrefs.edit().clear().apply()
+        faPrefs.edit { clear() }
+        settingsPrefs.edit { clear() }
+        minorPrefs.edit { clear() }
     }
 
     suspend fun resetLeague() = withContext(Dispatchers.IO) {
@@ -639,7 +640,7 @@ class LeagueRepository(
                 }
             )
         }
-        settingsPrefs.edit().putString("board_vote_history_json", arr.toString()).apply()
+        settingsPrefs.edit { putString("board_vote_history_json", arr.toString()) }
     }
 
     fun loadBoardVoteHistory(): List<BoardVoteResult> {
@@ -740,7 +741,7 @@ class LeagueRepository(
             put("sideEventsMap", evObj)
             put("recapHistory", recapArr)
         }
-        settingsPrefs.edit().putString("all_star_redesign_json", root.toString()).apply()
+        settingsPrefs.edit { putString("all_star_redesign_json", root.toString()) }
     }
 
     fun loadAllStarRedesignState(cities: List<MarketCity>): AllStarRedesignState? {
@@ -894,7 +895,7 @@ class LeagueRepository(
             put("totalBlownCalls", state.totalBlownCalls)
             put("lastAuditHeadline", state.lastAuditHeadline)
         }
-        settingsPrefs.edit().putString("officiating_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("officiating_state_json", root.toString()) }
     }
 
     fun loadOfficiatingState(franchises: List<Franchise>, currentWeek: Int, matches: List<GameMatch>): OfficiatingState? {
@@ -1073,7 +1074,7 @@ class LeagueRepository(
             put("proposals", proposalsArr)
             put("impactLogs", logsArr)
         }
-        settingsPrefs.edit().putString("rule_committee_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("rule_committee_state_json", root.toString()) }
     }
 
     fun loadRuleCommitteeState(expectedSport: SportType): RuleCommitteeState? {
@@ -1233,7 +1234,7 @@ class LeagueRepository(
             }
             put("incidents", incArr)
         }
-        settingsPrefs.edit().putString("disciplinary_desk_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("disciplinary_desk_state_json", root.toString()) }
     }
 
     fun loadDisciplinaryState(
@@ -1388,7 +1389,7 @@ class LeagueRepository(
             }
             put("resolvedHistory", histArr)
         }
-        settingsPrefs.edit().putString("crisis_narrative_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("crisis_narrative_state_json", root.toString()) }
     }
 
     fun loadCrisisState(): CrisisSystemState? {
@@ -1466,10 +1467,10 @@ class LeagueRepository(
         pool: List<FreeAgentPlayer>,
         transactions: List<FreeAgentSigningTransaction>
     ) {
-        faPrefs.edit()
-            .putString("fa_pool_json", serializeFreeAgents(pool))
-            .putString("fa_tx_json", serializeFreeAgentTransactions(transactions))
-            .apply()
+        faPrefs.edit {
+            putString("fa_pool_json", serializeFreeAgents(pool))
+            putString("fa_tx_json", serializeFreeAgentTransactions(transactions))
+        }
     }
 
     fun loadFreeAgencyState(): Pair<List<FreeAgentPlayer>, List<FreeAgentSigningTransaction>>? {
@@ -1521,9 +1522,9 @@ class LeagueRepository(
             put("rulesEnactedMap", enactedObj)
             put("customRules", customRulesArr)
         }
-        settingsPrefs.edit()
-            .putString("rule_settings_json", obj.toString())
-            .apply()
+        settingsPrefs.edit {
+            putString("rule_settings_json", obj.toString())
+        }
     }
 
     fun loadLeagueSettings(baseRuleBook: LeagueRuleBook = LeagueRuleBook(rules = InitialLeagueData.getDefaultLeagueRules())): LeagueRuleBook? {
@@ -2361,9 +2362,9 @@ class LeagueRepository(
     }
 
     fun saveMinorLeagueState(state: MinorLeagueState) {
-        minorPrefs.edit()
-            .putString("minor_state_json", serializeMinorLeagueState(state))
-            .apply()
+        minorPrefs.edit {
+            putString("minor_state_json", serializeMinorLeagueState(state))
+        }
     }
 
     fun loadMinorLeagueState(): MinorLeagueState? {
@@ -2865,7 +2866,7 @@ class LeagueRepository(
             }
             put("flexHistory", histArr)
         }
-        settingsPrefs.edit().putString("season_schedule_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("season_schedule_state_json", root.toString()) }
     }
 
     fun loadSeasonScheduleState(): SeasonScheduleState? {
@@ -3106,7 +3107,7 @@ class LeagueRepository(
             }
             put("milestones", msArr)
         }
-        settingsPrefs.edit().putString("job_security_legacy_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("job_security_legacy_state_json", root.toString()) }
     }
 
     fun loadJobSecurityLegacyState(
@@ -3355,7 +3356,7 @@ class LeagueRepository(
             put("lastActionFeedback", rivalLeague.lastActionFeedback)
             put("historyLog", JSONArray(rivalLeague.historyLog.take(16)))
         }
-        settingsPrefs.edit().putString("rival_league_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("rival_league_state_json", root.toString()) }
     }
 
     fun loadRivalLeague(): RivalLeague? {
@@ -3560,7 +3561,7 @@ class LeagueRepository(
             state.pendingBankruptcyScandalQueue.forEach { scQueueArr.put(scandalEventToJson(it)) }
             put("pendingBankruptcyScandalQueue", scQueueArr)
         }
-        settingsPrefs.edit().putString("stadium_deal_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("stadium_deal_state_json", root.toString()) }
     }
 
     fun loadStadiumDealState(): StadiumDealState? {
@@ -3855,7 +3856,7 @@ class LeagueRepository(
             }
             put("decisionReactions", recArr)
         }
-        settingsPrefs.edit().putString("fan_sentiment_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("fan_sentiment_state_json", root.toString()) }
     }
 
     fun loadFanSentimentState(): FanSentimentState? {
@@ -3974,7 +3975,7 @@ class LeagueRepository(
                 put("playerSatisfactionPct", pt.playerSatisfactionPct)
             })
         }
-        settingsPrefs.edit().putString("dashboard_trends_json", arr.toString()).apply()
+        settingsPrefs.edit { putString("dashboard_trends_json", arr.toString()) }
     }
 
     fun loadDashboardTrends(): List<DashboardTrendPoint> {
@@ -4021,11 +4022,12 @@ class LeagueRepository(
         val playerHealthWelfareMillions: Long,
         val luxuryTaxThresholdMillions: Long = 102L,
         val rookieScaleMultiplierPct: Int = 100,
-        val maxContractCapPct: Int = 30
+        val maxContractCapPct: Int = 30,
+        val consecutiveLockoutSeasons: Int = 0
     )
 
     fun saveManagedFranchiseId(franchiseId: String?) {
-        settingsPrefs.edit().putString("managed_franchise_id", franchiseId ?: "").apply()
+        settingsPrefs.edit { putString("managed_franchise_id", franchiseId ?: "") }
     }
 
     fun loadManagedFranchiseId(): String? {
@@ -4038,6 +4040,7 @@ class LeagueRepository(
             put("isLockoutActive", union.isLockoutActive)
             put("lockoutWeeksLost", union.lockoutWeeksLost)
             put("lastLockoutSeasonYear", union.lastLockoutSeasonYear)
+            put("consecutiveLockoutSeasons", union.consecutiveLockoutSeasons)
             put("negotiatedRosterRule", union.negotiatedRosterRule.name)
             put("mandatoryPrivateCharterFlights", union.mandatoryPrivateCharterFlights)
             put("maxBackToBackGamesLimit", union.maxBackToBackGamesLimit)
@@ -4051,7 +4054,7 @@ class LeagueRepository(
             put("rookieScaleMultiplierPct", union.rookieScaleMultiplierPct)
             put("maxContractCapPct", union.maxContractCapPct)
         }
-        settingsPrefs.edit().putString("labor_cba_extended_json", root.toString()).apply()
+        settingsPrefs.edit { putString("labor_cba_extended_json", root.toString()) }
     }
 
     fun loadLaborCbaExtendedState(): LaborCbaExtendedSnapshot? {
@@ -4063,6 +4066,7 @@ class LeagueRepository(
                 isLockoutActive = o.optBoolean("isLockoutActive", false),
                 lockoutWeeksLost = o.optInt("lockoutWeeksLost", 0).coerceAtLeast(0),
                 lastLockoutSeasonYear = o.optInt("lastLockoutSeasonYear", 0),
+                consecutiveLockoutSeasons = o.optInt("consecutiveLockoutSeasons", 0).coerceAtLeast(0),
                 negotiatedRosterRule = runCatching { RosterSizeRule.valueOf(o.optString("negotiatedRosterRule")) }
                     .getOrDefault(RosterSizeRule.STANDARD_15),
                 mandatoryPrivateCharterFlights = o.optBoolean("mandatoryPrivateCharterFlights", true),
@@ -4102,7 +4106,7 @@ class LeagueRepository(
             put("selectedOfferId", session.selectedOfferId ?: "")
             put("auctionLog", JSONArray(session.auctionLog.take(15)))
         }
-        settingsPrefs.edit().putString("broadcast_exclusivity_json", root.toString()).apply()
+        settingsPrefs.edit { putString("broadcast_exclusivity_json", root.toString()) }
     }
 
     fun applyLoadedBroadcastExclusivity(
@@ -4187,7 +4191,7 @@ class LeagueRepository(
             state.scandalHistory.forEach { scHistArr.put(leagueScandalToJson(it)) }
             put("scandalHistory", scHistArr)
         }
-        settingsPrefs.edit().putString("league_sponsors_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("league_sponsors_state_json", root.toString()) }
     }
 
     fun loadLeagueSponsorsState(): LeagueSponsorsState? {
@@ -4472,7 +4476,7 @@ class LeagueRepository(
             }
             put("actionHistory", histArr)
         }
-        settingsPrefs.edit().putString("pr_damage_control_json", root.toString()).apply()
+        settingsPrefs.edit { putString("pr_damage_control_json", root.toString()) }
     }
 
     fun loadPrDamageControlState(): PrDamageControlState? {
@@ -4572,7 +4576,7 @@ class LeagueRepository(
             put("networkSatisfaction", state.networkSatisfaction)
             put("lastSummary", state.lastSummary)
         }
-        settingsPrefs.edit().putString("broadcast_deals_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("broadcast_deals_state_json", root.toString()) }
     }
 
     fun loadBroadcastDealsState(): BroadcastDealsState? {
@@ -4727,7 +4731,7 @@ class LeagueRepository(
             put("permanentUnionHappinessPenalty", state.permanentUnionHappinessPenalty)
             put("lastSummary", state.lastSummary)
         }
-        settingsPrefs.edit().putString("endorsement_crisis_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("endorsement_crisis_state_json", root.toString()) }
     }
 
     fun loadEndorsementCrisisState(): EndorsementCrisisState? {
@@ -4788,7 +4792,7 @@ class LeagueRepository(
             put("salaryCapDropMillions", state.salaryCapDropMillions)
             put("lastSummary", state.lastSummary)
         }
-        settingsPrefs.edit().putString("rsn_crisis_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("rsn_crisis_state_json", root.toString()) }
     }
 
     fun loadRsnCrisisState(): RsnCrisisState? {
@@ -4828,10 +4832,10 @@ class LeagueRepository(
     }
 
     fun saveMarketOwnerApprovals(smallMarketApproval: Int, bigMarketApproval: Int) {
-        settingsPrefs.edit()
-            .putInt("small_market_approval_rating", smallMarketApproval.coerceIn(0, 100))
-            .putInt("big_market_approval_rating", bigMarketApproval.coerceIn(0, 100))
-            .apply()
+        settingsPrefs.edit {
+            putInt("small_market_approval_rating", smallMarketApproval.coerceIn(0, 100))
+            putInt("big_market_approval_rating", bigMarketApproval.coerceIn(0, 100))
+        }
     }
 
     fun loadMarketOwnerApprovals(): Pair<Int, Int>? {
@@ -4869,7 +4873,7 @@ class LeagueRepository(
             }
             put("history", histArr)
         }
-        settingsPrefs.edit().putString("annual_random_event_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("annual_random_event_state_json", root.toString()) }
     }
 
     fun loadAnnualRandomEventState(): AnnualRandomEventState? {
@@ -4921,7 +4925,7 @@ class LeagueRepository(
             put("playoffMatches", serializeGameMatches(playoffMatches))
             put("seasonPlayedMatches", serializeGameMatches(seasonPlayedMatches))
         }
-        settingsPrefs.edit().putString("season_box_scores_json", root.toString()).apply()
+        settingsPrefs.edit { putString("season_box_scores_json", root.toString()) }
     }
 
     fun loadSeasonBoxScoreMatches(expectedSeasonYear: Int): Triple<List<GameMatch>, List<GameMatch>, List<GameMatch>>? {
@@ -5237,9 +5241,9 @@ class LeagueRepository(
                 }
             )
         }
-        settingsPrefs.edit()
-            .putString("realignment_playoff_state_json", obj.toString())
-            .apply()
+        settingsPrefs.edit {
+            putString("realignment_playoff_state_json", obj.toString())
+        }
     }
 
     fun loadRealignmentPlayoffState(): Pair<RealignmentPlayoffState, PlayoffRules>? {
@@ -5529,7 +5533,7 @@ class LeagueRepository(
                 }
             )
         }
-        settingsPrefs.edit().putString("player_career_archive_json", root.toString()).apply()
+        settingsPrefs.edit { putString("player_career_archive_json", root.toString()) }
     }
 
     fun loadPlayerCareerArchive(): PersistedCareerArchive? {
@@ -5686,7 +5690,7 @@ class LeagueRepository(
                 }
             })
         }
-        settingsPrefs.edit().putString("head_coaching_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("head_coaching_state_json", root.toString()) }
     }
 
     fun loadHeadCoachingState(): HeadCoachingSystemState? {
@@ -5944,7 +5948,7 @@ class LeagueRepository(
                 })
             }
         }
-        settingsPrefs.edit().putString("league_receivership_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("league_receivership_state_json", root.toString()) }
     }
 
     fun loadLeagueReceivershipState(): LeagueReceivershipState? {
@@ -6206,7 +6210,7 @@ class LeagueRepository(
             }
             put("pastVotes", votesArr)
         }
-        settingsPrefs.edit().putString("playoff_system_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("playoff_system_state_json", root.toString()) }
     }
 
     fun loadPlayoffSystemState(): PlayoffSystemState? {
@@ -6385,7 +6389,7 @@ class LeagueRepository(
             }
             put("regionalChampions", regArr)
         }
-        settingsPrefs.edit().putString("world_championship_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("world_championship_state_json", root.toString()) }
     }
 
     fun loadWorldChampionshipState(): WorldChampionshipState? {
@@ -6477,7 +6481,7 @@ class LeagueRepository(
                 })
             }
         }
-        settingsPrefs.edit().putString("international_operations_state_json", root.toString()).apply()
+        settingsPrefs.edit { putString("international_operations_state_json", root.toString()) }
     }
 
     fun loadInternationalOperationsState(): InternationalOperationsState? {
@@ -6538,6 +6542,346 @@ class LeagueRepository(
             null
         }
     }
+
+    // ==================== CRISIS DIRECTOR & END OF CAREER PERSISTENCE ====================
+
+    private fun anomalyToJson(a: GamblingBoxScoreAnomaly): JSONObject = JSONObject().apply {
+        put("id", a.id)
+        put("matchId", a.matchId)
+        put("matchupTitle", a.matchupTitle)
+        put("seasonYear", a.seasonYear)
+        put("weekNumber", a.weekNumber)
+        put("suspectPlayerId", a.suspectPlayerId)
+        put("suspectPlayerName", a.suspectPlayerName)
+        put("suspectTeamId", a.suspectTeamId)
+        put("suspectTeamName", a.suspectTeamName)
+        put("anomalyTypeLabel", a.anomalyTypeLabel)
+        put("periodWindowLabel", a.periodWindowLabel)
+        put("marketSignalLabel", a.marketSignalLabel)
+        put("minutesPlayed", a.minutesPlayed)
+        put("pointsScored", a.pointsScored)
+        put("turnoversRecorded", a.turnoversRecorded)
+        put("freeThrowsSummary", a.freeThrowsSummary)
+        put("flaggedMetricSummary", a.flaggedMetricSummary)
+        put("forensicNote", a.forensicNote)
+    }
+
+    private fun anomalyFromJson(o: JSONObject): GamblingBoxScoreAnomaly = GamblingBoxScoreAnomaly(
+        id = o.optString("id", ""),
+        matchId = o.optString("matchId", ""),
+        matchupTitle = o.optString("matchupTitle", ""),
+        seasonYear = o.optInt("seasonYear", 2026),
+        weekNumber = o.optInt("weekNumber", 1),
+        suspectPlayerId = o.optString("suspectPlayerId", ""),
+        suspectPlayerName = o.optString("suspectPlayerName", ""),
+        suspectTeamId = o.optString("suspectTeamId", ""),
+        suspectTeamName = o.optString("suspectTeamName", ""),
+        anomalyTypeLabel = o.optString("anomalyTypeLabel", ""),
+        periodWindowLabel = o.optString("periodWindowLabel", ""),
+        marketSignalLabel = o.optString("marketSignalLabel", ""),
+        minutesPlayed = o.optInt("minutesPlayed", 2),
+        pointsScored = o.optInt("pointsScored", 0),
+        turnoversRecorded = o.optInt("turnoversRecorded", 0),
+        freeThrowsSummary = o.optString("freeThrowsSummary", ""),
+        flaggedMetricSummary = o.optString("flaggedMetricSummary", ""),
+        forensicNote = o.optString("forensicNote", "")
+    )
+
+    fun saveCrisisDirectorState(state: CrisisDirectorState) {
+        val root = JSONObject().apply {
+            put("isSolemnMedicalProtocolActive", state.isSolemnMedicalProtocolActive)
+            state.solemnProtocolHeadline?.let { put("solemnProtocolHeadline", it) }
+            put("solemnProtocolSeasonYear", state.solemnProtocolSeasonYear)
+            put("solemnProtocolStartWeek", state.solemnProtocolStartWeek)
+            state.congressionalExpansionPromiseCityId?.let { put("congressionalExpansionPromiseCityId", it) }
+            state.congressionalExpansionPromiseCityName?.let { put("congressionalExpansionPromiseCityName", it) }
+            put("lastHeadline", state.lastHeadline)
+
+            val heritageObj = JSONObject()
+            state.heritageRetainedNameByCityId.forEach { (k, v) -> heritageObj.put(k, v) }
+            put("heritageRetainedNameByCityId", heritageObj)
+
+            put("permanentlyBannedPlayerIds", JSONArray(state.permanentlyBannedPlayerIds.toList()))
+
+            val anomArr = JSONArray()
+            state.gamblingAnomalies.take(12).forEach { anomArr.put(anomalyToJson(it)) }
+            put("gamblingAnomalies", anomArr)
+
+            val yearsObj = JSONObject()
+            state.completedArcYears.forEach { (k, v) -> yearsObj.put(k, v) }
+            put("completedArcYears", yearsObj)
+
+            val logsArr = JSONArray()
+            state.resolvedLogs.take(30).forEach { entry ->
+                logsArr.put(JSONObject().apply {
+                    put("id", entry.id)
+                    put("arcType", entry.arcType.name)
+                    put("seasonYear", entry.seasonYear)
+                    put("weekNumber", entry.weekNumber)
+                    put("summary", entry.summary)
+                    put("integrityDelta", entry.integrityDelta)
+                    put("cashDeltaMillions", entry.cashDeltaMillions)
+                })
+            }
+            put("resolvedLogs", logsArr)
+
+            state.activeArc?.let { arc ->
+                put("activeArc", JSONObject().apply {
+                    put("id", arc.id)
+                    put("arcType", arc.arcType.name)
+                    put("currentStage", arc.currentStage)
+                    put("startedYear", arc.startedYear)
+                    put("startedWeek", arc.startedWeek)
+                    put("targetFranchiseId", arc.targetFranchiseId)
+                    put("targetFranchiseName", arc.targetFranchiseName)
+                    put("secondaryFranchiseId", arc.secondaryFranchiseId)
+                    put("secondaryFranchiseName", arc.secondaryFranchiseName)
+                    put("targetPlayerId", arc.targetPlayerId)
+                    put("targetPlayerName", arc.targetPlayerName)
+                    put("destinationCityId", arc.destinationCityId)
+                    put("destinationCityName", arc.destinationCityName)
+                    put("vacatedCityId", arc.vacatedCityId)
+                    put("vacatedCityName", arc.vacatedCityName)
+                    put("heritageNicknameRetained", arc.heritageNicknameRetained)
+                    put("relocatedNewNickname", arc.relocatedNewNickname)
+                    put("headline", arc.headline)
+                    put("act1Summary", arc.act1Summary)
+                    put("act2Summary", arc.act2Summary)
+                    put("act3Summary", arc.act3Summary)
+                    put("isSolemnProtocolActive", arc.isSolemnProtocolActive)
+                    put("chosenHistory", JSONArray(arc.chosenHistory.map { it.name }))
+                    arc.gamblingAnomaly?.let { put("gamblingAnomaly", anomalyToJson(it)) }
+                })
+            }
+        }
+        settingsPrefs.edit { putString("crisis_director_state_json", root.toString()) }
+    }
+
+    fun loadCrisisDirectorState(): CrisisDirectorState? {
+        val raw = settingsPrefs.getString("crisis_director_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val heritageObj = root.optJSONObject("heritageRetainedNameByCityId")
+            val heritageMap = buildMap<String, String> {
+                heritageObj?.keys()?.forEach { k -> put(k, heritageObj.optString(k, "")) }
+            }
+            val bannedArr = root.optJSONArray("permanentlyBannedPlayerIds")
+            val bannedSet = buildSet<String> {
+                if (bannedArr != null) {
+                    for (i in 0 until bannedArr.length()) {
+                        bannedArr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            val anomArr = root.optJSONArray("gamblingAnomalies")
+            val anoms = if (anomArr != null) {
+                (0 until anomArr.length()).mapNotNull { i -> anomArr.optJSONObject(i)?.let { anomalyFromJson(it) } }
+            } else emptyList()
+            val yearsObj = root.optJSONObject("completedArcYears")
+            val yearsMap = buildMap<String, Int> {
+                yearsObj?.keys()?.forEach { k -> put(k, yearsObj.optInt(k, 0)) }
+            }
+            val logsArr = root.optJSONArray("resolvedLogs")
+            val logs = if (logsArr != null) {
+                (0 until logsArr.length()).mapNotNull { i ->
+                    logsArr.optJSONObject(i)?.let { o ->
+                        val arcType = runCatching { CrisisDirectorArcType.valueOf(o.optString("arcType")) }
+                            .getOrNull() ?: return@let null
+                        CrisisDirectorLogEntry(
+                            id = o.optString("id", ""),
+                            arcType = arcType,
+                            seasonYear = o.optInt("seasonYear", 2026),
+                            weekNumber = o.optInt("weekNumber", 1),
+                            summary = o.optString("summary", ""),
+                            integrityDelta = o.optInt("integrityDelta", 0),
+                            cashDeltaMillions = o.optLong("cashDeltaMillions", 0L)
+                        )
+                    }
+                }
+            } else emptyList()
+
+            val arcObj = root.optJSONObject("activeArc")
+            val activeArc = arcObj?.let { o ->
+                val arcType = runCatching { CrisisDirectorArcType.valueOf(o.optString("arcType")) }.getOrNull()
+                    ?: return@let null
+                val choicesArr = o.optJSONArray("chosenHistory")
+                val chosenList = if (choicesArr != null) {
+                    (0 until choicesArr.length()).mapNotNull { idx ->
+                        runCatching { CrisisDirectorChoiceId.valueOf(choicesArr.optString(idx)) }.getOrNull()
+                    }
+                } else emptyList()
+                ActiveCrisisDirectorArc(
+                    id = o.optString("id", ""),
+                    arcType = arcType,
+                    currentStage = o.optInt("currentStage", 1).coerceIn(1, 3),
+                    startedYear = o.optInt("startedYear", 2026),
+                    startedWeek = o.optInt("startedWeek", 1),
+                    targetFranchiseId = o.optString("targetFranchiseId", ""),
+                    targetFranchiseName = o.optString("targetFranchiseName", ""),
+                    secondaryFranchiseId = o.optString("secondaryFranchiseId", ""),
+                    secondaryFranchiseName = o.optString("secondaryFranchiseName", ""),
+                    targetPlayerId = o.optString("targetPlayerId", ""),
+                    targetPlayerName = o.optString("targetPlayerName", ""),
+                    destinationCityId = o.optString("destinationCityId", ""),
+                    destinationCityName = o.optString("destinationCityName", ""),
+                    vacatedCityId = o.optString("vacatedCityId", ""),
+                    vacatedCityName = o.optString("vacatedCityName", ""),
+                    heritageNicknameRetained = o.optString("heritageNicknameRetained", ""),
+                    relocatedNewNickname = o.optString("relocatedNewNickname", ""),
+                    headline = o.optString("headline", ""),
+                    act1Summary = o.optString("act1Summary", ""),
+                    act2Summary = o.optString("act2Summary", ""),
+                    act3Summary = o.optString("act3Summary", ""),
+                    gamblingAnomaly = o.optJSONObject("gamblingAnomaly")?.let { anomalyFromJson(it) },
+                    chosenHistory = chosenList,
+                    isSolemnProtocolActive = o.optBoolean("isSolemnProtocolActive", false)
+                )
+            }
+
+            CrisisDirectorState(
+                activeArc = activeArc,
+                isSolemnMedicalProtocolActive = root.optBoolean("isSolemnMedicalProtocolActive", false),
+                solemnProtocolHeadline = root.optString("solemnProtocolHeadline", "").takeIf { it.isNotBlank() },
+                solemnProtocolSeasonYear = root.optInt("solemnProtocolSeasonYear", 0),
+                solemnProtocolStartWeek = root.optInt("solemnProtocolStartWeek", 0),
+                congressionalExpansionPromiseCityId = root.optString("congressionalExpansionPromiseCityId", "").takeIf { it.isNotBlank() },
+                congressionalExpansionPromiseCityName = root.optString("congressionalExpansionPromiseCityName", "").takeIf { it.isNotBlank() },
+                heritageRetainedNameByCityId = heritageMap,
+                permanentlyBannedPlayerIds = bannedSet,
+                gamblingAnomalies = anoms,
+                completedArcYears = yearsMap,
+                resolvedLogs = logs,
+                lastHeadline = root.optString("lastHeadline", "Crisis Director desk monitoring integrity, broadcasts & locker rooms.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveEndOfCareerState(state: EndOfCareerState) {
+        val root = JSONObject().apply {
+            put("seasonsCompleted", state.seasonsCompleted)
+            put("startYear", state.startYear)
+            put("isFired", state.isFired)
+            put("isRetired", state.isRetired)
+            put("showSuccessorSelectionModal", state.showSuccessorSelectionModal)
+            state.firedOutcome?.let { f ->
+                put("firedOutcome", JSONObject().apply {
+                    put("reason", f.reason.name)
+                    put("headline", f.headline)
+                    put("detailSummary", f.detailSummary)
+                    put("seasonYear", f.seasonYear)
+                    put("triggerMetricLabel", f.triggerMetricLabel)
+                })
+            }
+            state.selectedSuccessor?.let { s ->
+                put("selectedSuccessor", JSONObject().apply {
+                    put("id", s.id)
+                    put("name", s.name)
+                    put("title", s.title)
+                    put("archetypeTag", s.archetypeTag)
+                    put("visionSummary", s.visionSummary)
+                    put("projectedValuationBoostPct", s.projectedValuationBoostPct)
+                    put("projectedIntegrityDelta", s.projectedIntegrityDelta)
+                    put("projectedUnionDelta", s.projectedUnionDelta)
+                    put("quote", s.quote)
+                })
+            }
+            state.activeLegacyPlaque?.let { p ->
+                put("activeLegacyPlaque", JSONObject().apply {
+                    put("id", p.id)
+                    put("commissionerName", p.commissionerName)
+                    put("leagueName", p.leagueName)
+                    put("sportType", p.sportType.name)
+                    put("seasonsCompleted", p.seasonsCompleted)
+                    put("startYear", p.startYear)
+                    put("endYear", p.endYear)
+                    put("legacyScore0To1000", p.legacyScore0To1000)
+                    put("legacyTierTitle", p.legacyTierTitle)
+                    put("gradeLetter", p.gradeLetter)
+                    put("successorName", p.successorName)
+                    put("successorTitle", p.successorTitle)
+                    put("championshipsAwarded", p.championshipsAwarded)
+                    put("peakValuationMillions", p.peakValuationMillions)
+                    put("crisesResolvedCount", p.crisesResolvedCount)
+                    put("longevityScore", p.longevityScore)
+                    put("valuationScore", p.valuationScore)
+                    put("integrityScore", p.integrityScore)
+                    put("stabilityScore", p.stabilityScore)
+                    put("inscribedAtTimestamp", p.inscribedAtTimestamp)
+                })
+            }
+        }
+        settingsPrefs.edit { putString("end_of_career_state_json", root.toString()) }
+    }
+
+    fun loadEndOfCareerState(): EndOfCareerState? {
+        val raw = settingsPrefs.getString("end_of_career_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val firedOutcome = root.optJSONObject("firedOutcome")?.let { f ->
+                val reason = runCatching { FiringConditionReason.valueOf(f.optString("reason")) }
+                    .getOrDefault(FiringConditionReason.CONFLICT_OF_INTEREST_BREACH)
+                FiredOutcome(
+                    reason = reason,
+                    headline = f.optString("headline", ""),
+                    detailSummary = f.optString("detailSummary", ""),
+                    seasonYear = f.optInt("seasonYear", 2026),
+                    triggerMetricLabel = f.optString("triggerMetricLabel", "")
+                )
+            }
+            val selectedSuccessor = root.optJSONObject("selectedSuccessor")?.let { s ->
+                SuccessorCandidate(
+                    id = s.optString("id", ""),
+                    name = s.optString("name", ""),
+                    title = s.optString("title", ""),
+                    archetypeTag = s.optString("archetypeTag", ""),
+                    visionSummary = s.optString("visionSummary", ""),
+                    projectedValuationBoostPct = s.optInt("projectedValuationBoostPct", 0),
+                    projectedIntegrityDelta = s.optInt("projectedIntegrityDelta", 0),
+                    projectedUnionDelta = s.optInt("projectedUnionDelta", 0),
+                    quote = s.optString("quote", "")
+                )
+            }
+            val plaque = root.optJSONObject("activeLegacyPlaque")?.let { p ->
+                LegacyScorePlaqueRecord(
+                    id = p.optString("id", ""),
+                    commissionerName = p.optString("commissionerName", ""),
+                    leagueName = p.optString("leagueName", ""),
+                    sportType = runCatching { SportType.valueOf(p.optString("sportType")) }.getOrDefault(SportType.BASKETBALL),
+                    seasonsCompleted = p.optInt("seasonsCompleted", 30),
+                    startYear = p.optInt("startYear", 2026),
+                    endYear = p.optInt("endYear", 2056),
+                    legacyScore0To1000 = p.optInt("legacyScore0To1000", 500),
+                    legacyTierTitle = p.optString("legacyTierTitle", ""),
+                    gradeLetter = p.optString("gradeLetter", "B"),
+                    successorName = p.optString("successorName", ""),
+                    successorTitle = p.optString("successorTitle", ""),
+                    championshipsAwarded = p.optInt("championshipsAwarded", 0),
+                    peakValuationMillions = p.optLong("peakValuationMillions", 420L),
+                    crisesResolvedCount = p.optInt("crisesResolvedCount", 0),
+                    longevityScore = p.optInt("longevityScore", 125),
+                    valuationScore = p.optInt("valuationScore", 125),
+                    integrityScore = p.optInt("integrityScore", 125),
+                    stabilityScore = p.optInt("stabilityScore", 125),
+                    inscribedAtTimestamp = p.optLong("inscribedAtTimestamp", 0L)
+                )
+            }
+            EndOfCareerState(
+                seasonsCompleted = root.optInt("seasonsCompleted", 0),
+                startYear = root.optInt("startYear", 2026),
+                isFired = root.optBoolean("isFired", false),
+                firedOutcome = firedOutcome,
+                isRetired = root.optBoolean("isRetired", false),
+                showSuccessorSelectionModal = root.optBoolean("showSuccessorSelectionModal", false),
+                selectedSuccessor = selectedSuccessor,
+                activeLegacyPlaque = plaque
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
+
 
 

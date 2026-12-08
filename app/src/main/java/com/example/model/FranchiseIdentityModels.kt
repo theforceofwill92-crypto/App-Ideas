@@ -11,30 +11,85 @@ data class FranchiseBrandColor(
 object FranchiseIdentityEngine {
 
     val brandColorPalette: List<FranchiseBrandColor> = listOf(
+        // Blues (12)
+        FranchiseBrandColor("color_midnight_navy", "Midnight Navy", 0xFF0F172AL),
+        FranchiseBrandColor("color_admiral_blue", "Admiral Blue", 0xFF172554L),
         FranchiseBrandColor("color_deep_royal", "Deep Royal", 0xFF1E3A8AL),
         FranchiseBrandColor("color_electric_blue", "Electric Blue", 0xFF2563EBL),
+        FranchiseBrandColor("color_sapphire_rush", "Sapphire Rush", 0xFF0369A1L),
         FranchiseBrandColor("color_pacific_blue", "Pacific Blue", 0xFF0284C7L),
+        FranchiseBrandColor("color_cerulean_sky", "Cerulean Sky", 0xFF0EA5E9L),
+        FranchiseBrandColor("color_powder_blue", "Powder Blue", 0xFF60A5FAL),
+        FranchiseBrandColor("color_glacier_blue", "Glacier Blue", 0xFF7DD3FCL),
         FranchiseBrandColor("color_cyan_pulse", "Cyan Pulse", 0xFF06B6D4L),
+        FranchiseBrandColor("color_arctic_aqua", "Arctic Aqua", 0xFF22D3EEL),
+        FranchiseBrandColor("color_periwinkle_storm", "Periwinkle Storm", 0xFF818CF8L),
+
+        // Greens (11)
+        FranchiseBrandColor("color_deep_evergreen", "Deep Evergreen", 0xFF064E3BL),
+        FranchiseBrandColor("color_miami_aqua", "Miami Aqua", 0xFF008080L),
         FranchiseBrandColor("color_harbor_teal", "Harbor Teal", 0xFF0D9488L),
         FranchiseBrandColor("color_emerald_green", "Emerald Green", 0xFF059669L),
         FranchiseBrandColor("color_forest_pine", "Forest Pine", 0xFF15803DL),
+        FranchiseBrandColor("color_kelly_green", "Kelly Green", 0xFF16A34AL),
+        FranchiseBrandColor("color_seafoam_jade", "Seafoam Jade", 0xFF34D399L),
+        FranchiseBrandColor("color_ice_mint", "Ice Mint", 0xFF5EEAD4L),
+        FranchiseBrandColor("color_olive_tactical", "Olive Tactical", 0xFF4D7C0FL),
         FranchiseBrandColor("color_volt_lime", "Volt Lime", 0xFF84CC16L),
+        FranchiseBrandColor("color_neon_chartreuse", "Neon Chartreuse", 0xFFA3E635L),
+
+        // Golds & Warm Ambers/Oranges (11)
+        FranchiseBrandColor("color_vintage_cream", "Vintage Cream", 0xFFFEF3C7L),
+        FranchiseBrandColor("color_canary_yellow", "Canary Yellow", 0xFFFDE047L),
         FranchiseBrandColor("color_championship_gold", "Championship Gold", 0xFFFACC15L),
+        FranchiseBrandColor("color_saffron_gold", "Saffron Gold", 0xFFEAB308L),
         FranchiseBrandColor("color_electric_amber", "Electric Amber", 0xFFF59E0BL),
         FranchiseBrandColor("color_vegas_bronze", "Vegas Bronze", 0xFFD97706L),
+        FranchiseBrandColor("color_burnished_gold", "Burnished Gold", 0xFFB45309L),
+        FranchiseBrandColor("color_tangerine_blast", "Tangerine Blast", 0xFFFB923CL),
         FranchiseBrandColor("color_blazing_orange", "Blazing Orange", 0xFFEA580CL),
-        FranchiseBrandColor("color_crimson_red", "Crimson Red", 0xFFDC2626L),
+        FranchiseBrandColor("color_burnt_orange", "Burnt Orange", 0xFFC2410CL),
+        FranchiseBrandColor("color_terracotta_clay", "Terracotta Clay", 0xFF9A3412L),
+
+        // Reds (6)
+        FranchiseBrandColor("color_oxblood_maroon", "Oxblood Maroon", 0xFF4C0519L),
         FranchiseBrandColor("color_burgundy_wine", "Burgundy Wine", 0xFF991B1BL),
+        FranchiseBrandColor("color_cardinal_red", "Cardinal Red", 0xFFB91C1CL),
+        FranchiseBrandColor("color_crimson_red", "Crimson Red", 0xFFDC2626L),
+        FranchiseBrandColor("color_flame_vermilion", "Flame Vermilion", 0xFFEF4444L),
         FranchiseBrandColor("color_scarlet_rose", "Scarlet Rose", 0xFFE11D48L),
+
+        // Pinks (7)
+        FranchiseBrandColor("color_sunset_coral", "Sunset Coral", 0xFFFB7185L),
+        FranchiseBrandColor("color_cherry_blush", "Cherry Blush", 0xFFF472B6L),
         FranchiseBrandColor("color_miami_pink", "Miami Pink", 0xFFEC4899L),
-        FranchiseBrandColor("color_violet_neon", "Violet Neon", 0xFF7C3AEDL),
-        FranchiseBrandColor("color_indigo_surge", "Indigo Surge", 0xFF4F46E5L),
+        FranchiseBrandColor("color_magenta_flare", "Magenta Flare", 0xFFDB2777L),
+        FranchiseBrandColor("color_raspberry_plum", "Raspberry Plum", 0xFF9D174DL),
+        FranchiseBrandColor("color_hot_fuchsia", "Hot Fuchsia", 0xFFD946EFL),
+        FranchiseBrandColor("color_orchid_pink", "Orchid Pink", 0xFFF0ABFCL),
+
+        // Purples (8)
+        FranchiseBrandColor("color_deep_plum", "Deep Plum", 0xFF3B0764L),
         FranchiseBrandColor("color_imperial_purple", "Imperial Purple", 0xFF581C87L),
+        FranchiseBrandColor("color_ultraviolet_blue", "Ultraviolet Blue", 0xFF3730A3L),
+        FranchiseBrandColor("color_indigo_surge", "Indigo Surge", 0xFF4F46E5L),
+        FranchiseBrandColor("color_violet_neon", "Violet Neon", 0xFF7C3AEDL),
+        FranchiseBrandColor("color_majestic_violet", "Majestic Violet", 0xFF8B5CF6L),
+        FranchiseBrandColor("color_royal_amethyst", "Royal Amethyst", 0xFF9333EAL),
+        FranchiseBrandColor("color_electric_lavender", "Electric Lavender", 0xFFC084FCL),
+
+        // Metallic Neutrals (11)
+        FranchiseBrandColor("color_espresso_umber", "Espresso Umber", 0xFF451A03L),
+        FranchiseBrandColor("color_saddle_brown", "Saddle Brown", 0xFF713F12L),
         FranchiseBrandColor("color_heritage_copper", "Heritage Copper", 0xFF78350FL),
-        FranchiseBrandColor("color_midnight_navy", "Midnight Navy", 0xFF0F172AL),
+        FranchiseBrandColor("color_sandstone_tan", "Sandstone Tan", 0xFFD6B48AL),
         FranchiseBrandColor("color_onyx_black", "Onyx Black", 0xFF111827L),
+        FranchiseBrandColor("color_charcoal_iron", "Charcoal Iron", 0xFF334155L),
+        FranchiseBrandColor("color_graphite_smoke", "Graphite Smoke", 0xFF475569L),
         FranchiseBrandColor("color_steel_slate", "Steel Slate", 0xFF64748BL),
-        FranchiseBrandColor("color_frost_white", "Frost White", 0xFFF8FAFC)
+        FranchiseBrandColor("color_champagne_pewter", "Champagne Pewter", 0xFFA8A29EL),
+        FranchiseBrandColor("color_platinum_silver", "Platinum Silver", 0xFFCBD5E1L),
+        FranchiseBrandColor("color_frost_white", "Frost White", 0xFFF8FAFCL)
     )
 
     private val cityThemedNicknames: Map<String, List<String>> = mapOf(

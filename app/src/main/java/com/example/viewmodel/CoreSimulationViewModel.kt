@@ -374,7 +374,7 @@ class CoreSimulationViewModel : ViewModel() {
             tvPayoutDeductionMillions = tvPayoutDeductionMillions,
             merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct
         )
-        val newCash = (state.cashReservesMillions + breakdown.netCashFlowMillions).coerceAtLeast(0L)
+        val newCash = (state.cashReservesMillions + breakdown.netCashFlowMillions).coerceAtLeast(-500L)
         val newValuation = (state.leagueValuationMillions + breakdown.valuationDeltaMillions).coerceAtLeast(100L)
         return breakdown.copy(
             snapshot = breakdown.snapshot.copy(
@@ -1221,7 +1221,7 @@ class CoreSimulationViewModel : ViewModel() {
             week >= regWeeks -> SeasonPhase.OFF_SEASON
             else -> SeasonPhase.REGULAR_SEASON
         }
-        val newCash = (state.cashReservesMillions - 5L).coerceAtLeast(0L)
+        val newCash = (state.cashReservesMillions - 5L).coerceAtLeast(-500L)
         val newValuation = (state.leagueValuationMillions - 8L).coerceAtLeast(100L)
         val hitFranchises = state.franchises.map { team ->
             team.copy(
@@ -1565,7 +1565,7 @@ class CoreSimulationViewModel : ViewModel() {
             else -> SeasonPhase.REGULAR_SEASON
         }
 
-        val newCash = (state.cashReservesMillions + revenueBreakdown.netCashFlowMillions).coerceAtLeast(0L)
+        val newCash = (state.cashReservesMillions + revenueBreakdown.netCashFlowMillions).coerceAtLeast(-500L)
         val newValuation = (state.leagueValuationMillions + revenueBreakdown.valuationDeltaMillions).coerceAtLeast(100L)
         val updatedSnapshots = (state.financialSnapshots + revenueBreakdown.snapshot).takeLast(24)
         val newsMessage = "Week $week action concluded. Highlights: ${playedMatches.firstOrNull()?.highlightStory ?: ""}"
@@ -1879,8 +1879,8 @@ class CoreSimulationViewModel : ViewModel() {
         resultState = resultState.copy(
             franchises = officiatingEval.updatedFranchises,
             officiatingState = officiatingEval.updatedState,
-            leagueIntegrityScore = (resultState.leagueIntegrityScore + officiatingEval.integrityDelta).coerceIn(20, 100),
-            cashReservesMillions = (resultState.cashReservesMillions - officiatingEval.weeklyTechOpsCostMillions).coerceAtLeast(0L)
+            leagueIntegrityScore = (resultState.leagueIntegrityScore + officiatingEval.integrityDelta).coerceIn(0, 100),
+            cashReservesMillions = (resultState.cashReservesMillions - officiatingEval.weeklyTechOpsCostMillions).coerceAtLeast(-500L)
         )
         officiatingEval.newIncidents.firstOrNull {
             it.severity == BlownCallSeverity.HIGH_PROFILE || it.severity == BlownCallSeverity.PLAYOFF_SCANDAL
@@ -2294,7 +2294,7 @@ class CoreSimulationViewModel : ViewModel() {
             }
         }
 
-        val postReceivershipCash = (resultState.cashReservesMillions - receivershipTick.weeklyCashLossMillions).coerceAtLeast(0L)
+        val postReceivershipCash = (resultState.cashReservesMillions - receivershipTick.weeklyCashLossMillions).coerceAtLeast(-500L)
         val (postTribunalReceivershipState, tribunalHeadline) = LeagueReceivershipEngine.evaluateTribunalTriggerIfNeeded(
             state = nextReceivershipState,
             franchises = postTickReceivershipFranchises,
@@ -2422,7 +2422,7 @@ class CoreSimulationViewModel : ViewModel() {
             annualRandomEventState = annualEval.updatedAnnualState,
             prDamageControlState = nextPrControlState,
             internationalOperationsState = afterBorderOps,
-            leagueIntegrityScore = (resultState.leagueIntegrityScore + scandalIntegrityDelta).coerceIn(10, 100),
+            leagueIntegrityScore = (resultState.leagueIntegrityScore + scandalIntegrityDelta).coerceIn(0, 100),
             ownerApprovalRating = nextOwnerApproval,
             smallMarketApproval = factionApprovals.smallMarketApproval,
             bigMarketApproval = factionApprovals.bigMarketApproval
@@ -4261,10 +4261,18 @@ class CoreSimulationViewModel : ViewModel() {
             capProjection.nextSalaryCapMillions
         }
         val permanentUnionCeiling = (100 - state.endorsementCrisis.permanentUnionHappinessPenalty).coerceIn(10, 100)
+        val finishedWasLockout = state.unionAgreement.isLockoutActive ||
+            state.unionAgreement.lockoutWeeksLost >= state.ruleBook.regularSeasonWeeks
+        val nextConsecutiveLockouts = if (finishedWasLockout) {
+            state.unionAgreement.consecutiveLockoutSeasons + 1
+        } else {
+            0
+        }
         val rolledUnionAgreement = state.unionAgreement.copy(
             cbaYearsRemaining = decrementedCbaYears,
             salaryCapMillions = nextCapAfterCrises,
-            unionSatisfaction = state.unionAgreement.unionSatisfaction.coerceIn(10, permanentUnionCeiling)
+            unionSatisfaction = state.unionAgreement.unionSatisfaction.coerceIn(10, permanentUnionCeiling),
+            consecutiveLockoutSeasons = nextConsecutiveLockouts
         )
         val rolledRsnCrisis = state.rsnCrisis.copy(
             annualRevenueAdjustmentMillions = 0L,
@@ -4590,7 +4598,7 @@ class CoreSimulationViewModel : ViewModel() {
             unionAgreement = rolledUnionAgreement,
             officiatingState = rolledOfficiatingState,
             leagueValuationMillions = state.leagueValuationMillions + offSeasonFacilityTick.totalLeagueValuationGainMillions + facilityAppreciationDelta,
-            leagueIntegrityScore = (state.leagueIntegrityScore - stadiumRolloverCheck.totalLeaguePrDrain).coerceIn(20, 100),
+            leagueIntegrityScore = (state.leagueIntegrityScore - stadiumRolloverCheck.totalLeaguePrDrain).coerceIn(0, 100),
             activeBroadcast = newBroadcastDeal,
             currentWeekMatches = initialMatches,
             playoffMatches = emptyList(),
@@ -4647,12 +4655,12 @@ class CoreSimulationViewModel : ViewModel() {
                 response = autoChoice
             )
             preTriggerState.copy(
-                cashReservesMillions = (preTriggerState.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(0L),
+                cashReservesMillions = (preTriggerState.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(-500L),
                 leagueValuationMillions = (preTriggerState.leagueValuationMillions + outcome.valuationDeltaMillions).coerceAtLeast(100L),
                 totalLeagueFanbaseMillions = ((preTriggerState.totalLeagueFanbaseMillions + outcome.fanbaseDeltaMillions) * 100.0)
                     .let { kotlin.math.round(it) / 100.0 }
                     .coerceAtLeast(1.0),
-                ownerApprovalRating = (preTriggerState.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(20, 100),
+                ownerApprovalRating = (preTriggerState.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(0, 100),
                 unionAgreement = preTriggerState.unionAgreement.copy(
                     unionSatisfaction = (preTriggerState.unionAgreement.unionSatisfaction + outcome.unionSatisfactionDelta).coerceIn(10, 100),
                     strikeRisk = (preTriggerState.unionAgreement.strikeRisk + outcome.strikeRiskDelta).coerceIn(0, 95)
@@ -4662,7 +4670,7 @@ class CoreSimulationViewModel : ViewModel() {
                         fanMorale = (team.fanMorale + outcome.fanMoraleDelta).coerceIn(20, 99),
                         fanLoyalty = (team.fanLoyalty + outcome.fanLoyaltyDelta).coerceIn(15, 100),
                         ownership = team.ownership.copy(
-                            ownerApproval = (team.ownership.ownerApproval + outcome.ownerApprovalDelta).coerceIn(20, 100)
+                            ownerApproval = (team.ownership.ownerApproval + outcome.ownerApprovalDelta).coerceIn(0, 100)
                         )
                     )
                 },
@@ -4730,12 +4738,39 @@ class CoreSimulationViewModel : ViewModel() {
                 recentNews = (rolloverMilestoneHeadlines + s.recentNews).take(20)
             )
         }
+        val rolledCrisisDirector = preTrendFinalState.crisisDirectorState.let { cd ->
+            if (cd.activeArc?.isSolemnProtocolActive == true) cd
+            else cd.copy(
+                isSolemnMedicalProtocolActive = false,
+                solemnProtocolHeadline = null
+            )
+        }
+        val incrementedSeasonsCompleted = preTrendFinalState.endOfCareerState.seasonsCompleted + 1
+        val seasonalFired = EndOfCareerEngine.evaluateSeasonalFiringConditions(
+            leagueName = preTrendFinalState.leagueName,
+            seasonYear = preTrendFinalState.currentYear,
+            ownerApprovalRating = preTrendFinalState.ownerApprovalRating,
+            cashReservesMillions = preTrendFinalState.cashReservesMillions,
+            unionAgreement = preTrendFinalState.unionAgreement,
+            receivershipState = preTrendFinalState.receivershipState,
+            franchises = preTrendFinalState.franchises,
+            leagueIntegrityScore = preTrendFinalState.leagueIntegrityScore
+        )
+        val rolledEndOfCareer = preTrendFinalState.endOfCareerState.copy(
+            seasonsCompleted = incrementedSeasonsCompleted,
+            isFired = preTrendFinalState.endOfCareerState.isFired || seasonalFired != null,
+            firedOutcome = preTrendFinalState.endOfCareerState.firedOutcome ?: seasonalFired
+        )
         val updatedTrends = appendDashboardTrendPoint(
             state = preTrendFinalState,
             periodLabel = "Y${nextYear % 100} W1",
             eventTag = "rollover_$nextYear"
         )
-        val finalState = preTrendFinalState.copy(dashboardTrends = updatedTrends)
+        val finalState = preTrendFinalState.copy(
+            crisisDirectorState = rolledCrisisDirector,
+            endOfCareerState = rolledEndOfCareer,
+            dashboardTrends = updatedTrends
+        )
 
         syncFromLeagueState(finalState)
         _seasonProgressionEvents.tryEmit(SeasonProgressionEvent.NewSeasonInaugurated(nextYear, finalState.unionAgreement.cbaYearsRemaining))

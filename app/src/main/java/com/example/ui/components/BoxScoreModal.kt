@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Stadium
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.BoxScorePlayerStat
+import com.example.model.GamblingBoxScoreAnomaly
 import com.example.model.GameBoxScore
 import com.example.model.GameMatch
 import com.example.model.PeriodLineScore
@@ -50,6 +52,7 @@ private data class BoxStatColumnDef(
 fun BoxScoreModal(
     match: GameMatch,
     boxScore: GameBoxScore,
+    anomaly: GamblingBoxScoreAnomaly? = null,
     onPlayerClick: (playerId: String, playerName: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
@@ -251,6 +254,51 @@ fun BoxScoreModal(
                     }
                 }
 
+                if (anomaly != null) {
+                    Surface(
+                        color = CrimsonAlert.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.4.dp, CrimsonAlert.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("banner_box_score_anomaly")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Integrity Box-Score Anomaly",
+                                    tint = CrimsonAlert,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "FORENSIC ANOMALY: ${anomaly.anomalyTypeLabel.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = CrimsonAlert
+                                )
+                            }
+                            Text(
+                                text = "${anomaly.suspectPlayerName} (${anomaly.suspectTeamName}) • ${anomaly.periodWindowLabel} • ${anomaly.marketSignalLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = anomaly.flaggedMetricSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AmberWarning
+                            )
+                        }
+                    }
+                }
+
                 // Game MVP Badge (Clickable to view Player Career)
                 Surface(
                     color = GoldPrimary.copy(alpha = 0.14f),
@@ -358,6 +406,7 @@ fun BoxScoreModal(
                     players = activePlayers,
                     columns = columns,
                     teamFinalScore = activeTeamScore,
+                    suspectPlayerId = anomaly?.suspectPlayerId,
                     scrollState = statsScrollState,
                     onPlayerClick = onPlayerClick
                 )
@@ -482,6 +531,7 @@ private fun StickyPlayerBoxScoreTable(
     players: List<BoxScorePlayerStat>,
     columns: List<BoxStatColumnDef>,
     teamFinalScore: Int,
+    suspectPlayerId: String? = null,
     scrollState: androidx.compose.foundation.ScrollState,
     onPlayerClick: (playerId: String, playerName: String) -> Unit
 ) {
@@ -521,13 +571,17 @@ private fun StickyPlayerBoxScoreTable(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
             players.forEachIndexed { idx, player ->
+                val isSuspect = suspectPlayerId != null && player.playerId == suspectPlayerId
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(rowHeight)
                         .background(
-                            if (idx % 2 == 0) MaterialTheme.colorScheme.surface
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            when {
+                                isSuspect -> CrimsonAlert.copy(alpha = 0.16f)
+                                idx % 2 == 0 -> MaterialTheme.colorScheme.surface
+                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            }
                         )
                         .clickable { onPlayerClick(player.playerId, player.playerName) }
                         .padding(horizontal = 10.dp)
@@ -535,12 +589,12 @@ private fun StickyPlayerBoxScoreTable(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = player.playerName,
+                        text = if (isSuspect) "⚠ ${player.playerName}" else player.playerName,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = CyanAccent
+                        color = if (isSuspect) CrimsonAlert else CyanAccent
                     )
                     Text(
                         text = "${player.position} • ${player.usageRatePct}% USG",

@@ -180,11 +180,11 @@ fun FranchiseIdentityCustomizer(
                 )
             }
 
-            // 24 Distinct Color Options (4 rows x 6 swatches)
+            // 66 Distinct Color Options (11 rows x 6 swatches)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("grid_franchise_24_colors"),
+                    .testTag("grid_franchise_66_colors"),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 palette.chunked(6).forEachIndexed { rowIdx, rowColors ->

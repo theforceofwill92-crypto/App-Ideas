@@ -175,6 +175,95 @@ fun JobSecurityLegacyScreen(
                         item(key = "meters_header") {
                             DualSecurityAndLegacyCards(secState = secState)
                         }
+                        item(key = "retirement_dynasty_exit") {
+                            val eoc = uiState.endOfCareerState
+                            val canRetire = eoc.canAnnounceRetirement
+                            val plaqueAccent = if (canRetire) GoldPrimary else MaterialTheme.colorScheme.outline
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("card_retirement_status"),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (canRetire) GoldPrimary.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surface
+                                ),
+                                border = BorderStroke(1.2.dp, plaqueAccent.copy(alpha = if (canRetire) 0.85f else 0.35f)),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "TENURE & RETIREMENT STATUS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (canRetire) GoldPrimary else CyanAccent
+                                        )
+                                        Surface(
+                                            color = (if (canRetire) EmeraldAccent else GoldPrimary).copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "${eoc.seasonsCompleted} / ${EndOfCareerEngine.RETIREMENT_MIN_SEASONS} Seasons",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (canRetire) EmeraldAccent else GoldPrimary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (canRetire) {
+                                            "Retirement unlocked! Convene the 3-Candidate Successor Selection protocol and engrave your 0–1000 Legacy Score Plaque."
+                                        } else {
+                                            "Complete ${eoc.seasonsUntilRetirement} more season(s) (${EndOfCareerEngine.RETIREMENT_MIN_SEASONS} total) to unlock ceremonial Retirement & Successor Selection."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(
+                                        onClick = { viewModel.announceRetirement() },
+                                        enabled = canRetire,
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("btn_announce_retirement")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = Color.Black,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (canRetire) "Announce Retirement" else "Announce Retirement (Unlocks at 30 Seasons)",
+                                            color = Color.Black,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                    }
+                                    if (eoc.isRetired) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.reopenLatestLegacyPlaque() },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("btn_view_saved_plaque")
+                                        ) {
+                                            Text("View Engraved Legacy Plaque", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (secState.latestBreakdown.activeRiskAlerts.isNotEmpty()) {
                             item(key = "risk_alerts") {
                                 RiskAlertsCard(alerts = secState.latestBreakdown.activeRiskAlerts)
@@ -356,15 +445,19 @@ fun JobSecurityLegacyStripCard(
                 }
 
                 Surface(
-                    color = (if (pendingBadge) GoldPrimary else legColor).copy(alpha = 0.16f),
+                    color = (if (pendingBadge || uiState.endOfCareerState.canAnnounceRetirement) GoldPrimary else legColor).copy(alpha = 0.16f),
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = if (pendingBadge) "REVIEW DUE" else secState.legacyTier.title.uppercase(),
+                        text = when {
+                            uiState.endOfCareerState.canAnnounceRetirement -> "RETIRE READY"
+                            pendingBadge -> "REVIEW DUE"
+                            else -> secState.legacyTier.title.uppercase()
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Black,
                         fontSize = 10.sp,
-                        color = if (pendingBadge) GoldPrimary else legColor,
+                        color = if (pendingBadge || uiState.endOfCareerState.canAnnounceRetirement) GoldPrimary else legColor,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }

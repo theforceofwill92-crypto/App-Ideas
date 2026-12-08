@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.HallOfCommissionersEntry
+import com.example.model.LegacyScorePlaqueRecord
 import com.example.ui.theme.*
 
 @Composable
@@ -33,7 +34,8 @@ fun HallOfCommissionersModal(
     activeLeagueName: String,
     onSaveCurrentRun: () -> Unit,
     onDeleteRun: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    legacyPlaques: List<LegacyScorePlaqueRecord> = emptyList()
 ) {
     var savedToast by remember { mutableStateOf(false) }
 
@@ -85,7 +87,7 @@ fun HallOfCommissionersModal(
                                     color = GoldPrimary
                                 )
                                 Text(
-                                    text = "Saved Past Runs & Legacy Archives (${entries.size})",
+                                    text = "Saved Past Runs (${entries.size}) • Legacy Plaques (${legacyPlaques.size})",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -170,7 +172,7 @@ fun HallOfCommissionersModal(
                         }
                     }
 
-                    if (entries.isEmpty()) {
+                    if (entries.isEmpty() && legacyPlaques.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -194,7 +196,7 @@ fun HallOfCommissionersModal(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Tap 'Save Run' above or finish a tenure / start a new league to enshrine your commissioner history here.",
+                                    text = "Tap 'Save Run' above or retire after 30+ seasons to enshrine your commissioner history & 0–1000 Legacy Plaques here.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -208,6 +210,63 @@ fun HallOfCommissionersModal(
                             contentPadding = PaddingValues(bottom = 16.dp, top = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            if (legacyPlaques.isNotEmpty()) {
+                                item(key = "header_legacy_plaques") {
+                                    Text(
+                                        text = "RETIREMENT LEGACY PLAQUES (0–1000)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = GoldPrimary,
+                                        letterSpacing = 0.8.sp
+                                    )
+                                }
+                                items(legacyPlaques, key = { "plaque_${it.id}" }) { plaque ->
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.2.dp, GoldPrimary, RoundedCornerShape(14.dp))
+                                            .testTag("card_saved_legacy_plaque_${plaque.id}"),
+                                        colors = CardDefaults.cardColors(containerColor = GoldPrimary.copy(alpha = 0.1f)),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${plaque.commissionerName} • ${plaque.leagueName}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = GoldPrimary,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Surface(
+                                                    color = GoldPrimary,
+                                                    shape = RoundedCornerShape(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${plaque.legacyScore0To1000}/1000 (${plaque.gradeLetter})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = Color.Black,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${plaque.legacyTierTitle} • ${plaque.seasonsCompleted} Seasons (${plaque.startYear}–${plaque.endYear}) • Successor: ${plaque.successorName}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             items(entries, key = { it.id }) { entry ->
                                 val statusColor = when {
                                     entry.outcomeStatus.contains("Fired", ignoreCase = true) -> CrimsonAlert

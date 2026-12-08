@@ -858,7 +858,7 @@ fun LeagueRulesScreen(
                                             }
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
-                                                text = if (teamsInConf.isNotEmpty()) "${String.format("%.1f", avgOvr)} OVR" else "Open",
+                                                text = if (teamsInConf.isNotEmpty()) "${String.format(java.util.Locale.US, "%.1f", avgOvr)} OVR" else "Open",
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Black,
                                                 color = MaterialTheme.colorScheme.onSurface
@@ -890,7 +890,7 @@ fun LeagueRulesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Inter-Conference Parity Delta: ${String.format("%.1f", parityDelta)} OVR (${if (parityDelta <= 2.5) "Optimal Balance" else "Moderate Imbalance"})",
+                            text = "Inter-Conference Parity Delta: ${String.format(java.util.Locale.US, "%.1f", parityDelta)} OVR (${if (parityDelta <= 2.5) "Optimal Balance" else "Moderate Imbalance"})",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = if (parityDelta <= 2.5) EmeraldAccent else NeonAmber,
@@ -1872,7 +1872,7 @@ fun RealignmentWorkbenchDialog(
                                 ) {
                                     Text("ACTIVE CONFERENCES (${activeConferences.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = "Parity Delta: ${String.format("%.1f", parityDelta)} OVR",
+                                        text = "Parity Delta: ${String.format(java.util.Locale.US, "%.1f", parityDelta)} OVR",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Black,
                                         color = if (parityDelta <= 2.5) EmeraldAccent else NeonAmber
@@ -1892,7 +1892,7 @@ fun RealignmentWorkbenchDialog(
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Text(conf.shortCode, style = MaterialTheme.typography.labelSmall, color = confColor, fontWeight = FontWeight.Bold)
-                                                Text(if (count > 0) "${String.format("%.1f", avgOvr)}" else "-", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black)
+                                                Text(if (count > 0) String.format(java.util.Locale.US, "%.1f", avgOvr) else "-", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black)
                                                 Text("$count teams", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
@@ -3367,7 +3367,7 @@ fun PlayoffRulesWorkbenchDialog(
                                                         fontWeight = FontWeight.Bold
                                                     )
                                                     Text(
-                                                        text = "${seedInfo.franchise.wins}-${seedInfo.franchise.losses} • ${String.format("%.3f", seedInfo.franchise.winPct)} • ${seedInfo.franchise.alignmentLabel}",
+                                                        text = "${seedInfo.franchise.wins}-${seedInfo.franchise.losses} • ${String.format(java.util.Locale.US, "%.3f", seedInfo.franchise.winPct)} • ${seedInfo.franchise.alignmentLabel}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         fontSize = 10.sp

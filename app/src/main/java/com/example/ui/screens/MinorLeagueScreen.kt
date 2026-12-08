@@ -186,7 +186,7 @@ fun MinorLeagueScreen(
                             )
                             MinorMetricChip(
                                 label = "CIRCUIT REV",
-                                value = "$${String.format("%.1f", minorState.totalCircuitRevenueMillions)}M",
+                                value = "$${String.format(java.util.Locale.US, "%.1f", minorState.totalCircuitRevenueMillions)}M",
                                 accent = EmeraldAccent,
                                 modifier = Modifier.weight(1f)
                             )
@@ -438,7 +438,7 @@ fun MinorLeagueScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${prospect.archetype} • Age ${prospect.age} • \$${String.format("%.2f", prospect.salaryMillions)}M two-way",
+                                            text = "${prospect.archetype} • Age ${prospect.age} • \$${String.format(java.util.Locale.US, "%.2f", prospect.salaryMillions)}M two-way",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -645,7 +645,7 @@ fun MinorLeagueScreen(
                                         color = GoldPrimary
                                     )
                                     Text(
-                                        text = "Defeated ${archive.runnerUpAffiliateName} • ${archive.affiliatesCount} clubs (${archive.playoffFieldSize}-team playoffs) • Rev \$${String.format("%.1f", archive.circuitRevenueMillions)}M",
+                                        text = "Defeated ${archive.runnerUpAffiliateName} • ${archive.affiliatesCount} clubs (${archive.playoffFieldSize}-team playoffs) • Rev \$${String.format(java.util.Locale.US, "%.1f", archive.circuitRevenueMillions)}M",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -918,7 +918,7 @@ private fun MinorMarketCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${affiliate.marketTierLabel} • Pop ${affiliate.populationMillions}M • ${String.format("%,d", affiliate.arenaCapacity)} seats",
+                        text = "${affiliate.marketTierLabel} • Pop ${affiliate.populationMillions}M • ${String.format(java.util.Locale.US, "%,d", affiliate.arenaCapacity)} seats",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -947,7 +947,7 @@ private fun MinorMarketCard(
                         color = GoldPrimary
                     )
                     Text(
-                        text = "Avg Gate: ${String.format("%,d", affiliate.finances.avgAttendancePerGame)}/gm • Appetite ${affiliate.marketAppetite}/100",
+                        text = "Avg Gate: ${String.format(java.util.Locale.US, "%,d", affiliate.finances.avgAttendancePerGame)}/gm • Appetite ${affiliate.marketAppetite}/100",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1000,19 +1000,19 @@ private fun MinorCircuitFinancesSummaryCard(minorState: MinorLeagueState) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MinorMetricChip(
                     label = "REVENUE",
-                    value = "\$${String.format("%.2f", minorState.totalCircuitRevenueMillions)}M",
+                    value = "\$${String.format(java.util.Locale.US, "%.2f", minorState.totalCircuitRevenueMillions)}M",
                     accent = EmeraldAccent,
                     modifier = Modifier.weight(1f)
                 )
                 MinorMetricChip(
                     label = "EXPENSES",
-                    value = "\$${String.format("%.2f", minorState.totalCircuitExpensesMillions)}M",
+                    value = "\$${String.format(java.util.Locale.US, "%.2f", minorState.totalCircuitExpensesMillions)}M",
                     accent = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
                 MinorMetricChip(
                     label = "NET P&L",
-                    value = "${if (net >= 0) "+" else ""}\$${String.format("%.2f", net)}M",
+                    value = "${if (net >= 0) "+" else ""}\$${String.format(java.util.Locale.US, "%.2f", net)}M",
                     accent = netColor,
                     modifier = Modifier.weight(1f)
                 )
@@ -1039,20 +1039,20 @@ private fun MinorAffiliateFinanceCard(affiliate: MinorLeagueAffiliate) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${if (net >= 0) "+" else ""}\$${String.format("%.2f", net)}M Net",
+                    text = "${if (net >= 0) "+" else ""}\$${String.format(java.util.Locale.US, "%.2f", net)}M Net",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Black,
                     color = netColor
                 )
             }
             Text(
-                text = "Gate \$${String.format("%.2f", f.ticketRevenueMillions)}M • Sponsors \$${String.format("%.2f", f.localSponsorMillions)}M • Stream \$${String.format("%.2f", f.streamingRevenueMillions)}M • Stipend \$${String.format("%.2f", f.parentSubsidyMillions)}M",
+                text = "Gate \$${String.format(java.util.Locale.US, "%.2f", f.ticketRevenueMillions)}M • Sponsors \$${String.format(java.util.Locale.US, "%.2f", f.localSponsorMillions)}M • Stream \$${String.format(java.util.Locale.US, "%.2f", f.streamingRevenueMillions)}M • Stipend \$${String.format(java.util.Locale.US, "%.2f", f.parentSubsidyMillions)}M",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp
             )
             Text(
-                text = "Payroll & Ops: \$${String.format("%.2f", f.totalExpensesMillions)}M • Valuation: \$${String.format("%.1f", f.affiliateValuationMillions)}M",
+                text = "Payroll & Ops: \$${String.format(java.util.Locale.US, "%.2f", f.totalExpensesMillions)}M • Valuation: \$${String.format(java.util.Locale.US, "%.1f", f.affiliateValuationMillions)}M",
                 style = MaterialTheme.typography.labelSmall,
                 color = CyanAccent
             )
@@ -1077,7 +1077,7 @@ private fun MinorMatchResultCard(match: MinorLeagueMatch) {
                 )
                 if (match.isPlayed) {
                     Text(
-                        text = "${String.format("%,d", match.attendance)} fans",
+                        text = "${String.format(java.util.Locale.US, "%,d", match.attendance)} fans",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

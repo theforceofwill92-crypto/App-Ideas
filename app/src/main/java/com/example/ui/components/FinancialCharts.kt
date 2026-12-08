@@ -97,7 +97,7 @@ fun RechartsAreaChart(
                 val currentSnapshot = selectedIndex?.let { data.getOrNull(it) } ?: data.last()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "\$${String.format("%.1f", currentSnapshot.cashReserves)}M",
+                        text = "\$${String.format(java.util.Locale.US, "%.1f", currentSnapshot.cashReserves)}M",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Black,
                         color = MaterialTheme.colorScheme.onSurface
@@ -121,7 +121,7 @@ fun RechartsAreaChart(
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Text(
-                                text = "${if (isPositive) "+" else ""}\$${String.format("%.1f", diff)}M/wk",
+                                text = "${if (isPositive) "+" else ""}\$${String.format(java.util.Locale.US, "%.1f", diff)}M/wk",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isPositive) EmeraldAccent else CrimsonAlert
@@ -321,13 +321,13 @@ fun RechartsAreaChart(
                             color = primaryColor
                         )
                         Text(
-                            text = "Revenue: +\$${String.format("%.1f", item.totalRevenue)}M • Expense: -\$${String.format("%.1f", item.totalExpenses)}M",
+                            text = "Revenue: +\$${String.format(java.util.Locale.US, "%.1f", item.totalRevenue)}M • Expense: -\$${String.format(java.util.Locale.US, "%.1f", item.totalExpenses)}M",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Text(
-                        text = "Net: ${if (item.netCashFlow >= 0) "+" else ""}\$${String.format("%.1f", item.netCashFlow)}M",
+                        text = "Net: ${if (item.netCashFlow >= 0) "+" else ""}\$${String.format(java.util.Locale.US, "%.1f", item.netCashFlow)}M",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Black,
                         color = if (item.netCashFlow >= 0) EmeraldAccent else CrimsonAlert
@@ -508,13 +508,13 @@ fun RechartsBarChart(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${item.periodLabel}: +\$${String.format("%.1f", item.totalRevenue)}M Rev | -\$${String.format("%.1f", item.totalExpenses)}M Exp",
+                        text = "${item.periodLabel}: +\$${String.format(java.util.Locale.US, "%.1f", item.totalRevenue)}M Rev | -\$${String.format(java.util.Locale.US, "%.1f", item.totalExpenses)}M Exp",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${if (item.netCashFlow >= 0) "Profit +" else "Loss "}\$${String.format("%.1f", item.netCashFlow)}M",
+                        text = "${if (item.netCashFlow >= 0) "Profit +" else "Loss "}\$${String.format(java.util.Locale.US, "%.1f", item.netCashFlow)}M",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Black,
                         color = if (item.netCashFlow >= 0) EmeraldAccent else CrimsonAlert
@@ -619,7 +619,7 @@ fun RechartsDonutChart(
                     // Center text in cutout hole
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = centerValue ?: "\$${String.format("%.0f", total)}M",
+                            text = centerValue ?: "\$${String.format(java.util.Locale.US, "%.0f", total)}M",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onSurface
@@ -669,7 +669,7 @@ fun RechartsDonutChart(
                                 )
                             }
                             Text(
-                                text = "$pct% (\$${String.format("%.0f", slice.value)}M)",
+                                text = "$pct% (\$${String.format(java.util.Locale.US, "%.0f", slice.value)}M)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = slice.color
@@ -860,7 +860,7 @@ fun RechartsDualTrendLineChart(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "$growthSign${String.format("%.1f", activePoint.financialGrowthPct)}% • \$${activePoint.leagueValuationMillions}M",
+                                text = "$growthSign${String.format(java.util.Locale.US, "%.1f", activePoint.financialGrowthPct)}% • \$${activePoint.leagueValuationMillions}M",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Black,
                                 color = if (showFinanceSeries) activeFinanceColor else TextMuted,
@@ -1263,7 +1263,7 @@ fun RechartsExecutiveTrendsChart(
                 )
                 ExecutiveSeriesTogglePill(
                     label = "TV Rating",
-                    value = String.format("%.1f", activePoint.tvBroadcastRating),
+                    value = String.format(java.util.Locale.US, "%.1f", activePoint.tvBroadcastRating),
                     color = tvRatingColor,
                     active = showTvRatings,
                     onClick = {
@@ -1498,7 +1498,7 @@ fun RechartsExecutiveTrendsChart(
                         color = revenueColor
                     )
                     Text(
-                        text = "TV ${String.format("%.1f", activePoint.tvBroadcastRating)} • Players ${activePoint.playerSatisfactionPct}%",
+                        text = "TV ${String.format(java.util.Locale.US, "%.1f", activePoint.tvBroadcastRating)} • Players ${activePoint.playerSatisfactionPct}%",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = tvRatingColor
@@ -1642,7 +1642,7 @@ fun RechartsFiveYearRevenueChart(
                     val badgeColor = if (displayRecords.size < 2) CyanAccent else if (isPositive) EmeraldAccent else CrimsonAlert
                     val badgeLabel = when {
                         displayRecords.size < 2 -> "Y${displayRecords.last().seasonYear}"
-                        else -> "${if (isPositive) "+" else ""}${String.format("%.1f", growthPct)}% (${displayRecords.size}Y)"
+                        else -> "${if (isPositive) "+" else ""}${String.format(java.util.Locale.US, "%.1f", growthPct)}% (${displayRecords.size}Y)"
                     }
                     Surface(
                         color = badgeColor.copy(alpha = 0.16f),
@@ -2072,7 +2072,7 @@ fun RechartsFiveYearBroadcastContractsChart(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "${if (isPositive) "+" else ""}${String.format("%.1f", growthPct)}% (5Y)",
+                                text = "${if (isPositive) "+" else ""}${String.format(java.util.Locale.US, "%.1f", growthPct)}% (5Y)",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Black,
                                 color = badgeColor
@@ -2356,7 +2356,7 @@ fun RechartsFiveYearBroadcastContractsChart(
                             fontSize = 10.sp
                         )
                         Text(
-                            text = "\$${String.format("%.1f", pt.totalBroadcastRevenueMillions)}M",
+                            text = "\$${String.format(java.util.Locale.US, "%.1f", pt.totalBroadcastRevenueMillions)}M",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isSel) tvColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             fontSize = 9.sp
@@ -2393,7 +2393,7 @@ fun RechartsFiveYearBroadcastContractsChart(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "TV \$${String.format("%.1f", activePoint.tvContractRevenueMillions)}M • Streaming \$${String.format("%.1f", activePoint.streamingContractRevenueMillions)}M",
+                                text = "TV \$${String.format(java.util.Locale.US, "%.1f", activePoint.tvContractRevenueMillions)}M • Streaming \$${String.format(java.util.Locale.US, "%.1f", activePoint.streamingContractRevenueMillions)}M",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -2402,7 +2402,7 @@ fun RechartsFiveYearBroadcastContractsChart(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "\$${String.format("%.1f", activePoint.totalBroadcastRevenueMillions)}M",
+                            text = "\$${String.format(java.util.Locale.US, "%.1f", activePoint.totalBroadcastRevenueMillions)}M",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Black,
                             color = GoldPrimary

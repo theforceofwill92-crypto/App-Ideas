@@ -31,7 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.AnnualEventCategory
 import com.example.model.CrisisArchetype
+import com.example.model.CrisisDirectorArcType
+import com.example.model.CrisisDirectorStorylineId
 import com.example.model.CrisisEngine
+import com.example.model.ReceivershipTriggerReason
 import com.example.ui.components.DilemmaDialog
 import com.example.ui.theme.*
 import com.example.viewmodel.LeagueUiState
@@ -482,6 +485,143 @@ fun CrisisEventsScreen(
                                                     .testTag("btn_launch_rsn_storyline")
                                             ) {
                                                 Text("Launch RSN Cable Collapse", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            item(key = "crisis_director_command_deck") {
+                                val cdState = uiState.crisisDirectorState
+                                val activeModalBusy = cdState.activeArc != null ||
+                                    uiState.endorsementCrisis.isModalActive ||
+                                    uiState.rsnCrisis.isModalActive ||
+                                    uiState.receivershipState.activeTakeoverCrisis != null
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("card_crisis_director_deck"),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(16.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "CRISIS DIRECTOR (8 3-ACT ARCS)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Black,
+                                                color = GoldPrimary,
+                                                letterSpacing = 0.8.sp
+                                            )
+                                            Surface(
+                                                color = GoldPrimary.copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${cdState.resolvedLogs.size} Resolved",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = GoldPrimary,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+
+                                        if (cdState.shouldMuteTabloidHeadlines) {
+                                            Surface(
+                                                color = CyanAccent.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, CyanAccent),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("badge_crisis_director_solemn_protocol")
+                                            ) {
+                                                Text(
+                                                    text = cdState.solemnProtocolHeadline ?: "Solemn Protocol Active: Tabloid headlines muted.",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CyanAccent,
+                                                    modifier = Modifier.padding(10.dp)
+                                                )
+                                            }
+                                        }
+
+                                        cdState.congressionalExpansionPromiseCityName?.let { promiseCity ->
+                                            Surface(
+                                                color = EmeraldAccent.copy(alpha = 0.14f),
+                                                border = BorderStroke(1.dp, EmeraldAccent),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("badge_congressional_expansion_promise")
+                                            ) {
+                                                Text(
+                                                    text = "Congressional Expansion Pledge Active: $promiseCity priority franchise restoration guaranteed.",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = EmeraldAccent,
+                                                    modifier = Modifier.padding(10.dp)
+                                                )
+                                            }
+                                        }
+
+                                        CrisisDirectorStorylineId.entries.forEach { storyline ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${storyline.code}) ${storyline.title}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = storyline.subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        when (storyline) {
+                                                            CrisisDirectorStorylineId.RSN_CABLE_BANKRUPTCY -> viewModel.triggerRsnCrisisNow()
+                                                            CrisisDirectorStorylineId.SNEAKER_SPONSOR_REVOLT -> viewModel.triggerEndorsementCrisisNow()
+                                                            CrisisDirectorStorylineId.LEAGUE_RECEIVERSHIP -> viewModel.triggerTakeoverCrisis(ReceivershipTriggerReason.OWNER_SCANDAL_REMOVAL)
+                                                            CrisisDirectorStorylineId.BRAWL_IN_THE_STANDS -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.BRAWL_IN_THE_STANDS)
+                                                            CrisisDirectorStorylineId.SPORTS_GAMBLING_SCANDAL -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.SPORTS_GAMBLING_SCANDAL)
+                                                            CrisisDirectorStorylineId.SCORCHED_EARTH_PODCAST -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.SCORCHED_EARTH_PODCAST)
+                                                            CrisisDirectorStorylineId.MIDNIGHT_MOVING_VANS -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.MIDNIGHT_MOVING_VANS)
+                                                            CrisisDirectorStorylineId.RARE_DISASTER_MEDICAL_EMERGENCY -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.RARE_DISASTER_MEDICAL_EMERGENCY)
+                                                        }
+                                                    },
+                                                    enabled = !activeModalBusy,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("btn_launch_crisis_${storyline.code}")
+                                                ) {
+                                                    Text(
+                                                        text = "Open",
+                                                        fontWeight = FontWeight.Black,
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            }
+                                            if (storyline != CrisisDirectorStorylineId.RARE_DISASTER_MEDICAL_EMERGENCY) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                                             }
                                         }
                                     }

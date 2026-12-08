@@ -740,35 +740,15 @@ fun LeagueTakeoverCrisisModal(
     cashReservesMillions: Long,
     onAssumeReceivership: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = { /* Mandatory commissioner ruling */ },
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false
-        )
+    CrisisDirectorBottomSheetFrame(
+        accent = CrimsonAlert,
+        modalTestTag = "modal_league_takeover_crisis"
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .testTag("modal_league_takeover_crisis"),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp)
-            ) {
-                LeagueTakeoverCrisisCard(
-                    event = event,
-                    cashReservesMillions = cashReservesMillions,
-                    onAssumeReceivership = onAssumeReceivership
-                )
-            }
-        }
+        LeagueTakeoverCrisisCard(
+            event = event,
+            cashReservesMillions = cashReservesMillions,
+            onAssumeReceivership = onAssumeReceivership
+        )
     }
 }
 
@@ -814,194 +794,172 @@ fun OwnerNoConfidenceTribunalModal(
     cashReservesMillions: Long,
     onResolve: (TribunalResolutionChoice) -> Unit
 ) {
-    Dialog(
-        onDismissRequest = { /* Mandatory Board of Governors Tribunal */ },
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false
-        )
+    CrisisDirectorBottomSheetFrame(
+        accent = CrimsonAlert,
+        modalTestTag = "modal_owner_no_confidence_tribunal"
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Gavel,
+                contentDescription = "Owner Vote of No Confidence Tribunal",
+                tint = CrimsonAlert,
+                modifier = Modifier.size(26.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = "OWNER VOTE OF NO CONFIDENCE",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Black,
+                    color = CrimsonAlert,
+                    letterSpacing = 0.8.sp
+                )
+                Text(
+                    text = "${tribunal.franchiseName} Governance Tribunal",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+
+        Text(
+            text = tribunal.triggerReasonHeadline,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .testTag("modal_owner_no_confidence_tribunal"),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(2.dp, CrimsonAlert)
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Gavel,
-                        contentDescription = "Owner Vote of No Confidence Tribunal",
-                        tint = CrimsonAlert,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "OWNER VOTE OF NO CONFIDENCE",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            color = CrimsonAlert,
-                            letterSpacing = 0.8.sp
-                        )
-                        Text(
-                            text = "${tribunal.franchiseName} Governance Tribunal",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-
-                Text(
-                    text = tribunal.triggerReasonHeadline,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Conflict: ${tribunal.conflictMeterAtTrigger.roundToInt()}/100",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Black,
-                                color = CrimsonAlert
-                            )
-                            Text(
-                                text = "Held: ${tribunal.weeksHeldAtTrigger} / ${tribunal.fullSeasonWeeks}w Season",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = AmberWarning
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Small-Market Approval: ${tribunal.smallMarketApproval}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (tribunal.smallMarketApproval >= 60) EmeraldAccent else CrimsonAlert
-                            )
-                            Text(
-                                text = "Big-Market Approval: ${tribunal.bigMarketApproval}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (tribunal.bigMarketApproval >= 60) EmeraldAccent else CrimsonAlert
-                            )
-                        }
-                        Text(
-                            text = "Coalition Vote Tally: ${tribunal.votesToRetain} Retain vs ${tribunal.votesToFire} Fire (Score ${tribunal.survivalScore}/${tribunal.thresholdScore} needed)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Black,
-                            color = if (tribunal.survivedVote) EmeraldAccent else CrimsonAlert,
-                            modifier = Modifier.testTag("text_tribunal_vote_tally")
-                        )
-                    }
-                }
-
-                if (tribunal.survivedVote) {
                     Text(
-                        text = "Your owner coalition held the majority! The Board grants one final reprieve on condition of an immediate Franchise Sale Auction.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EmeraldAccent
-                    )
-                    Button(
-                        onClick = { onResolve(TribunalResolutionChoice.SURVIVE_VOTE) },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("btn_tribunal_survive")
-                    ) {
-                        Text(
-                            text = "Survive Vote & Open Franchise Sale Auction",
-                            color = Color.Black,
-                            fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "The Board voted ${tribunal.votesToFire}-${tribunal.votesToRetain} for your immediate removal. Either pay an emergency \$25M owner dividend bribe to barely survive and force an immediate sale, or step down.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Conflict: ${tribunal.conflictMeterAtTrigger.roundToInt()}/100",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Black,
                         color = CrimsonAlert
                     )
-                    Button(
-                        onClick = { onResolve(TribunalResolutionChoice.EMERGENCY_BRIBE) },
-                        enabled = tribunal.canAffordBribe && cashReservesMillions >= tribunal.bribeCostMillions,
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberWarning),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("btn_tribunal_dividend_bribe")
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "Pay \$${tribunal.bribeCostMillions}M Emergency Owner Dividend Bribe",
-                                color = Color.Black,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 12.sp
-                            )
-                            Text(
-                                text = if (tribunal.canAffordBribe && cashReservesMillions >= tribunal.bribeCostMillions) {
-                                    "Barely Survive & Force Immediate Franchise Sale (Reserve: \$${cashReservesMillions}M)"
-                                } else {
-                                    "Insufficient League Cash (\$${cashReservesMillions}M < \$${tribunal.bribeCostMillions}M)"
-                                },
-                                color = Color.Black.copy(alpha = 0.8f),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = { onResolve(TribunalResolutionChoice.ACCEPT_DISMISSAL) },
-                        border = BorderStroke(1.5.dp, CrimsonAlert),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("btn_tribunal_accept_dismissal")
-                    ) {
-                        Text(
-                            text = "Accept Removal (Fired for Conflict of Interest)",
-                            color = CrimsonAlert,
-                            fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
+                    Text(
+                        text = "Held: ${tribunal.weeksHeldAtTrigger} / ${tribunal.fullSeasonWeeks}w Season",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AmberWarning
+                    )
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Small-Market Approval: ${tribunal.smallMarketApproval}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (tribunal.smallMarketApproval >= 60) EmeraldAccent else CrimsonAlert
+                    )
+                    Text(
+                        text = "Big-Market Approval: ${tribunal.bigMarketApproval}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (tribunal.bigMarketApproval >= 60) EmeraldAccent else CrimsonAlert
+                    )
+                }
+                Text(
+                    text = "Coalition Vote Tally: ${tribunal.votesToRetain} Retain vs ${tribunal.votesToFire} Fire (Score ${tribunal.survivalScore}/${tribunal.thresholdScore} needed)",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Black,
+                    color = if (tribunal.survivedVote) EmeraldAccent else CrimsonAlert,
+                    modifier = Modifier.testTag("text_tribunal_vote_tally")
+                )
+            }
+        }
+
+        if (tribunal.survivedVote) {
+            Text(
+                text = "Your owner coalition held the majority! The Board grants one final reprieve on condition of an immediate Franchise Sale Auction.",
+                style = MaterialTheme.typography.bodySmall,
+                color = EmeraldAccent
+            )
+            Button(
+                onClick = { onResolve(TribunalResolutionChoice.SURVIVE_VOTE) },
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_tribunal_survive")
+            ) {
+                Text(
+                    text = "Survive Vote & Open Franchise Sale Auction",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        } else {
+            Text(
+                text = "The Board voted ${tribunal.votesToFire}-${tribunal.votesToRetain} for your immediate removal. Either pay an emergency \$25M owner dividend bribe to barely survive and force an immediate sale, or step down.",
+                style = MaterialTheme.typography.bodySmall,
+                color = CrimsonAlert
+            )
+            Button(
+                onClick = { onResolve(TribunalResolutionChoice.EMERGENCY_BRIBE) },
+                enabled = tribunal.canAffordBribe && cashReservesMillions >= tribunal.bribeCostMillions,
+                colors = ButtonDefaults.buttonColors(containerColor = AmberWarning),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_tribunal_dividend_bribe")
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Pay \$${tribunal.bribeCostMillions}M Emergency Owner Dividend Bribe",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = if (tribunal.canAffordBribe && cashReservesMillions >= tribunal.bribeCostMillions) {
+                            "Barely Survive & Force Immediate Franchise Sale (Reserve: \$${cashReservesMillions}M)"
+                        } else {
+                            "Insufficient League Cash (\$${cashReservesMillions}M < \$${tribunal.bribeCostMillions}M)"
+                        },
+                        color = Color.Black.copy(alpha = 0.8f),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = { onResolve(TribunalResolutionChoice.ACCEPT_DISMISSAL) },
+                border = BorderStroke(1.5.dp, CrimsonAlert),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_tribunal_accept_dismissal")
+            ) {
+                Text(
+                    text = "Accept Removal (Fired for Conflict of Interest)",
+                    color = CrimsonAlert,
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
     }

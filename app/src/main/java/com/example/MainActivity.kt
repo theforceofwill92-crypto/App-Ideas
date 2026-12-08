@@ -27,11 +27,12 @@ import com.example.ai.configureAppCheck
 import com.example.data.DatabaseModule
 import com.example.model.DashboardSnackbarEvent
 import com.example.ui.components.BlockbusterTradeVetoModal
+import com.example.ui.components.CommissionerFiredGameOverScreen
+import com.example.ui.components.CrisisDirectorStorylineBottomSheet
 import com.example.ui.components.DashboardSnackbarEffect
 import com.example.ui.components.DashboardSnackbarHost
 import com.example.ui.components.DilemmaDialog
 import com.example.ui.components.EndorsementCrisisModal
-import com.example.ui.components.FiredForConflictGameOverScreen
 import com.example.ui.components.FranchiseManagementModal
 import com.example.ui.components.FranchiseSaleAuctionModal
 import com.example.ui.components.HalftimeAdAuctionModal
@@ -39,6 +40,7 @@ import com.example.ui.components.HallOfCommissionersModal
 import com.example.ui.components.InterimOwnerModal
 import com.example.ui.components.LaborUnionNegotiationOverlay
 import com.example.ui.components.LeagueTakeoverCrisisModal
+import com.example.ui.components.LegacyScorePlaqueModal
 import com.example.ui.components.MediaRightsAuctionModal
 import com.example.ui.components.NamingRightsOfferModal
 import com.example.ui.components.NetworkFlexDemandModal
@@ -51,6 +53,7 @@ import com.example.ui.components.RivalMergerNegotiationModal
 import com.example.ui.components.RivalWatchModal
 import com.example.ui.components.RsnCrisisModal
 import com.example.ui.components.SponsorBankruptcyScandalModal
+import com.example.ui.components.SuccessorSelectionBottomSheetModal
 import com.example.ui.screens.*
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.MyApplicationTheme
@@ -84,6 +87,7 @@ fun MainAppContent(viewModel: LeagueViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val persistedFranchises by viewModel.persistedFranchises.collectAsStateWithLifecycle()
     val hallOfCommissioners by viewModel.hallOfCommissioners.collectAsStateWithLifecycle()
+    val legacyPlaques by viewModel.legacyPlaques.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var activeSnackbarAlert by remember { mutableStateOf<DashboardSnackbarEvent?>(null) }
 
@@ -94,12 +98,15 @@ fun MainAppContent(viewModel: LeagueViewModel) {
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (uiState.receivershipState.isFiredForConflictOfInterest) {
-            FiredForConflictGameOverScreen(
+        if (uiState.endOfCareerState.isFired || uiState.receivershipState.isFiredForConflictOfInterest) {
+            CommissionerFiredGameOverScreen(
                 leagueName = uiState.leagueName,
+                commissionerName = uiState.commissionerName,
                 seasonYear = uiState.currentYear,
-                summaryHeadline = uiState.receivershipState.firedSummaryHeadline,
-                onStartNewLeague = { viewModel.toggleNewLeagueDialog(true) }
+                seasonsCompleted = uiState.endOfCareerState.seasonsCompleted,
+                firedOutcome = uiState.endOfCareerState.firedOutcome,
+                fallbackSummaryHeadline = uiState.receivershipState.firedSummaryHeadline,
+                onStartNewDynasty = { viewModel.startNewDynastyCleanReset() }
             )
             if (uiState.showNewLeagueDialog) {
                 NewGameSetupScreen(
@@ -120,7 +127,8 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                     activeLeagueName = uiState.leagueName,
                     onSaveCurrentRun = { viewModel.saveCurrentRunToHallOfCommissioners() },
                     onDeleteRun = { runId -> viewModel.deleteHallOfCommissionersRun(runId) },
-                    onDismiss = { viewModel.openHallOfCommissionersModal(false) }
+                    onDismiss = { viewModel.openHallOfCommissionersModal(false) },
+                    legacyPlaques = legacyPlaques
                 )
             }
             return@Box
@@ -210,6 +218,13 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 currentSalaryCapMillions = uiState.unionAgreement.salaryCapMillions,
                 onSelectChoice = { choice -> viewModel.resolveRsnCrisisChoice(choice) }
             )
+        } else if (uiState.crisisDirectorState.activeArc != null && uiState.selectedBoxScoreMatch == null) {
+            CrisisDirectorStorylineBottomSheet(
+                state = uiState.crisisDirectorState,
+                cashReservesMillions = uiState.cashReservesMillions,
+                onInspectGamblingBoxScore = { viewModel.inspectGamblingAnomalyBoxScore() },
+                onSelectChoice = { choice -> viewModel.resolveCrisisDirectorChoice(choice) }
+            )
         }
 
         if (uiState.showFranchiseManagementModal) {
@@ -294,7 +309,8 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                     match = boxMatch,
                     boxScore = box,
                     onPlayerClick = { id, name -> viewModel.openPlayerCareerModal(id, name) },
-                    onDismiss = { viewModel.openBoxScoreModal(null) }
+                    onDismiss = { viewModel.openBoxScoreModal(null) },
+                    anomaly = uiState.crisisDirectorState.anomalyForMatch(boxMatch.id)
                 )
             }
         }
@@ -380,6 +396,25 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             )
         }
 
+        if (uiState.endOfCareerState.showSuccessorSelectionModal) {
+            SuccessorSelectionBottomSheetModal(
+                leagueName = uiState.leagueName,
+                commissionerName = uiState.commissionerName,
+                seasonsCompleted = uiState.endOfCareerState.seasonsCompleted,
+                candidates = uiState.endOfCareerState.successorCandidates,
+                onConfirmSuccessor = { candidateId -> viewModel.confirmRetirementSuccessor(candidateId) },
+                onDismiss = { viewModel.dismissSuccessorSelectionModal() }
+            )
+        }
+
+        uiState.endOfCareerState.activeLegacyPlaque?.let { plaque ->
+            LegacyScorePlaqueModal(
+                plaque = plaque,
+                onStartNewDynasty = { viewModel.startNewDynastyCleanReset() },
+                onDismiss = { viewModel.dismissLegacyPlaque() }
+            )
+        }
+
         if (uiState.showHallOfCommissionersModal) {
             HallOfCommissionersModal(
                 entries = hallOfCommissioners,
@@ -387,7 +422,8 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 activeLeagueName = uiState.leagueName,
                 onSaveCurrentRun = { viewModel.saveCurrentRunToHallOfCommissioners() },
                 onDeleteRun = { runId -> viewModel.deleteHallOfCommissionersRun(runId) },
-                onDismiss = { viewModel.openHallOfCommissionersModal(false) }
+                onDismiss = { viewModel.openHallOfCommissionersModal(false) },
+                legacyPlaques = legacyPlaques
             )
         }
     }

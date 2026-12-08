@@ -1517,7 +1517,7 @@ object RecordBookEngine {
                     position = bestTeam.conference.shortCode,
                     franchiseId = bestTeam.id,
                     franchiseName = bestTeam.ownership.name,
-                    primaryStatLine = "${bestTeam.wins}-${bestTeam.losses} Record (${String.format("%.3f", bestTeam.winPct)}) • $diffStr DIFF",
+                    primaryStatLine = "${bestTeam.wins}-${bestTeam.losses} Record (${String.format(java.util.Locale.US, "%.3f", bestTeam.winPct)}) • $diffStr DIFF",
                     supportingNarrative = "Posted the premier front-office and on-field campaign under ${bestTeam.ownership.name}.",
                     scoreValue = bestTeam.winPct * 100.0
                 )

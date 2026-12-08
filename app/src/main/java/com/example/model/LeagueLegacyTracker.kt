@@ -271,7 +271,7 @@ object LeagueLegacyTracker {
                 LeagueLegacyMilestoneId.IRON_COMMISSIONER ->
                     "$seasonsCompletedCount / ${id.targetProgress} completed seasons served."
                 LeagueLegacyMilestoneId.BELOVED_STEWARD ->
-                    "${String.format("%.1f", input.totalFanbaseMillions)}M fans • ${avgFanLoyalty}% avg loyalty (80%+ req)."
+                    "${String.format(java.util.Locale.US, "%.1f", input.totalFanbaseMillions)}M fans • ${avgFanLoyalty}% avg loyalty (80%+ req)."
             }
 
             val updatedItem = LeagueLegacyMilestone(

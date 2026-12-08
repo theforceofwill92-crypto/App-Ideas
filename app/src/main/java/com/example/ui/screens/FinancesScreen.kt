@@ -227,7 +227,7 @@ fun FinancesScreen(
                 ) {
                     FinancialOverviewPillarTile(
                         title = "REVENUE",
-                        value = "\$${String.format("%.0f", totalLeagueFranchiseRevenue)}M",
+                        value = "\$${String.format(java.util.Locale.US, "%.0f", totalLeagueFranchiseRevenue)}M",
                         subtitle = "Cash \$${uiState.cashReservesMillions}M",
                         accent = EmeraldAccent,
                         onClick = {
@@ -386,7 +386,7 @@ fun FinancesScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "\$${String.format("%.1f", totalLeagueTicketRevenue)}M",
+                                text = "\$${String.format(java.util.Locale.US, "%.1f", totalLeagueTicketRevenue)}M",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = GoldPrimary
@@ -416,7 +416,7 @@ fun FinancesScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "\$${String.format("%.1f", totalLeagueMerchRevenue)}M",
+                                text = "\$${String.format(java.util.Locale.US, "%.1f", totalLeagueMerchRevenue)}M",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = EmeraldAccent
@@ -446,7 +446,7 @@ fun FinancesScreen(
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "\$${String.format("%.1f", totalLeagueBroadcastRevenue)}M",
+                                text = "\$${String.format(java.util.Locale.US, "%.1f", totalLeagueBroadcastRevenue)}M",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = CyanAccent
@@ -487,7 +487,7 @@ fun FinancesScreen(
                                 color = GoldPrimary
                             )
                             Text(
-                                text = "Total: \$${String.format("%.1f", totalLeagueFranchiseRevenue)}M",
+                                text = "Total: \$${String.format(java.util.Locale.US, "%.1f", totalLeagueFranchiseRevenue)}M",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -797,7 +797,7 @@ fun FinancesScreen(
                         )
                         ExecutiveMetricCard(
                             title = "Weekly Cashflow",
-                            value = "${if ((latest?.netCashFlow ?: 2.4f) >= 0) "+" else ""}\$${String.format("%.1f", latest?.netCashFlow ?: 2.4f)}M",
+                            value = "${if ((latest?.netCashFlow ?: 2.4f) >= 0) "+" else ""}\$${String.format(java.util.Locale.US, "%.1f", latest?.netCashFlow ?: 2.4f)}M",
                             icon = Icons.Default.Paid,
                             accentColor = EmeraldAccent,
                             subtitle = "Net Weekly Inflow",
@@ -858,7 +858,7 @@ fun FinancesScreen(
                 RechartsDonutChart(
                     title = "League Revenue Streams Breakdown",
                     slices = revenueSlices,
-                    centerValue = "\$${String.format("%.0f", revenueSlices.sumOf { it.value.toDouble() })}M",
+                    centerValue = "\$${String.format(java.util.Locale.US, "%.0f", revenueSlices.sumOf { it.value.toDouble() })}M",
                     centerLabel = "ANNUAL REV",
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
@@ -869,7 +869,7 @@ fun FinancesScreen(
                 RechartsDonutChart(
                     title = "Operating Expense Allocation",
                     slices = expenseSlices,
-                    centerValue = "\$${String.format("%.0f", expenseSlices.sumOf { it.value.toDouble() })}M",
+                    centerValue = "\$${String.format(java.util.Locale.US, "%.0f", expenseSlices.sumOf { it.value.toDouble() })}M",
                     centerLabel = "TOTAL EXP",
                     modifier = Modifier.padding(vertical = 4.dp)
                 )
@@ -898,19 +898,19 @@ fun FinancesScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Inflows
-                        LedgerRow(label = "Broadcast Rights Central Cut", amount = "+\$${String.format("%.1f", broadcastRevAnnual)}M", color = EmeraldAccent)
-                        LedgerRow(label = "Local Franchise Sponsorship Tax (15%)", amount = "+\$${String.format("%.1f", sponsorRevAnnual)}M", color = EmeraldAccent)
-                        LedgerRow(label = "Stadium Naming Rights Pool (15%)", amount = "+\$${String.format("%.1f", namingRightsRevAnnual)}M", color = EmeraldAccent)
-                        LedgerRow(label = "Franchise Expansion Buy-in Fees", amount = "+\$${String.format("%.1f", expansionRevAnnual)}M", color = EmeraldAccent)
-                        LedgerRow(label = "Salary Cap Luxury Tax Penalties", amount = "+\$${String.format("%.1f", luxuryTaxAnnual)}M", color = EmeraldAccent)
+                        LedgerRow(label = "Broadcast Rights Central Cut", amount = "+\$${String.format(java.util.Locale.US, "%.1f", broadcastRevAnnual)}M", color = EmeraldAccent)
+                        LedgerRow(label = "Local Franchise Sponsorship Tax (15%)", amount = "+\$${String.format(java.util.Locale.US, "%.1f", sponsorRevAnnual)}M", color = EmeraldAccent)
+                        LedgerRow(label = "Stadium Naming Rights Pool (15%)", amount = "+\$${String.format(java.util.Locale.US, "%.1f", namingRightsRevAnnual)}M", color = EmeraldAccent)
+                        LedgerRow(label = "Franchise Expansion Buy-in Fees", amount = "+\$${String.format(java.util.Locale.US, "%.1f", expansionRevAnnual)}M", color = EmeraldAccent)
+                        LedgerRow(label = "Salary Cap Luxury Tax Penalties", amount = "+\$${String.format(java.util.Locale.US, "%.1f", luxuryTaxAnnual)}M", color = EmeraldAccent)
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                         // Outflows
-                        LedgerRow(label = "Central Operations & Executive Staff", amount = "-\$${String.format("%.1f", opsExpense)}M", color = CrimsonAlert)
-                        LedgerRow(label = "Marketing, Media & Global Blitz", amount = "-\$${String.format("%.1f", marketingExpense)}M", color = CrimsonAlert)
-                        LedgerRow(label = "Players Union Health & Welfare Fund", amount = "-\$${String.format("%.1f", welfareExpense)}M", color = CrimsonAlert)
-                        LedgerRow(label = "Franchise Talent Grants & Subsidies", amount = "-\$${String.format("%.1f", recruitmentExpense)}M", color = CrimsonAlert)
+                        LedgerRow(label = "Central Operations & Executive Staff", amount = "-\$${String.format(java.util.Locale.US, "%.1f", opsExpense)}M", color = CrimsonAlert)
+                        LedgerRow(label = "Marketing, Media & Global Blitz", amount = "-\$${String.format(java.util.Locale.US, "%.1f", marketingExpense)}M", color = CrimsonAlert)
+                        LedgerRow(label = "Players Union Health & Welfare Fund", amount = "-\$${String.format(java.util.Locale.US, "%.1f", welfareExpense)}M", color = CrimsonAlert)
+                        LedgerRow(label = "Franchise Talent Grants & Subsidies", amount = "-\$${String.format(java.util.Locale.US, "%.1f", recruitmentExpense)}M", color = CrimsonAlert)
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
 
@@ -928,7 +928,7 @@ fun FinancesScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${if (netTotal >= 0) "+" else ""}\$${String.format("%.1f", netTotal)}M",
+                                text = "${if (netTotal >= 0) "+" else ""}\$${String.format(java.util.Locale.US, "%.1f", netTotal)}M",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = if (netTotal >= 0) EmeraldAccent else CrimsonAlert
@@ -1772,7 +1772,7 @@ fun FinancesScreen(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("PROJECTED ANNUAL GATE REVENUE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = "\$${String.format("%.1f", projectedGate)}M / season",
+                                text = "\$${String.format(java.util.Locale.US, "%.1f", projectedGate)}M / season",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = EmeraldAccent

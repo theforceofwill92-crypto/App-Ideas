@@ -46,12 +46,12 @@ class FranchiseIdentityTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun brandPaletteHas24UniqueColorsAndDistinctPairs() {
+    fun brandPaletteHas66UniqueColorsAndDistinctPairs() {
         val palette = FranchiseIdentityEngine.brandColorPalette
-        assertEquals(24, palette.size)
-        assertEquals(24, palette.map { it.id }.distinct().size)
-        assertEquals(24, palette.map { it.name }.distinct().size)
-        assertEquals(24, palette.map { it.hex }.distinct().size)
+        assertEquals(66, palette.size)
+        assertEquals(66, palette.map { it.id }.distinct().size)
+        assertEquals(66, palette.map { it.name }.distinct().size)
+        assertEquals(66, palette.map { it.hex }.distinct().size)
 
         palette.forEach { option ->
             val defaultSecondary = FranchiseIdentityEngine.defaultSecondaryFor(option.hex)
@@ -66,12 +66,41 @@ class FranchiseIdentityTest {
         }
 
         val rng = Random(42)
-        repeat(30) {
+        repeat(66) {
             val (p, s) = FranchiseIdentityEngine.generateRandomColorPair(random = rng)
             assertNotEquals(p, s)
             assertTrue(palette.any { it.hex == p })
             assertTrue(palette.any { it.hex == s })
         }
+
+        val familyById = mapOf(
+            "color_midnight_navy" to 0, "color_admiral_blue" to 0, "color_deep_royal" to 0,
+            "color_electric_blue" to 0, "color_sapphire_rush" to 0, "color_pacific_blue" to 0,
+            "color_cerulean_sky" to 0, "color_powder_blue" to 0, "color_glacier_blue" to 0,
+            "color_cyan_pulse" to 0, "color_arctic_aqua" to 0, "color_periwinkle_storm" to 0,
+            "color_deep_evergreen" to 1, "color_miami_aqua" to 1, "color_harbor_teal" to 1,
+            "color_emerald_green" to 1, "color_forest_pine" to 1, "color_kelly_green" to 1,
+            "color_seafoam_jade" to 1, "color_ice_mint" to 1, "color_olive_tactical" to 1,
+            "color_volt_lime" to 1, "color_neon_chartreuse" to 1,
+            "color_vintage_cream" to 2, "color_canary_yellow" to 2, "color_championship_gold" to 2,
+            "color_saffron_gold" to 2, "color_electric_amber" to 2, "color_vegas_bronze" to 2,
+            "color_burnished_gold" to 2, "color_tangerine_blast" to 2, "color_blazing_orange" to 2,
+            "color_burnt_orange" to 2, "color_terracotta_clay" to 2,
+            "color_oxblood_maroon" to 3, "color_burgundy_wine" to 3, "color_cardinal_red" to 3,
+            "color_crimson_red" to 3, "color_flame_vermilion" to 3, "color_scarlet_rose" to 3,
+            "color_sunset_coral" to 4, "color_cherry_blush" to 4, "color_miami_pink" to 4,
+            "color_magenta_flare" to 4, "color_raspberry_plum" to 4, "color_hot_fuchsia" to 4,
+            "color_orchid_pink" to 4,
+            "color_deep_plum" to 5, "color_imperial_purple" to 5, "color_ultraviolet_blue" to 5,
+            "color_indigo_surge" to 5, "color_violet_neon" to 5, "color_majestic_violet" to 5,
+            "color_royal_amethyst" to 5, "color_electric_lavender" to 5,
+            "color_espresso_umber" to 6, "color_saddle_brown" to 6, "color_heritage_copper" to 6,
+            "color_sandstone_tan" to 6, "color_onyx_black" to 6, "color_charcoal_iron" to 6,
+            "color_graphite_smoke" to 6, "color_steel_slate" to 6, "color_champagne_pewter" to 6,
+            "color_platinum_silver" to 6, "color_frost_white" to 6
+        )
+        val groupIndices = palette.map { familyById.getValue(it.id) }
+        assertEquals(groupIndices.sorted(), groupIndices)
     }
 
     @Test
@@ -112,8 +141,8 @@ class FranchiseIdentityTest {
         val randomNick = vm.generateRandomFranchiseNickname(targetCity.id)
         assertTrue(randomNick.isNotBlank())
 
-        val colorA = FranchiseIdentityEngine.brandColorPalette[5].hex
-        val colorB = FranchiseIdentityEngine.brandColorPalette[18].hex
+        val colorA = FranchiseIdentityEngine.brandColorPalette[35].hex
+        val colorB = FranchiseIdentityEngine.brandColorPalette[62].hex
         vm.expandLeague(
             targetCityId = targetCity.id,
             nickname = randomNick,
@@ -131,7 +160,7 @@ class FranchiseIdentityTest {
         // Update existing franchise with two new distinct colors and verify save/reload round-trip
         val updatedNick = vm.generateRandomFranchiseNickname(targetCity.id, excludeNickname = randomNick)
         val newPrimary = FranchiseIdentityEngine.brandColorPalette[2].hex
-        val newSecondary = FranchiseIdentityEngine.brandColorPalette[23].hex
+        val newSecondary = FranchiseIdentityEngine.brandColorPalette[65].hex
         val (ok, _) = vm.updateFranchiseIdentity(
             franchiseId = newFranchise.id,
             newNickname = updatedNick,
@@ -177,7 +206,7 @@ class FranchiseIdentityTest {
     }
 
     @Test
-    fun marketsScreenExpansionModalRandomNicknameAnd24ColorDualPickerUi() {
+    fun marketsScreenExpansionModalRandomNicknameAnd66ColorDualPickerUi() {
         val context = ApplicationProvider.getApplicationContext<Context>() as Application
         val vm = LeagueViewModel(context)
 
@@ -194,10 +223,10 @@ class FranchiseIdentityTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("expansion_ratification_modal").assertIsDisplayed()
 
-        // Verify all 24 swatches render in the 4x6 grid
-        composeTestRule.onNodeWithTag("grid_franchise_24_colors").performScrollTo()
-        for (i in 0 until 24) {
-            composeTestRule.onNodeWithTag("brand_color_swatch_$i").assertIsDisplayed()
+        // Verify all 66 swatches render in the 11x6 grid
+        composeTestRule.onNodeWithTag("grid_franchise_66_colors").performScrollTo()
+        for (i in 0 until 66) {
+            composeTestRule.onNodeWithTag("brand_color_swatch_$i").performScrollTo().assertIsDisplayed()
         }
 
         // Test random realistic nickname generation button
@@ -217,24 +246,24 @@ class FranchiseIdentityTest {
         assertTrue(randomizedNick.isNotBlank())
         assertNotEquals(initialNick, randomizedNick)
 
-        // Pick 2 different colors out of the 24 options (swatch 4 Primary, swatch 9 Secondary)
+        // Pick 2 different colors out of the 66 options (swatch 42 Primary, swatch 65 Secondary)
         composeTestRule.onNodeWithTag("slot_primary_color").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("brand_color_swatch_4").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("brand_color_swatch_42").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("slot_secondary_color").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("brand_color_swatch_9").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("brand_color_swatch_65").performScrollTo().performClick()
 
         // Selecting Primary swatch equal to active Secondary should swap rather than collide
         composeTestRule.onNodeWithTag("slot_primary_color").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("brand_color_swatch_9").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("brand_color_swatch_65").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        // Now Primary = swatch 9, Secondary = swatch 4; swap back or keep distinct pair and confirm
+        // Now Primary = swatch 65, Secondary = swatch 42; confirm ratification
         composeTestRule.onNodeWithTag("btn_confirm_ratification").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         val chartered = vm.uiState.value.franchises.last()
         assertEquals(randomizedNick, chartered.nickname)
-        assertEquals(FranchiseIdentityEngine.brandColorPalette[9].hex, chartered.colorHex)
-        assertEquals(FranchiseIdentityEngine.brandColorPalette[4].hex, chartered.secondaryColorHex)
+        assertEquals(FranchiseIdentityEngine.brandColorPalette[65].hex, chartered.colorHex)
+        assertEquals(FranchiseIdentityEngine.brandColorPalette[42].hex, chartered.secondaryColorHex)
         assertNotEquals(chartered.colorHex, chartered.secondaryColorHex)
     }
 
@@ -283,16 +312,16 @@ class FranchiseIdentityTest {
         assertNotEquals(originalNick, rolledNick)
 
         composeTestRule.onNodeWithTag("slot_primary_color").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("brand_color_swatch_1").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("brand_color_swatch_33").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("slot_secondary_color").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("brand_color_swatch_8").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("brand_color_swatch_58").performScrollTo().performClick()
 
         composeTestRule.onNodeWithTag("btn_save_franchise_identity").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         val updated = vm.uiState.value.franchises.first { it.id == firstTeam.id }
         assertEquals(rolledNick, updated.nickname)
-        assertEquals(FranchiseIdentityEngine.brandColorPalette[1].hex, updated.colorHex)
-        assertEquals(FranchiseIdentityEngine.brandColorPalette[8].hex, updated.secondaryColorHex)
+        assertEquals(FranchiseIdentityEngine.brandColorPalette[33].hex, updated.colorHex)
+        assertEquals(FranchiseIdentityEngine.brandColorPalette[58].hex, updated.secondaryColorHex)
     }
 }

@@ -1170,7 +1170,7 @@ private fun DraftLotteryPanel(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Odds: ${result.lotteryOddsPct}% • ${String.format("%.3f", result.regularSeasonWinPct)} Win %",
+                                        text = "Odds: ${result.lotteryOddsPct}% • ${String.format(java.util.Locale.US, "%.3f", result.regularSeasonWinPct)} Win %",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 10.sp

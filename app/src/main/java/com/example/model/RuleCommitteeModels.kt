@@ -101,7 +101,7 @@ data class SportRuleAmendment(
             if (abs(scoringDeltaPerTeam) >= 0.05) {
                 val formatted = if (abs(scoringDeltaPerTeam) < 3.0 && sportType in listOf(SportType.SOCCER, SportType.HOCKEY)) {
                     val sign = if (scoringDeltaPerTeam > 0) "+" else ""
-                    "$sign${String.format("%.2f", scoringDeltaPerTeam)} Goals/Team"
+                    "$sign${String.format(java.util.Locale.US, "%.2f", scoringDeltaPerTeam)} Goals/Team"
                 } else {
                     val sign = if (scoringDeltaPerTeam > 0) "+" else ""
                     "$sign${scoringDeltaPerTeam.roundToInt()} PPG/Team"
@@ -109,7 +109,7 @@ data class SportRuleAmendment(
                 add(formatted)
             }
             if (abs(injuryRiskMultiplier - 1.0) >= 0.03) {
-                add("${String.format("%.2f", injuryRiskMultiplier)}x Injury")
+                add("${String.format(java.util.Locale.US, "%.2f", injuryRiskMultiplier)}x Injury")
             }
             if (closeGameSwingPct > 0) {
                 add("+${closeGameSwingPct}% Late Swing")

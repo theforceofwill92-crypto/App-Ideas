@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.example.model.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,8 +23,12 @@ class MasterLeagueLocalStore(context: Context) {
     private val _hallOfCommissioners = MutableStateFlow<List<HallOfCommissionersEntry>>(emptyList())
     val hallOfCommissionersFlow: StateFlow<List<HallOfCommissionersEntry>> = _hallOfCommissioners.asStateFlow()
 
+    private val _legacyPlaques = MutableStateFlow<List<LegacyScorePlaqueRecord>>(emptyList())
+    val legacyPlaquesFlow: StateFlow<List<LegacyScorePlaqueRecord>> = _legacyPlaques.asStateFlow()
+
     init {
         _hallOfCommissioners.value = readHallOfCommissionersFromStorage()
+        _legacyPlaques.value = readLegacyPlaquesFromStorage()
     }
 
     fun saveActiveSchemaSnapshot(snapshot: MasterLeagueSchemaSnapshot) {
@@ -54,7 +59,7 @@ class MasterLeagueLocalStore(context: Context) {
             put("franchisesCount", snapshot.franchisesCount)
             put("updatedAtTimestamp", snapshot.updatedAtTimestamp)
         }
-        prefs.edit().putString(MASTER_LEAGUE_SCHEMA.KEY_ACTIVE_STATE, obj.toString()).apply()
+        prefs.edit { putString(MASTER_LEAGUE_SCHEMA.KEY_ACTIVE_STATE, obj.toString()) }
     }
 
     fun loadActiveSchemaSnapshot(): MasterLeagueSchemaSnapshot? {
@@ -188,6 +193,86 @@ class MasterLeagueLocalStore(context: Context) {
                 }
             )
         }
-        prefs.edit().putString(MASTER_LEAGUE_SCHEMA.KEY_HALL_OF_COMMISSIONERS, arr.toString()).apply()
+        prefs.edit { putString(MASTER_LEAGUE_SCHEMA.KEY_HALL_OF_COMMISSIONERS, arr.toString()) }
+    }
+
+    fun saveLegacyScorePlaque(plaque: LegacyScorePlaqueRecord): List<LegacyScorePlaqueRecord> {
+        val current = readLegacyPlaquesFromStorage().filterNot { it.id == plaque.id }.toMutableList()
+        current.add(0, plaque)
+        val trimmed = current.sortedByDescending { it.inscribedAtTimestamp }.take(30)
+        writeLegacyPlaquesToStorage(trimmed)
+        _legacyPlaques.value = trimmed
+        return trimmed
+    }
+
+    fun loadLegacyScorePlaques(): List<LegacyScorePlaqueRecord> {
+        val loaded = readLegacyPlaquesFromStorage()
+        _legacyPlaques.value = loaded
+        return loaded
+    }
+
+    private fun readLegacyPlaquesFromStorage(): List<LegacyScorePlaqueRecord> {
+        val raw = prefs.getString(MASTER_LEAGUE_SCHEMA.KEY_LEGACY_PLAQUES, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+                LegacyScorePlaqueRecord(
+                    id = o.optString("id", "plaque_$idx"),
+                    commissionerName = o.optString("commissionerName", "Commissioner Sterling"),
+                    leagueName = o.optString("leagueName", "Apex Premier League"),
+                    sportType = runCatching { SportType.valueOf(o.optString("sportType")) }.getOrDefault(SportType.BASKETBALL),
+                    seasonsCompleted = o.optInt("seasonsCompleted", 30),
+                    startYear = o.optInt("startYear", 2026),
+                    endYear = o.optInt("endYear", 2056),
+                    legacyScore0To1000 = o.optInt("legacyScore0To1000", 500),
+                    legacyTierTitle = o.optString("legacyTierTitle", "Architect of Growth"),
+                    gradeLetter = o.optString("gradeLetter", "B"),
+                    successorName = o.optString("successorName", "Elena Vance-Sterling"),
+                    successorTitle = o.optString("successorTitle", "Commissioner Successor"),
+                    championshipsAwarded = o.optInt("championshipsAwarded", 0),
+                    peakValuationMillions = o.optLong("peakValuationMillions", 500L),
+                    crisesResolvedCount = o.optInt("crisesResolvedCount", 0),
+                    longevityScore = o.optInt("longevityScore", 125),
+                    valuationScore = o.optInt("valuationScore", 125),
+                    integrityScore = o.optInt("integrityScore", 125),
+                    stabilityScore = o.optInt("stabilityScore", 125),
+                    inscribedAtTimestamp = o.optLong("inscribedAtTimestamp", System.currentTimeMillis())
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeLegacyPlaquesToStorage(plaques: List<LegacyScorePlaqueRecord>) {
+        val arr = JSONArray()
+        plaques.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("commissionerName", p.commissionerName)
+                    put("leagueName", p.leagueName)
+                    put("sportType", p.sportType.name)
+                    put("seasonsCompleted", p.seasonsCompleted)
+                    put("startYear", p.startYear)
+                    put("endYear", p.endYear)
+                    put("legacyScore0To1000", p.legacyScore0To1000)
+                    put("legacyTierTitle", p.legacyTierTitle)
+                    put("gradeLetter", p.gradeLetter)
+                    put("successorName", p.successorName)
+                    put("successorTitle", p.successorTitle)
+                    put("championshipsAwarded", p.championshipsAwarded)
+                    put("peakValuationMillions", p.peakValuationMillions)
+                    put("crisesResolvedCount", p.crisesResolvedCount)
+                    put("longevityScore", p.longevityScore)
+                    put("valuationScore", p.valuationScore)
+                    put("integrityScore", p.integrityScore)
+                    put("stabilityScore", p.stabilityScore)
+                    put("inscribedAtTimestamp", p.inscribedAtTimestamp)
+                }
+            )
+        }
+        prefs.edit { putString(MASTER_LEAGUE_SCHEMA.KEY_LEGACY_PLAQUES, arr.toString()) }
     }
 }

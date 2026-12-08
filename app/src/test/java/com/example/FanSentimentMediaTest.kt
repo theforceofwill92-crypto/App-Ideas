@@ -202,4 +202,162 @@ class FanSentimentMediaTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("SOCIAL MEDIA FEED", substring = true).assertIsDisplayed()
     }
+
+    @Test
+    fun repeatedSameWeekReactionsPastHistoryCapRetainUniqueIdsAndPreserveLimitsAndPersistence() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val repo = LeagueRepository(context)
+        repo.clearPrefsSync()
+
+        val teams = InitialLeagueData.getInitialFranchises(SportType.BASKETBALL)
+        var state = FanSentimentEngine.createInitialState(
+            sportType = SportType.BASKETBALL,
+            leagueName = "Apex Hoops",
+            franchises = teams,
+            seasonYear = 2026
+        )
+
+        val totalSameWeekReactions = 35
+        repeat(totalSameWeekReactions) { index ->
+            state = FanSentimentEngine.recordDecisionReaction(
+                currentState = state,
+                category = FanDecisionCategory.TOWN_HALL,
+                decisionTitle = "Same-Week Policy Adjustment #$index",
+                decisionSummary = "Repeated commission ruling #$index during Week 1.",
+                casualDelta = if (index % 2 == 0) 2 else -1,
+                dieHardDelta = if (index % 2 == 0) -1 else 2,
+                franchiseName = teams.first().teamFullName,
+                cityName = teams.first().cityName,
+                sportType = SportType.BASKETBALL,
+                seasonYear = 2026,
+                weekNumber = 1,
+                seedOffset = 0
+            )
+        }
+
+        // Feed caps preserved
+        assertEquals(24, state.decisionReactions.size)
+        assertEquals(30, state.socialFeed.size)
+        assertEquals(16, state.radioSegments.size)
+        assertEquals(16, state.newspaperHeadlines.size)
+
+        // All retained IDs must be strictly unique per feed and globally across all feeds
+        val reactionIds = state.decisionReactions.map { it.id }
+        val socialIds = state.socialFeed.map { it.id }
+        val radioIds = state.radioSegments.map { it.id }
+        val paperIds = state.newspaperHeadlines.map { it.id }
+
+        assertEquals(reactionIds.size, reactionIds.toSet().size)
+        assertEquals(socialIds.size, socialIds.toSet().size)
+        assertEquals(radioIds.size, radioIds.toSet().size)
+        assertEquals(paperIds.size, paperIds.toSet().size)
+
+        val allIds = reactionIds + socialIds + radioIds + paperIds
+        assertEquals(allIds.size, allIds.toSet().size)
+
+        // Persistence round-trip + subsequent post-load reaction also stay collision-free
+        repo.saveFanSentimentState(state)
+        val restored = repo.loadFanSentimentState()
+        assertNotNull(restored)
+        assertEquals(24, restored!!.decisionReactions.size)
+        assertEquals(30, restored.socialFeed.size)
+        assertEquals(16, restored.radioSegments.size)
+        assertEquals(16, restored.newspaperHeadlines.size)
+
+        val afterReload = FanSentimentEngine.recordDecisionReaction(
+            currentState = restored,
+            category = FanDecisionCategory.TICKET_PRICING,
+            decisionTitle = "Post-Reload Same-Week Ticket Action",
+            decisionSummary = "Additional same-week adjustment after reload.",
+            casualDelta = 1,
+            dieHardDelta = 1,
+            franchiseName = teams.first().teamFullName,
+            cityName = teams.first().cityName,
+            sportType = SportType.BASKETBALL,
+            seasonYear = 2026,
+            weekNumber = 1,
+            seedOffset = 0
+        )
+
+        assertEquals(24, afterReload.decisionReactions.size)
+        assertEquals(30, afterReload.socialFeed.size)
+        assertEquals(16, afterReload.radioSegments.size)
+        assertEquals(16, afterReload.newspaperHeadlines.size)
+        assertEquals(afterReload.decisionReactions.size, afterReload.decisionReactions.map { it.id }.toSet().size)
+        assertEquals(afterReload.socialFeed.size, afterReload.socialFeed.map { it.id }.toSet().size)
+        assertEquals(afterReload.radioSegments.size, afterReload.radioSegments.map { it.id }.toSet().size)
+        assertEquals(afterReload.newspaperHeadlines.size, afterReload.newspaperHeadlines.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun fanSentimentScreenRendersSafelyAfterExceedingHistoryCapInSameWeek() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val repo = LeagueRepository(app)
+        repo.clearPrefsSync()
+
+        val viewModel = LeagueViewModel(app)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        viewModel.createNewCustomLeague("Overflow Media League", SportType.BASKETBALL, CommissionerBackground.MARKETING_MAVEN)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val targetTeamId = viewModel.uiState.value.franchises.first().id
+        // Trigger 28 same-week reactions (> 24 decisionReactions cap, > 16 radio/newspaper caps, > 30 social posts cap)
+        repeat(28) { idx ->
+            viewModel.updateFranchiseTicketPrice(targetTeamId, 75 + (idx % 5) * 4)
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val overflowState = viewModel.uiState.value.fanSentimentState
+        assertEquals(24, overflowState.decisionReactions.size)
+        assertEquals(30, overflowState.socialFeed.size)
+        assertEquals(16, overflowState.radioSegments.size)
+        assertEquals(16, overflowState.newspaperHeadlines.size)
+        assertEquals(24, overflowState.decisionReactions.map { it.id }.toSet().size)
+        assertEquals(30, overflowState.socialFeed.map { it.id }.toSet().size)
+        assertEquals(16, overflowState.radioSegments.map { it.id }.toSet().size)
+        assertEquals(16, overflowState.newspaperHeadlines.map { it.id }.toSet().size)
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                val uiState by viewModel.uiState.collectAsState()
+                FanSentimentScreen(uiState = uiState, viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // All 4 tabs must compose LazyColumn / LazyRow items without duplicate-key crash
+        composeTestRule.onNodeWithTag("fan_sentiment_screen").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("tab_media_social").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("SOCIAL MEDIA FEED", substring = true).assertIsDisplayed()
+        val lastSocialId = overflowState.socialFeed.last().id
+        composeTestRule.onNodeWithTag("fan_sentiment_feed_list")
+            .performScrollToNode(hasTestTag("social_post_card_$lastSocialId"))
+        composeTestRule.onNodeWithTag("social_post_card_$lastSocialId").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("tab_media_radio").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("SPORTS TALK RADIO SEGMENTS", substring = true).assertIsDisplayed()
+        val lastRadioId = overflowState.radioSegments.last().id
+        composeTestRule.onNodeWithTag("fan_sentiment_feed_list")
+            .performScrollToNode(hasTestTag("radio_card_$lastRadioId"))
+        composeTestRule.onNodeWithTag("radio_card_$lastRadioId").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("tab_media_newspaper").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("NEWSPAPER HEADLINES", substring = true).assertIsDisplayed()
+        val lastPaperId = overflowState.newspaperHeadlines.last().id
+        composeTestRule.onNodeWithTag("fan_sentiment_feed_list")
+            .performScrollToNode(hasTestTag("newspaper_card_$lastPaperId"))
+        composeTestRule.onNodeWithTag("newspaper_card_$lastPaperId").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("tab_media_all").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fan_sentiment_feed_list")
+            .performScrollToNode(hasTestTag("card_fan_cohort_comparison"))
+        composeTestRule.onNodeWithTag("btn_initiative_casual").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fan_initiative_feedback").assertIsDisplayed()
+    }
 }

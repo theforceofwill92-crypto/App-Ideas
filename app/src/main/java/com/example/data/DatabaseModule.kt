@@ -74,7 +74,7 @@ object DatabaseModule {
     private var repositoryInstance: LeagueRepository? = null
 
     @Volatile
-    private var repositoryContext: Context? = null
+    private var repositoryContextIdentity: Int = 0
 
     @Volatile
     private var containerInstance: LeagueAppContainer? = null
@@ -87,18 +87,19 @@ object DatabaseModule {
 
     fun provideAppContainer(context: Context): LeagueAppContainer {
         val appCtx = context.applicationContext ?: context
+        val ctxIdentity = System.identityHashCode(appCtx)
         val existing = containerInstance
-        if (existing != null && repositoryContext === appCtx) {
+        if (existing != null && repositoryContextIdentity == ctxIdentity) {
             return existing
         }
         return synchronized(this) {
             val again = containerInstance
-            if (again != null && repositoryContext === appCtx) {
+            if (again != null && repositoryContextIdentity == ctxIdentity) {
                 again
             } else {
                 DefaultLeagueAppContainer(appCtx).also {
                     containerInstance = it
-                    repositoryContext = appCtx
+                    repositoryContextIdentity = ctxIdentity
                 }
             }
         }
@@ -142,18 +143,19 @@ object DatabaseModule {
 
     fun provideLeagueRepository(context: Context): LeagueRepository {
         val appCtx = context.applicationContext ?: context
+        val ctxIdentity = System.identityHashCode(appCtx)
         val db = provideDatabase(appCtx)
         val existing = repositoryInstance
-        if (existing != null && repositoryContext === appCtx && overrideDatabaseForTesting == null) {
+        if (existing != null && repositoryContextIdentity == ctxIdentity && overrideDatabaseForTesting == null) {
             return existing
         }
         return synchronized(this) {
             val again = repositoryInstance
-            if (again != null && repositoryContext === appCtx && overrideDatabaseForTesting == null) {
+            if (again != null && repositoryContextIdentity == ctxIdentity && overrideDatabaseForTesting == null) {
                 again
             } else {
                 LeagueRepository(appCtx, db).also {
-                    repositoryContext = appCtx
+                    repositoryContextIdentity = ctxIdentity
                     if (overrideDatabaseForTesting == null) {
                         repositoryInstance = it
                     }
@@ -192,7 +194,7 @@ object DatabaseModule {
         synchronized(this) {
             overrideDatabaseForTesting = null
             repositoryInstance = null
-            repositoryContext = null
+            repositoryContextIdentity = 0
             containerInstance = null
         }
     }
