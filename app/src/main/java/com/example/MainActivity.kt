@@ -48,6 +48,7 @@ import com.example.ui.components.NewLeagueDialog
 import com.example.ui.components.OwnerNoConfidenceTribunalModal
 import com.example.ui.components.PrDamageControlModal
 import com.example.ui.components.RelocationVoteModal
+import com.example.ui.components.RetaliationPowderKegModal
 import com.example.ui.components.RivalAbsorptionNegotiationModal
 import com.example.ui.components.RivalMergerNegotiationModal
 import com.example.ui.components.RivalWatchModal
@@ -225,6 +226,20 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 onInspectGamblingBoxScore = { viewModel.inspectGamblingAnomalyBoxScore() },
                 onSelectChoice = { choice -> viewModel.resolveCrisisDirectorChoice(choice) }
             )
+        } else {
+            val activeRetal = uiState.activeCrisis
+            if (activeRetal != null &&
+                activeRetal.shouldPresentModalNow &&
+                uiState.selectedBoxScoreMatch == null &&
+                !(uiState.showOffSeasonScreen && activeRetal.stage == 3)
+            ) {
+                RetaliationPowderKegModal(
+                    crisis = activeRetal,
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    onInspectRematchBoxScore = { viewModel.inspectRetaliationRematchBoxScore() },
+                    onSelectChoice = { choice -> viewModel.resolveRetaliationCrisisChoice(choice) }
+                )
+            }
         }
 
         if (uiState.showFranchiseManagementModal) {
@@ -276,6 +291,7 @@ fun MainAppContent(viewModel: LeagueViewModel) {
 
         if (!uiState.showPrDamageControlModal &&
             !uiState.showOffSeasonScreen &&
+            !uiState.showBroadcastNegotiationsScreen &&
             uiState.seasonScheduleState.activeFlexDemand == null &&
             uiState.stadiumDealState.activeRelocationVote == null &&
             uiState.stadiumDealState.activeBankruptcyScandal == null &&
@@ -285,6 +301,19 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             uiState.broadcastDeals.activeAuctionSession?.let { auctionSession ->
                 MediaRightsAuctionModal(
                     session = auctionSession,
+                    isSlotLockedByActiveDeal = uiState.broadcastDeals.getSlot(auctionSession.slotType) != null,
+                    onRunBiddingRound = { viewModel.runSlotAuctionBiddingRound() },
+                    onAdjustOfferTerms = { offerId, termYears, bonus, annual, patience, note ->
+                        viewModel.updateSlotAuctionOfferStructure(
+                            offerId = offerId,
+                            termYears = termYears,
+                            lumpSumBonusMillions = bonus,
+                            annualPayoutMillions = annual,
+                            currentPatience = patience,
+                            executiveNote = note,
+                            markCountered = true
+                        )
+                    },
                     onSignOffer = { offerId -> viewModel.signMediaRightsAuctionOffer(offerId) },
                     onDismiss = { viewModel.dismissMediaRightsAuction() }
                 )

@@ -2805,6 +2805,7 @@ class LeagueRepository(
                         put("internationalVenueLabel", s.internationalVenueLabel ?: "")
                         put("broadcastSlot", s.broadcastSlot.key)
                         put("restDays", s.restDays)
+                        put("hypeBonus", s.hypeBonus)
                     }
                 )
             }
@@ -2898,7 +2899,8 @@ class LeagueRepository(
                             internationalVenueId = intlId,
                             internationalVenueLabel = intlLabel,
                             broadcastSlot = GameBroadcastSlot.fromKey(rawBroadcastSlot),
-                            restDays = sObj.optInt("restDays", TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS)
+                            restDays = sObj.optInt("restDays", TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS),
+                            hypeBonus = sObj.optInt("hypeBonus", 0)
                         )
                     )
                 }
@@ -4104,6 +4106,9 @@ class LeagueRepository(
             put("periodicBidsReceivedCount", session.periodicBidsReceivedCount)
             put("lastEscalationSummary", session.lastEscalationSummary ?: "")
             put("selectedOfferId", session.selectedOfferId ?: "")
+            put("isBiddingStopped", session.isBiddingStopped)
+            put("biddingStoppedReason", session.biddingStoppedReason ?: "")
+            put("focusedSlotType", session.focusedSlotType?.name ?: "")
             put("auctionLog", JSONArray(session.auctionLog.take(15)))
         }
         settingsPrefs.edit { putString("broadcast_exclusivity_json", root.toString()) }
@@ -4150,6 +4155,9 @@ class LeagueRepository(
             }
             val logArr = o.optJSONArray("auctionLog") ?: JSONArray()
             val logs = (0 until logArr.length()).mapNotNull { idx -> logArr.optString(idx).takeIf { it.isNotBlank() } }
+            val focusedSlot = o.optString("focusedSlotType").takeIf { it.isNotBlank() }?.let { rawSlot ->
+                runCatching { BroadcastDealSlotType.valueOf(rawSlot) }.getOrNull()
+            }
             val restoredSession = session.copy(
                 biddingRound = o.optInt("biddingRound", 1).coerceAtLeast(1),
                 exclusivityRoundsTotal = o.optInt("exclusivityRoundsTotal", 3).coerceAtLeast(1),
@@ -4159,6 +4167,9 @@ class LeagueRepository(
                 periodicBidsReceivedCount = o.optInt("periodicBidsReceivedCount", 0),
                 lastEscalationSummary = o.optString("lastEscalationSummary").takeIf { it.isNotBlank() },
                 selectedOfferId = o.optString("selectedOfferId").takeIf { it.isNotBlank() } ?: session.selectedOfferId,
+                isBiddingStopped = o.optBoolean("isBiddingStopped", false),
+                biddingStoppedReason = o.optString("biddingStoppedReason").takeIf { it.isNotBlank() },
+                focusedSlotType = focusedSlot,
                 auctionLog = logs.ifEmpty { session.auctionLog }
             )
             restoredContract to restoredSession
@@ -4248,6 +4259,9 @@ class LeagueRepository(
         put("stabilityScore", c.stabilityScore)
         put("hasMoralityWarning", c.hasMoralityWarning)
         c.moralityWarningReason?.let { put("moralityWarningReason", it) }
+        put("upfrontBonusMillions", c.upfrontBonusMillions)
+        put("reputationImpact", c.reputationImpact)
+        put("appliedTacticsSummary", c.appliedTacticsSummary)
         c.ruleDemand?.let { d ->
             put(
                 "ruleDemand",
@@ -4293,7 +4307,10 @@ class LeagueRepository(
             ruleDemand = demand,
             stabilityScore = obj.optInt("stabilityScore", 100).coerceIn(0, 100),
             hasMoralityWarning = obj.optBoolean("hasMoralityWarning", false),
-            moralityWarningReason = obj.optString("moralityWarningReason").takeIf { it.isNotBlank() }
+            moralityWarningReason = obj.optString("moralityWarningReason").takeIf { it.isNotBlank() },
+            upfrontBonusMillions = obj.optLong("upfrontBonusMillions", 0L),
+            reputationImpact = obj.optInt("reputationImpact", 0),
+            appliedTacticsSummary = obj.optString("appliedTacticsSummary", "")
         )
     }
 
@@ -4615,7 +4632,12 @@ class LeagueRepository(
                     slotType = slot,
                     offers = offers,
                     seasonYear = s.optInt("seasonYear", 2026),
-                    triggeredByExpiration = s.optBoolean("triggeredByExpiration", false)
+                    triggeredByExpiration = s.optBoolean("triggeredByExpiration", false),
+                    biddingSession = BroadcastBiddingEngine.createSlotSession(
+                        slotType = slot,
+                        slotOffers = offers,
+                        currentYear = s.optInt("seasonYear", 2026)
+                    )
                 )
             }
             val crashHistArr = root.optJSONArray("streamCrashHistory") ?: JSONArray()
@@ -4825,6 +4847,100 @@ class LeagueRepository(
                 salaryCapStabilized = root.optBoolean("salaryCapStabilized", false),
                 salaryCapDropMillions = root.optLong("salaryCapDropMillions", 0L),
                 lastSummary = root.optString("lastSummary", "Regional Sports Network carriage remains stable.")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveRetaliationCrisisState(state: RetaliationCrisisState) {
+        val root = JSONObject().apply {
+            state.activeCrisis?.let { c ->
+                put(
+                    "activeCrisis",
+                    JSONObject().apply {
+                        put("id", c.id)
+                        put("title", c.title)
+                        put("stage", c.stage)
+                        put("prevented", c.prevented)
+                        put("isAwaitingRematch", c.isAwaitingRematch)
+                        put("isAwaitingOffseason", c.isAwaitingOffseason)
+                        put("rematchGameId", c.rematchGameId)
+                        put("rematchWeek", c.rematchWeek)
+                        put("rematchMatchupTitle", c.rematchMatchupTitle)
+                        put("aggressorPlayerId", c.aggressorPlayerId)
+                        put("aggressorPlayerName", c.aggressorPlayerName)
+                        put("aggressorTeamId", c.aggressorTeamId)
+                        put("aggressorTeamName", c.aggressorTeamName)
+                        put("injuredStarId", c.injuredStarId)
+                        put("injuredStarName", c.injuredStarName)
+                        put("injuredTeamId", c.injuredTeamId)
+                        put("injuredTeamName", c.injuredTeamName)
+                        put("enforcerPlayerId", c.enforcerPlayerId)
+                        put("enforcerPlayerName", c.enforcerPlayerName)
+                        put("brawlBoxScoreNote", c.brawlBoxScoreNote)
+                        put("tvHypeBoostApplied", c.tvHypeBoostApplied)
+                        put("sportType", c.sportType.name)
+                        put("triggerYear", c.triggerYear)
+                        put("triggerWeek", c.triggerWeek)
+                    }
+                )
+            }
+            put("futureRetaliationOddsMultiplier", state.futureRetaliationOddsMultiplier)
+            put("triggeredSeasonYears", JSONArray(state.triggeredSeasonYears.toList()))
+            put("zeroToleranceRuleEnacted", state.zeroToleranceRuleEnacted)
+            put("safetyCzarFunded", state.safetyCzarFunded)
+            put("sponsorMoralityWarningTriggered", state.sponsorMoralityWarningTriggered)
+            put("resolvedArcCount", state.resolvedArcCount)
+            put("lastSummary", state.lastSummary)
+        }
+        settingsPrefs.edit { putString("retaliation_crisis_state_json", root.toString()) }
+    }
+
+    fun loadRetaliationCrisisState(): RetaliationCrisisState? {
+        val raw = settingsPrefs.getString("retaliation_crisis_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val cObj = root.optJSONObject("activeCrisis")
+            val active = if (cObj != null) {
+                ActiveRetaliationCrisis(
+                    id = cObj.optString("id", RetaliationCrisisEngine.EVENT_ID),
+                    title = cObj.optString("title", "The Retaliation Powder Keg"),
+                    stage = cObj.optInt("stage", 1),
+                    prevented = cObj.optBoolean("prevented", false),
+                    isAwaitingRematch = cObj.optBoolean("isAwaitingRematch", false),
+                    isAwaitingOffseason = cObj.optBoolean("isAwaitingOffseason", false),
+                    rematchGameId = cObj.optString("rematchGameId"),
+                    rematchWeek = cObj.optInt("rematchWeek", 8),
+                    rematchMatchupTitle = cObj.optString("rematchMatchupTitle", ""),
+                    aggressorPlayerId = cObj.optString("aggressorPlayerId"),
+                    aggressorPlayerName = cObj.optString("aggressorPlayerName"),
+                    aggressorTeamId = cObj.optString("aggressorTeamId"),
+                    aggressorTeamName = cObj.optString("aggressorTeamName"),
+                    injuredStarId = cObj.optString("injuredStarId"),
+                    injuredStarName = cObj.optString("injuredStarName"),
+                    injuredTeamId = cObj.optString("injuredTeamId"),
+                    injuredTeamName = cObj.optString("injuredTeamName"),
+                    enforcerPlayerId = cObj.optString("enforcerPlayerId"),
+                    enforcerPlayerName = cObj.optString("enforcerPlayerName"),
+                    brawlBoxScoreNote = cObj.optString("brawlBoxScoreNote", ""),
+                    tvHypeBoostApplied = cObj.optBoolean("tvHypeBoostApplied", false),
+                    sportType = runCatching { SportType.valueOf(cObj.optString("sportType")) }.getOrDefault(SportType.BASKETBALL),
+                    triggerYear = cObj.optInt("triggerYear", 2026),
+                    triggerWeek = cObj.optInt("triggerWeek", 6)
+                )
+            } else null
+            val yearsArr = root.optJSONArray("triggeredSeasonYears") ?: JSONArray()
+            val years = (0 until yearsArr.length()).map { idx -> yearsArr.optInt(idx) }.filter { it > 0 }.toSet()
+            RetaliationCrisisState(
+                activeCrisis = active,
+                futureRetaliationOddsMultiplier = root.optDouble("futureRetaliationOddsMultiplier", 1.0),
+                triggeredSeasonYears = years,
+                zeroToleranceRuleEnacted = root.optBoolean("zeroToleranceRuleEnacted", false),
+                safetyCzarFunded = root.optBoolean("safetyCzarFunded", false),
+                sponsorMoralityWarningTriggered = root.optBoolean("sponsorMoralityWarningTriggered", false),
+                resolvedArcCount = root.optInt("resolvedArcCount", 0),
+                lastSummary = root.optString("lastSummary", "")
             )
         } catch (_: Exception) {
             null
@@ -5047,6 +5163,7 @@ class LeagueRepository(
         put("gameMvpTeamName", box.gameMvpTeamName)
         put("gameMvpStatSummary", box.gameMvpStatSummary)
         put("offensiveModifierNote", box.offensiveModifierNote)
+        put("brawlIncidentNote", box.brawlIncidentNote)
         put("homeFatigueApplied", box.homeFatigueApplied)
         put("awayFatigueApplied", box.awayFatigueApplied)
 
@@ -5146,6 +5263,7 @@ class LeagueRepository(
             gameMvpTeamName = o.optString("gameMvpTeamName"),
             gameMvpStatSummary = o.optString("gameMvpStatSummary"),
             offensiveModifierNote = o.optString("offensiveModifierNote", ""),
+            brawlIncidentNote = o.optString("brawlIncidentNote", ""),
             homeFatigueApplied = o.optInt("homeFatigueApplied", 0),
             awayFatigueApplied = o.optInt("awayFatigueApplied", 0),
             awayPlayers = parseBoxPlayers(o.optJSONArray("awayPlayers")),

@@ -1,5 +1,6 @@
 package com.example.model
 
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
@@ -182,6 +183,76 @@ data class SponsorBreachWarning(
     val weekNumber: Int
 )
 
+enum class SponsorNegotiationTacticId(
+    val title: String,
+    val effectSummary: String,
+    val minPatienceRequired: Int,
+    val annualDeltaMillions: Long,
+    val upfrontDeltaMillions: Long,
+    val reputationDelta: Int,
+    val patienceDelta: Int
+) {
+    JERSEY_CREST_EXCLUSIVITY(
+        title = "Grant Primary Jersey & Slot Crest Rights",
+        effectSummary = "+$6M/yr & +$8M Cash (-3 Reputation, Costs 15% Patience)",
+        minPatienceRequired = 20,
+        annualDeltaMillions = 6L,
+        upfrontDeltaMillions = 8L,
+        reputationDelta = -3,
+        patienceDelta = -15
+    ),
+    COMMUNITY_ESG_PLEDGE(
+        title = "Mandate Community & Grassroots Philanthropy Pledge",
+        effectSummary = "+6 Reputation Boost, +20% Patience (-$2M/yr fee concession)",
+        minPatienceRequired = 0,
+        annualDeltaMillions = -2L,
+        upfrontDeltaMillions = 0L,
+        reputationDelta = 6,
+        patienceDelta = 20
+    ),
+    PLAYOFF_PRESENTING_RIGHTS(
+        title = "Bestow Playoff Title & Trophy Presenting Rights",
+        effectSummary = "+$10M/yr Annual Inflow (-2 Reputation, Costs 20% Patience)",
+        minPatienceRequired = 25,
+        annualDeltaMillions = 10L,
+        upfrontDeltaMillions = 0L,
+        reputationDelta = -2,
+        patienceDelta = -20
+    )
+}
+
+data class SponsorBidNegotiationState(
+    val offerId: String,
+    val slotType: LeagueSponsorSlotType,
+    val partnerName: String,
+    val executiveName: String,
+    val executiveTitle: String,
+    val tagline: String,
+    val perkType: LeagueSponsorPerkType,
+    val scandalSensitivity: SponsorScandalSensitivity,
+    val originalAnnualPayoutMillions: Long,
+    val originalTermYears: Int,
+    val baseUpfrontBonusMillions: Long,
+    val baseReputationDelta: Int,
+    val negotiatedAnnualPayoutMillions: Long,
+    val negotiatedTermYears: Int,
+    val negotiatedUpfrontBonusMillions: Long,
+    val patienceRating: Int = 80,
+    val reputationConcession: Int = 0,
+    val appliedTactics: Set<SponsorNegotiationTacticId> = emptySet(),
+    val executiveQuote: String,
+    val ruleDemand: SponsorRuleDemand? = null
+) {
+    val netReputationDelta: Int
+        get() = baseReputationDelta + reputationConcession
+
+    val totalPackageCommitmentMillions: Long
+        get() = negotiatedUpfrontBonusMillions + (negotiatedAnnualPayoutMillions * negotiatedTermYears)
+
+    val isWalkedOut: Boolean
+        get() = patienceRating <= 0
+}
+
 data class LeagueSponsorContract(
     val id: String,
     val slotType: LeagueSponsorSlotType,
@@ -194,7 +265,10 @@ data class LeagueSponsorContract(
     val ruleDemand: SponsorRuleDemand? = null,
     val stabilityScore: Int = 100,
     val hasMoralityWarning: Boolean = false,
-    val moralityWarningReason: String? = null
+    val moralityWarningReason: String? = null,
+    val upfrontBonusMillions: Long = 0L,
+    val reputationImpact: Int = 0,
+    val appliedTacticsSummary: String = ""
 ) {
     val bonusPayoutActiveMillions: Long
         get() = if (ruleDemand != null && ruleDemand.isPassed) ruleDemand.bonusPayout.coerceAtLeast(0L) else 0L
@@ -213,7 +287,12 @@ data class LeagueSponsorOffer(
     val scandalSensitivity: SponsorScandalSensitivity,
     val tagline: String,
     val tradeoffNote: String,
-    val ruleDemand: SponsorRuleDemand? = null
+    val ruleDemand: SponsorRuleDemand? = null,
+    val baseUpfrontBonusMillions: Long = 0L,
+    val baseReputationDelta: Int = 0,
+    val executiveName: String = "",
+    val executiveTitle: String = "",
+    val executiveQuote: String = ""
 ) {
     fun toContract(): LeagueSponsorContract = LeagueSponsorContract(
         id = "lspon_${slotType.key}_${id.takeLast(8)}",
@@ -224,7 +303,9 @@ data class LeagueSponsorOffer(
         perkType = perkType,
         scandalSensitivity = scandalSensitivity,
         tagline = tagline,
-        ruleDemand = ruleDemand
+        ruleDemand = ruleDemand,
+        upfrontBonusMillions = baseUpfrontBonusMillions,
+        reputationImpact = baseReputationDelta
     )
 }
 
@@ -232,7 +313,8 @@ data class LeagueSponsorOfferSession(
     val id: String,
     val slotType: LeagueSponsorSlotType,
     val seasonYear: Int,
-    val offers: List<LeagueSponsorOffer>
+    val offers: List<LeagueSponsorOffer>,
+    val activeNegotiation: SponsorBidNegotiationState? = null
 )
 
 data class SponsorUltimatumEvent(
@@ -304,6 +386,8 @@ data class LeagueSponsorSignOutcome(
     val signedContract: LeagueSponsorContract? = null,
     val queuedRuleVote: OffseasonSponsorRuleVoteItem? = null,
     val projectedNextCapMillions: Long = 0L,
+    val upfrontBonusMillions: Long = 0L,
+    val reputationDelta: Int = 0,
     val headline: String
 )
 
@@ -480,6 +564,36 @@ object LeagueSponsorsEngine {
                 SponsorScandalSensitivity.HIGH -> "High Payout Tradeoff • Demands '${ruleDemand?.ruleName}' (+$${ruleDemand?.bonusPayout}M bonus) & strict scandal ultimatum"
                 SponsorScandalSensitivity.CRITICAL -> "Mega Payout Tradeoff • Demands '${ruleDemand?.ruleName}' (+$${ruleDemand?.bonusPayout}M bonus) & zero-tolerance ultimatum"
             }
+            val baseUpfront = (payout * when (sensitivity) {
+                SponsorScandalSensitivity.LOW -> 0.40
+                SponsorScandalSensitivity.MODERATE -> 0.45
+                SponsorScandalSensitivity.HIGH -> 0.50
+                SponsorScandalSensitivity.CRITICAL -> 0.55
+            }).roundToLong().coerceIn(4L, 28L)
+            val baseRepDelta = when (sensitivity) {
+                SponsorScandalSensitivity.LOW -> 6
+                SponsorScandalSensitivity.MODERATE -> 2
+                SponsorScandalSensitivity.HIGH -> -3
+                SponsorScandalSensitivity.CRITICAL -> -7
+            }
+            val execNames = listOf(
+                "Elena Vance", "Marcus Thorne", "Claire Linwood",
+                "Devon Patel", "Nadia Kowalski", "Harrison Cole"
+            )
+            val execTitles = mapOf(
+                LeagueSponsorSlotType.APPAREL to "VP of Global Brand Activations",
+                LeagueSponsorSlotType.BEVERAGE to "SVP of Stadium & Media Partnerships",
+                LeagueSponsorSlotType.TECH to "Chief Revenue & Innovation Officer",
+                LeagueSponsorSlotType.BETTING to "Managing Director, Commercial Rights"
+            )
+            val execName = execNames[(idx + slotType.ordinal) % execNames.size]
+            val execTitle = execTitles[slotType] ?: "VP of Partnerships"
+            val execQuote = when (sensitivity) {
+                SponsorScandalSensitivity.LOW -> "We value long-term family goodwill and predictable ${slotType.displayName.lowercase()} activations."
+                SponsorScandalSensitivity.MODERATE -> "Give us runway on the term or jersey visibility and we can move on upfront cash."
+                SponsorScandalSensitivity.HIGH -> "We're bringing real capital to the table — protect our brand clause and let's talk structure."
+                SponsorScandalSensitivity.CRITICAL -> "Top-dollar ${slotType.displayName.lowercase()} money comes with strict compliance. Push hard on terms, carefully."
+            }
             LeagueSponsorOffer(
                 id = "lso_${slotType.key}_y${seasonYear}_${idx}_${random.nextInt(1000, 9999)}",
                 slotType = slotType,
@@ -490,7 +604,12 @@ object LeagueSponsorsEngine {
                 scandalSensitivity = sensitivity,
                 tagline = entry.second,
                 tradeoffNote = tradeoffNote,
-                ruleDemand = ruleDemand
+                ruleDemand = ruleDemand,
+                baseUpfrontBonusMillions = baseUpfront,
+                baseReputationDelta = baseRepDelta,
+                executiveName = execName,
+                executiveTitle = execTitle,
+                executiveQuote = execQuote
             )
         }.sortedBy { it.payout }
     }
@@ -641,6 +760,186 @@ object LeagueSponsorsEngine {
         isCustomProposal = true
     )
 
+    private fun basePatienceFor(sensitivity: SponsorScandalSensitivity): Int = when (sensitivity) {
+        SponsorScandalSensitivity.LOW -> 88
+        SponsorScandalSensitivity.MODERATE -> 80
+        SponsorScandalSensitivity.HIGH -> 74
+        SponsorScandalSensitivity.CRITICAL -> 68
+    }
+
+    private fun buildInitialNegotiation(
+        offer: LeagueSponsorOffer,
+        slotType: LeagueSponsorSlotType
+    ): SponsorBidNegotiationState {
+        val upfront = if (offer.baseUpfrontBonusMillions > 0L) offer.baseUpfrontBonusMillions else (offer.payout / 2L).coerceIn(4L, 25L)
+        return SponsorBidNegotiationState(
+            offerId = offer.id,
+            slotType = slotType,
+            partnerName = offer.name,
+            executiveName = offer.executiveName.ifBlank { "Elena Vance" },
+            executiveTitle = offer.executiveTitle.ifBlank { "VP of Partnerships" },
+            tagline = offer.tagline,
+            perkType = offer.perkType,
+            scandalSensitivity = offer.scandalSensitivity,
+            originalAnnualPayoutMillions = offer.payout,
+            originalTermYears = offer.termYears,
+            baseUpfrontBonusMillions = upfront,
+            baseReputationDelta = offer.baseReputationDelta,
+            negotiatedAnnualPayoutMillions = offer.payout,
+            negotiatedTermYears = offer.termYears,
+            negotiatedUpfrontBonusMillions = upfront,
+            patienceRating = basePatienceFor(offer.scandalSensitivity),
+            reputationConcession = 0,
+            appliedTactics = emptySet(),
+            executiveQuote = offer.executiveQuote.ifBlank {
+                "Our opening bid is \$${offer.payout}M/yr over ${offer.termYears} years with +\$${upfront}M upfront. Counter when ready."
+            },
+            ruleDemand = offer.ruleDemand
+        )
+    }
+
+    private fun recomputeNegotiation(
+        offer: LeagueSponsorOffer,
+        slotType: LeagueSponsorSlotType,
+        termYears: Int,
+        upfrontBonusMillions: Long,
+        appliedTactics: Set<SponsorNegotiationTacticId>,
+        quote: String
+    ): SponsorBidNegotiationState {
+        val baseUpfront = if (offer.baseUpfrontBonusMillions > 0L) offer.baseUpfrontBonusMillions else (offer.payout / 2L).coerceIn(4L, 25L)
+        val clampedTerm = termYears.coerceIn(1, 5)
+        val clampedUpfront = upfrontBonusMillions.coerceIn(3L, 60L)
+
+        val tacticUpfrontOffset = appliedTactics.sumOf { it.upfrontDeltaMillions }
+        val tacticAnnualDelta = appliedTactics.sumOf { it.annualDeltaMillions }
+        val tacticRepDelta = appliedTactics.sumOf { it.reputationDelta }
+        val tacticPatienceDelta = appliedTactics.sumOf { it.patienceDelta }
+
+        val sliderUpfront = (clampedUpfront - tacticUpfrontOffset).coerceAtLeast(3L)
+        val termDelta = clampedTerm - offer.termYears
+        val bonusDiff = sliderUpfront - baseUpfront
+        val annualAdjusted = (offer.payout + (termDelta * 2.5) - ((bonusDiff.toDouble() / clampedTerm.coerceAtLeast(1)) * 0.65) + tacticAnnualDelta)
+            .roundToLong()
+            .coerceAtLeast(4L)
+
+        val thresholdUpfront = (baseUpfront * 1.35)
+        val upfrontStressPenalty = if (sliderUpfront > thresholdUpfront) {
+            ((sliderUpfront - thresholdUpfront) / 1.4).roundToInt().coerceIn(3, 35)
+        } else 0
+        val shortTermPenalty = if (clampedTerm < offer.termYears && clampedTerm == 1 && offer.termYears >= 3) 8 else 0
+        val patience = (basePatienceFor(offer.scandalSensitivity) + tacticPatienceDelta - upfrontStressPenalty - shortTermPenalty)
+            .coerceIn(0, 100)
+
+        return SponsorBidNegotiationState(
+            offerId = offer.id,
+            slotType = slotType,
+            partnerName = offer.name,
+            executiveName = offer.executiveName.ifBlank { "Elena Vance" },
+            executiveTitle = offer.executiveTitle.ifBlank { "VP of Partnerships" },
+            tagline = offer.tagline,
+            perkType = offer.perkType,
+            scandalSensitivity = offer.scandalSensitivity,
+            originalAnnualPayoutMillions = offer.payout,
+            originalTermYears = offer.termYears,
+            baseUpfrontBonusMillions = baseUpfront,
+            baseReputationDelta = offer.baseReputationDelta,
+            negotiatedAnnualPayoutMillions = annualAdjusted,
+            negotiatedTermYears = clampedTerm,
+            negotiatedUpfrontBonusMillions = clampedUpfront,
+            patienceRating = patience,
+            reputationConcession = tacticRepDelta,
+            appliedTactics = appliedTactics,
+            executiveQuote = quote,
+            ruleDemand = offer.ruleDemand
+        )
+    }
+
+    fun selectOfferForNegotiation(
+        currentState: LeagueSponsorsState,
+        offerId: String
+    ): LeagueSponsorsState {
+        val session = currentState.activeOfferSession ?: return currentState
+        val offer = session.offers.firstOrNull { it.id == offerId } ?: return currentState
+        val negotiation = buildInitialNegotiation(offer, session.slotType)
+        return currentState.copy(
+            activeOfferSession = session.copy(activeNegotiation = negotiation)
+        )
+    }
+
+    fun clearSelectedNegotiation(
+        currentState: LeagueSponsorsState
+    ): LeagueSponsorsState {
+        val session = currentState.activeOfferSession ?: return currentState
+        return currentState.copy(
+            activeOfferSession = session.copy(activeNegotiation = null)
+        )
+    }
+
+    fun updateActiveNegotiationTerms(
+        currentState: LeagueSponsorsState,
+        termYears: Int,
+        upfrontBonusMillions: Long
+    ): LeagueSponsorsState {
+        val session = currentState.activeOfferSession ?: return currentState
+        val neg = session.activeNegotiation ?: return currentState
+        val offer = session.offers.firstOrNull { it.id == neg.offerId } ?: return currentState
+
+        val quote = when {
+            upfrontBonusMillions > neg.baseUpfrontBonusMillions * 1.35 + neg.appliedTactics.sumOf { it.upfrontDeltaMillions } ->
+                "Demanding \$${upfrontBonusMillions}M upfront stretches our marketing allocation — our board's patience is thinning."
+            termYears > offer.termYears ->
+                "A $termYears-year runway lets our national campaigns compound. We'll raise our annual rights fee."
+            termYears < offer.termYears ->
+                "$termYears years is brief for an official ${session.slotType.displayName.lowercase()} alliance — we'll trim the annual payout accordingly."
+            else ->
+                "Updated structure on the table: \$${termYears}Y term with \$${upfrontBonusMillions}M upfront."
+        }
+        val updatedNeg = recomputeNegotiation(
+            offer = offer,
+            slotType = session.slotType,
+            termYears = termYears,
+            upfrontBonusMillions = upfrontBonusMillions,
+            appliedTactics = neg.appliedTactics,
+            quote = quote
+        )
+        return currentState.copy(
+            activeOfferSession = session.copy(activeNegotiation = updatedNeg)
+        )
+    }
+
+    fun applyNegotiationTactic(
+        currentState: LeagueSponsorsState,
+        tactic: SponsorNegotiationTacticId
+    ): LeagueSponsorsState {
+        val session = currentState.activeOfferSession ?: return currentState
+        val neg = session.activeNegotiation ?: return currentState
+        val offer = session.offers.firstOrNull { it.id == neg.offerId } ?: return currentState
+        if (tactic in neg.appliedTactics) return currentState
+        if (neg.patienceRating < tactic.minPatienceRequired) return currentState
+
+        val nextTactics = neg.appliedTactics + tactic
+        val nextUpfront = (neg.negotiatedUpfrontBonusMillions + tactic.upfrontDeltaMillions).coerceIn(3L, 60L)
+        val quote = when (tactic) {
+            SponsorNegotiationTacticId.JERSEY_CREST_EXCLUSIVITY ->
+                "Exclusive slot & front-of-jersey crest rights secured! Adding +$6M/yr and +$8M upfront cash."
+            SponsorNegotiationTacticId.COMMUNITY_ESG_PLEDGE ->
+                "A joint youth & grassroots ESG initiative?! Our board applauds this — patience & public goodwill restored."
+            SponsorNegotiationTacticId.PLAYOFF_PRESENTING_RIGHTS ->
+                "Championship Series Presented by ${neg.partnerName}?! That's billboard gold — adding +$10M/yr!"
+        }
+        val updatedNeg = recomputeNegotiation(
+            offer = offer,
+            slotType = session.slotType,
+            termYears = neg.negotiatedTermYears,
+            upfrontBonusMillions = nextUpfront,
+            appliedTactics = nextTactics,
+            quote = quote
+        )
+        return currentState.copy(
+            activeOfferSession = session.copy(activeNegotiation = updatedNeg)
+        )
+    }
+
     fun openOfferSessionForSlot(
         currentState: LeagueSponsorsState,
         slotType: LeagueSponsorSlotType,
@@ -661,7 +960,8 @@ object LeagueSponsorsEngine {
                 id = "ls_session_${slotType.key}_y${seasonYear}_${random.nextInt(100, 999)}",
                 slotType = slotType,
                 seasonYear = seasonYear,
-                offers = offers
+                offers = offers,
+                activeNegotiation = null
             )
         )
     }
@@ -696,7 +996,27 @@ object LeagueSponsorsEngine {
                 headline = "Invalid sponsor offer selection."
             )
 
-        val contract = offer.toContract()
+        val activeNeg = session.activeNegotiation?.takeIf { it.offerId == offerId }
+        if (activeNeg?.isWalkedOut == true) {
+            return LeagueSponsorSignOutcome(
+                success = false,
+                message = "${activeNeg.partnerName} walked out! Offer a Community ESG Pledge or pick another bid.",
+                updatedState = currentState,
+                headline = "Negotiation stalled: ${activeNeg.partnerName} walked out."
+            )
+        }
+
+        val contract = if (activeNeg != null) {
+            offer.toContract().copy(
+                payout = activeNeg.negotiatedAnnualPayoutMillions,
+                yearsLeft = activeNeg.negotiatedTermYears,
+                upfrontBonusMillions = activeNeg.negotiatedUpfrontBonusMillions,
+                reputationImpact = activeNeg.netReputationDelta,
+                appliedTacticsSummary = activeNeg.appliedTactics.joinToString(" • ") { it.title }
+            )
+        } else {
+            offer.toContract()
+        }
         val queuedVote = contract.ruleDemand?.let { demand ->
             OffseasonSponsorRuleVoteItem(
                 ruleId = demand.ruleId,
@@ -720,13 +1040,14 @@ object LeagueSponsorsEngine {
         val ruleDemandSuffix = if (queuedVote != null) {
             " '${queuedVote.ruleName}' queued for next Offseason Rules Committee vote."
         } else ""
+        val upfrontSuffix = if (contract.upfrontBonusMillions > 0L) " + \$${contract.upfrontBonusMillions}M upfront" else ""
 
         val updatedSponsors = currentState
             .withSlot(session.slotType, contract)
             .copy(
                 activeOfferSession = null,
                 pendingOffseasonRuleVotes = updatedPendingVotes,
-                lastSummary = "Signed ${contract.name} to ${session.slotType.displayName} slot (+\$${contract.payout}M/yr, ${contract.yearsLeft}Y, ${contract.scandalSensitivity.label}).$ruleDemandSuffix"
+                lastSummary = "Signed ${contract.name} to ${session.slotType.displayName} slot (+\$${contract.payout}M/yr$upfrontSuffix, ${contract.yearsLeft}Y, ${contract.scandalSensitivity.label}).$ruleDemandSuffix"
             )
         val projection = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = franchises,
@@ -734,14 +1055,16 @@ object LeagueSponsorsEngine {
             unionAgreement = unionAgreement,
             leagueSponsors = updatedSponsors
         )
-        val headline = "LEAGUE SPONSOR SIGNED (${session.slotType.displayName.uppercase()}): ${contract.name} inked ${contract.yearsLeft}Y/\$${contract.payout}M per yr (${contract.perkType.title} • ${contract.scandalSensitivity.label}).$ruleDemandSuffix Projected Cap: \$${projection.nextSalaryCapMillions}M."
+        val headline = "LEAGUE SPONSOR SIGNED (${session.slotType.displayName.uppercase()}): ${contract.name} inked ${contract.yearsLeft}Y/\$${contract.payout}M per yr$upfrontSuffix (${contract.perkType.title} • ${contract.scandalSensitivity.label}).$ruleDemandSuffix Projected Cap: \$${projection.nextSalaryCapMillions}M."
         return LeagueSponsorSignOutcome(
             success = true,
-            message = "Signed ${contract.name} (+\$${contract.payout}M/yr) to ${session.slotType.displayName}.$ruleDemandSuffix",
+            message = "Signed ${contract.name} (+\$${contract.payout}M/yr$upfrontSuffix) to ${session.slotType.displayName}.$ruleDemandSuffix",
             updatedState = updatedSponsors,
             signedContract = contract,
             queuedRuleVote = queuedVote,
             projectedNextCapMillions = projection.nextSalaryCapMillions,
+            upfrontBonusMillions = contract.upfrontBonusMillions,
+            reputationDelta = contract.reputationImpact,
             headline = headline
         )
     }

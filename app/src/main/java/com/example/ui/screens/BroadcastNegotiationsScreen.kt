@@ -31,6 +31,7 @@ import com.example.data.InitialLeagueData
 import com.example.model.BroadcastBidStatus
 import com.example.model.BroadcastBiddingEngine
 import com.example.model.BroadcastContractOffer
+import com.example.model.BroadcastDealSlotType
 import com.example.model.NetworkScope
 import com.example.ui.components.ProgressBarWithLabel
 import com.example.ui.theme.*
@@ -45,11 +46,36 @@ fun BroadcastNegotiationsScreen(
     viewModel: LeagueViewModel,
     modifier: Modifier = Modifier
 ) {
-    val session = remember(uiState.broadcastBiddingSession) {
-        if (uiState.broadcastBiddingSession.offers.isNotEmpty()) {
-            uiState.broadcastBiddingSession
-        } else {
-            BroadcastBiddingEngine.createInitialSession(
+    val focusedSlot = uiState.broadcastBiddingSession.focusedSlotType
+    val activeSlotDeal = focusedSlot?.let { uiState.broadcastDeals.getSlot(it) }
+    val activeSlotAuction = uiState.broadcastDeals.activeAuctionSession?.takeIf { it.slotType == focusedSlot }
+    val isSlotAuctionMode = focusedSlot != null && activeSlotDeal == null && activeSlotAuction != null
+    val isDealLocked = if (focusedSlot != null) {
+        activeSlotDeal != null
+    } else {
+        uiState.broadcastBiddingSession.isBiddingStopped
+    }
+
+    val session = remember(
+        uiState.broadcastBiddingSession,
+        uiState.broadcastDeals.activeAuctionSession,
+        focusedSlot,
+        isSlotAuctionMode
+    ) {
+        when {
+            isSlotAuctionMode -> {
+                activeSlotAuction!!.biddingSession ?: BroadcastBiddingEngine.createSlotSession(
+                    slotType = activeSlotAuction.slotType,
+                    slotOffers = activeSlotAuction.offers,
+                    currentContract = uiState.activeBroadcast,
+                    teamCount = uiState.franchises.size,
+                    playerRevenueSharePct = uiState.unionAgreement.playerRevenueSharePct,
+                    currentFanbaseMillions = uiState.totalLeagueFanbaseMillions,
+                    currentYear = uiState.currentYear
+                )
+            }
+            uiState.broadcastBiddingSession.offers.isNotEmpty() -> uiState.broadcastBiddingSession
+            else -> BroadcastBiddingEngine.createInitialSession(
                 bidders = InitialLeagueData.getNetworkBidders(),
                 currentContract = uiState.activeBroadcast,
                 teamCount = uiState.franchises.size,
@@ -60,17 +86,85 @@ fun BroadcastNegotiationsScreen(
         }
     }
 
+    val onSelectOffer: (String) -> Unit = { offerId ->
+        if (isSlotAuctionMode) {
+            viewModel.selectMediaRightsAuctionOffer(offerId)
+        } else {
+            viewModel.selectBroadcastOffer(offerId)
+        }
+    }
+    val onRunRound: () -> Unit = {
+        if (!isDealLocked) {
+            if (isSlotAuctionMode) {
+                viewModel.runSlotAuctionBiddingRound()
+            } else {
+                viewModel.runBroadcastBiddingRound()
+            }
+        }
+    }
+    val onUpdateStructure: (
+        offerId: String,
+        termYears: Int,
+        lumpSumBonusMillions: Long,
+        annualPayoutMillions: Long,
+        currentPatience: Int,
+        executiveNote: String,
+        digitalExclusivity: Boolean?,
+        playoffPrimetime: Boolean?
+    ) -> Unit = { offerId, termYears, lumpSumBonusMillions, annualPayoutMillions, currentPatience, executiveNote, digitalExclusivity, playoffPrimetime ->
+        if (!isDealLocked) {
+            if (isSlotAuctionMode) {
+                viewModel.updateSlotAuctionOfferStructure(
+                    offerId = offerId,
+                    termYears = termYears,
+                    lumpSumBonusMillions = lumpSumBonusMillions,
+                    annualPayoutMillions = annualPayoutMillions,
+                    currentPatience = currentPatience,
+                    executiveNote = executiveNote,
+                    digitalExclusivity = digitalExclusivity,
+                    playoffPrimetime = playoffPrimetime,
+                    markCountered = true
+                )
+            } else {
+                viewModel.updateBroadcastOfferStructure(
+                    offerId = offerId,
+                    termYears = termYears,
+                    lumpSumBonusMillions = lumpSumBonusMillions,
+                    annualPayoutMillions = annualPayoutMillions,
+                    currentPatience = currentPatience,
+                    executiveNote = executiveNote,
+                    digitalExclusivity = digitalExclusivity,
+                    playoffPrimetime = playoffPrimetime,
+                    markCountered = true
+                )
+            }
+        }
+    }
+    val onSignOffer: (String) -> Unit = { offerId ->
+        if (!isDealLocked) {
+            if (isSlotAuctionMode) {
+                viewModel.signMediaRightsAuctionOffer(offerId)
+            } else {
+                viewModel.acceptBroadcastOffer(offerId)
+            }
+        }
+    }
+
     var scopeFilterIndex by remember { mutableStateOf(0) } // 0: All, 1: National, 2: Regional
 
-    val filteredOffers = remember(session.offers, scopeFilterIndex) {
-        when (scopeFilterIndex) {
-            1 -> session.offers.filter {
-                it.bidder.scope == NetworkScope.NATIONAL_CABLE ||
-                    it.bidder.scope == NetworkScope.GLOBAL_STREAMING ||
-                    it.bidder.scope == NetworkScope.FREE_TO_AIR
+    val filteredOffers = remember(session.offers, scopeFilterIndex, isSlotAuctionMode) {
+        if (isSlotAuctionMode) {
+            session.offers
+        } else {
+            when (scopeFilterIndex) {
+                1 -> session.offers.filter {
+                    it.bidder.scope == NetworkScope.NATIONAL_CABLE ||
+                        it.bidder.scope == NetworkScope.GLOBAL_STREAMING ||
+                        it.bidder.scope == NetworkScope.FREE_TO_AIR
+                }
+                2 -> session.offers.filter { it.bidder.scope == NetworkScope.REGIONAL_RSN }
+                else -> session.offers
             }
-            2 -> session.offers.filter { it.bidder.scope == NetworkScope.REGIONAL_RSN }
-            else -> session.offers
         }
     }
 
@@ -215,7 +309,125 @@ fun BroadcastNegotiationsScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        // Unified 3-Slot Portfolio & War Room Switcher
+                        Text(
+                            text = "PORTFOLIO SLOTS (${uiState.broadcastDeals.activeCount}/3 ACTIVE • \$${uiState.broadcastDeals.totalAnnualPayoutMillions}M/YR)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Black,
+                            color = GoldPrimary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("broadcast_portfolio_slot_selector")
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = focusedSlot == null,
+                                    onClick = { viewModel.selectBroadcastPortfolioSlot(null) },
+                                    label = {
+                                        Text(
+                                            text = if (uiState.broadcastBiddingSession.isBiddingStopped) "Desk (Locked)" else "All Desk",
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("slot_pill_all")
+                                )
+                            }
+                            items(BroadcastDealSlotType.entries) { slotType ->
+                                val deal = uiState.broadcastDeals.getSlot(slotType)
+                                FilterChip(
+                                    selected = focusedSlot == slotType,
+                                    onClick = { viewModel.selectBroadcastPortfolioSlot(slotType) },
+                                    label = {
+                                        val shortName = when (slotType) {
+                                            BroadcastDealSlotType.FLAGSHIP_NETWORK -> "Flagship"
+                                            BroadcastDealSlotType.CABLE_PACKAGE -> "Cable"
+                                            BroadcastDealSlotType.STREAMING_EXCLUSIVE -> "Stream"
+                                        }
+                                        val statusTxt = if (deal != null) "\$${deal.annualPayoutMillions}M (${deal.yearsRemaining}y)" else "OPEN • 3 BIDS"
+                                        Text("$shortName: $statusTxt", fontWeight = FontWeight.Bold)
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("slot_pill_${slotType.key}")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (isDealLocked) {
+                            Surface(
+                                color = EmeraldAccent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.5.dp, EmeraldAccent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                    .testTag("banner_bidding_stopped_active_deal")
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "Deal active bidding stopped",
+                                            tint = EmeraldAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "DEAL ACTIVE • BIDDING STOPPED",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = EmeraldAccent
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    val lockDetail = when {
+                                        activeSlotDeal != null -> "${activeSlotDeal.slotType.displayName} is under contract with ${activeSlotDeal.partnerName} (\$${activeSlotDeal.annualPayoutMillions}M/yr, ${activeSlotDeal.yearsRemaining}y left). Bidding is paused until expiry or opt-out."
+                                        !uiState.broadcastBiddingSession.biddingStoppedReason.isNullOrBlank() -> uiState.broadcastBiddingSession.biddingStoppedReason!!
+                                        else -> "An active media rights deal is in force. Bidding is stopped until expiration or slot opt-out."
+                                    }
+                                    Text(
+                                        text = lockDetail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            val targetSlot = focusedSlot
+                                                ?: BroadcastBiddingEngine.mapScopeToSlotType(currentOffer.bidder.scope)
+                                            viewModel.expireBroadcastDealSlotForAuction(targetSlot)
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("btn_unlock_slot_bidding")
+                                    ) {
+                                        Text(
+                                            text = if (focusedSlot != null) {
+                                                "Opt Out of ${focusedSlot.displayName} & Open 3-Bid Bidding"
+                                            } else {
+                                                "Opt Out Slot & Reopen 3-Bid Bidding"
+                                            },
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,7 +435,11 @@ fun BroadcastNegotiationsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "COMPETITIVE RIGHTS AUCTION • ROUND ${session.biddingRound}",
+                                    text = if (isSlotAuctionMode) {
+                                        "${focusedSlot!!.displayName.uppercase()} AUCTION • ROUND ${session.biddingRound}"
+                                    } else {
+                                        "COMPETITIVE RIGHTS AUCTION • ROUND ${session.biddingRound}"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Black,
                                     color = CyanAccent,
@@ -231,7 +447,11 @@ fun BroadcastNegotiationsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Current Deal: ${uiState.activeBroadcast.partnerName}",
+                                    text = if (activeSlotDeal != null) {
+                                        "Active Slot: ${activeSlotDeal.partnerName}"
+                                    } else {
+                                        "Current Deal: ${uiState.activeBroadcast.partnerName}"
+                                    },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -239,7 +459,11 @@ fun BroadcastNegotiationsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "\$${uiState.activeBroadcast.annualPayoutMillions}M/yr • ${uiState.activeBroadcast.yearsRemaining} yrs left • $activeBiddersCount/${session.offers.size} active bidders",
+                                    text = if (activeSlotDeal != null) {
+                                        "\$${activeSlotDeal.annualPayoutMillions}M/yr • ${activeSlotDeal.yearsRemaining} yrs left • Bidding locked"
+                                    } else {
+                                        "\$${uiState.activeBroadcast.annualPayoutMillions}M/yr • ${uiState.activeBroadcast.yearsRemaining} yrs left • $activeBiddersCount/${session.offers.size} active bidders"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -306,60 +530,6 @@ fun BroadcastNegotiationsScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = { viewModel.runBroadcastBiddingRound() },
-                            enabled = activeBiddersCount > 1,
-                            colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("btn_run_bidding_round")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Gavel,
-                                contentDescription = "Run bidding round",
-                                tint = Color.Black,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (activeBiddersCount > 1) {
-                                    "Run Competitive Bidding Round ${session.biddingRound + 1}"
-                                } else {
-                                    "Final Network Offer On Table"
-                                },
-                                color = Color.Black,
-                                fontWeight = FontWeight.Black
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        OutlinedButton(
-                            onClick = { viewModel.triggerPeriodicBroadcastBidNow() },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("btn_periodic_rival_bid")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = "Receive Periodic Rival Bid",
-                                tint = GoldPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Receive Periodic Rival Bid",
-                                fontWeight = FontWeight.Bold,
-                                color = GoldPrimary
-                            )
-                        }
-
                         AnimatedVisibility(visible = session.lastEscalationSummary != null) {
                             session.lastEscalationSummary?.let { summary ->
                                 Surface(
@@ -367,7 +537,7 @@ fun BroadcastNegotiationsScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 10.dp)
+                                        .padding(top = 8.dp)
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                                         .testTag("banner_bidding_round_summary")
                                 ) {
@@ -390,6 +560,73 @@ fun BroadcastNegotiationsScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = onRunRound,
+                                enabled = !isDealLocked && activeBiddersCount > 1,
+                                colors = ButtonDefaults.buttonColors(containerColor = CyanAccent),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_run_bidding_round")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Gavel,
+                                    contentDescription = "Run bidding round",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        isDealLocked -> "Bidding Stopped"
+                                        activeBiddersCount > 1 -> "Run Round ${session.biddingRound + 1}"
+                                        else -> "Final Offer"
+                                    },
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { viewModel.triggerPeriodicBroadcastBidNow() },
+                                enabled = !isDealLocked && !isSlotAuctionMode,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("btn_periodic_rival_bid")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = "Receive Periodic Rival Bid",
+                                    tint = if (isDealLocked || isSlotAuctionMode) MaterialTheme.colorScheme.onSurfaceVariant else GoldPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (isDealLocked) "Paused" else "Rival Bid",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = if (isDealLocked || isSlotAuctionMode) MaterialTheme.colorScheme.onSurfaceVariant else GoldPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -449,7 +686,7 @@ fun BroadcastNegotiationsScreen(
                         BroadcastOfferCard(
                             offer = offer,
                             isSelected = offer.id == currentOffer.id,
-                            onClick = { viewModel.selectBroadcastOffer(offer.id) }
+                            onClick = { onSelectOffer(offer.id) }
                         )
                     }
                 }
@@ -626,7 +863,7 @@ fun BroadcastNegotiationsScreen(
 
                         Slider(
                             value = currentOffer.termYears.toFloat(),
-                            enabled = !isWithdrawn,
+                            enabled = !isWithdrawn && !isDealLocked,
                             onValueChange = { newYearsFloat ->
                                 val newYears = newYearsFloat.toInt().coerceIn(1, 7)
                                 val termDelta = newYears - currentOffer.bidder.preferredTermYears
@@ -637,14 +874,15 @@ fun BroadcastNegotiationsScreen(
                                 } else {
                                     "$newYears years is short for our programming grid — we trimmed annual rights accordingly."
                                 }
-                                viewModel.updateBroadcastOfferStructure(
-                                    offerId = currentOffer.id,
-                                    termYears = newYears,
-                                    lumpSumBonusMillions = currentOffer.lumpSumBonusMillions,
-                                    annualPayoutMillions = adjustedAnnual,
-                                    currentPatience = currentOffer.currentPatience,
-                                    executiveNote = note,
-                                    markCountered = true
+                                onUpdateStructure(
+                                    currentOffer.id,
+                                    newYears,
+                                    currentOffer.lumpSumBonusMillions,
+                                    adjustedAnnual,
+                                    currentOffer.currentPatience,
+                                    note,
+                                    null,
+                                    null
                                 )
                             },
                             valueRange = 1f..7f,
@@ -681,7 +919,7 @@ fun BroadcastNegotiationsScreen(
 
                         Slider(
                             value = currentOffer.lumpSumBonusMillions.toFloat().coerceIn(5f, 70f),
-                            enabled = !isWithdrawn,
+                            enabled = !isWithdrawn && !isDealLocked,
                             onValueChange = { newBonusFloat ->
                                 val newBonus = newBonusFloat.roundToLong().coerceIn(5L, 70L)
                                 val bonusDiff = newBonus - currentOffer.lumpSumBonusMillions
@@ -693,14 +931,15 @@ fun BroadcastNegotiationsScreen(
                                 } else {
                                     "Restructured signing bonus to \$${newBonus}M upfront with \$${adjustedAnnual}M Year-1 rights."
                                 }
-                                viewModel.updateBroadcastOfferStructure(
-                                    offerId = currentOffer.id,
-                                    termYears = currentOffer.termYears,
-                                    lumpSumBonusMillions = newBonus,
-                                    annualPayoutMillions = adjustedAnnual,
-                                    currentPatience = (currentOffer.currentPatience - patienceDrop).coerceAtLeast(10),
-                                    executiveNote = note,
-                                    markCountered = true
+                                onUpdateStructure(
+                                    currentOffer.id,
+                                    currentOffer.termYears,
+                                    newBonus,
+                                    adjustedAnnual,
+                                    (currentOffer.currentPatience - patienceDrop).coerceAtLeast(10),
+                                    note,
+                                    null,
+                                    null
                                 )
                             },
                             valueRange = 5f..70f,
@@ -747,18 +986,19 @@ fun BroadcastNegotiationsScreen(
                     OutlinedButton(
                         onClick = {
                             if (currentOffer.currentPatience >= 25) {
-                                viewModel.updateBroadcastOfferStructure(
-                                    offerId = currentOffer.id,
-                                    termYears = currentOffer.termYears,
-                                    lumpSumBonusMillions = currentOffer.lumpSumBonusMillions + 6L,
-                                    annualPayoutMillions = currentOffer.annualPayoutMillions + 8L,
-                                    currentPatience = currentOffer.currentPatience - 22,
-                                    executiveNote = "Playing rival networks against us? Fine — +\$8M/yr and +\$6M bonus added, but watch your leverage.",
-                                    markCountered = true
+                                onUpdateStructure(
+                                    currentOffer.id,
+                                    currentOffer.termYears,
+                                    currentOffer.lumpSumBonusMillions + 6L,
+                                    currentOffer.annualPayoutMillions + 8L,
+                                    currentOffer.currentPatience - 22,
+                                    "Playing rival networks against us? Fine — +\$8M/yr and +\$6M bonus added, but watch your leverage.",
+                                    null,
+                                    null
                                 )
                             }
                         },
-                        enabled = !isWithdrawn && currentOffer.currentPatience >= 25,
+                        enabled = !isWithdrawn && !isDealLocked && currentOffer.currentPatience >= 25,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -779,18 +1019,18 @@ fun BroadcastNegotiationsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            viewModel.updateBroadcastOfferStructure(
-                                offerId = currentOffer.id,
-                                termYears = currentOffer.termYears.coerceAtLeast(4),
-                                lumpSumBonusMillions = currentOffer.lumpSumBonusMillions + 15L,
-                                annualPayoutMillions = currentOffer.annualPayoutMillions,
-                                currentPatience = (currentOffer.currentPatience + 12).coerceAtMost(100),
-                                executiveNote = "Exclusive digital live streaming rights unlocked! Adding +\$15M upfront cash happily.",
-                                digitalExclusivity = true,
-                                markCountered = true
+                            onUpdateStructure(
+                                currentOffer.id,
+                                currentOffer.termYears.coerceAtLeast(4),
+                                currentOffer.lumpSumBonusMillions + 15L,
+                                currentOffer.annualPayoutMillions,
+                                (currentOffer.currentPatience + 12).coerceAtMost(100),
+                                "Exclusive digital live streaming rights unlocked! Adding +\$15M upfront cash happily.",
+                                true,
+                                null
                             )
                         },
-                        enabled = !isWithdrawn && !currentOffer.digitalExclusivityIncluded,
+                        enabled = !isWithdrawn && !isDealLocked && !currentOffer.digitalExclusivityIncluded,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -814,18 +1054,18 @@ fun BroadcastNegotiationsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            viewModel.updateBroadcastOfferStructure(
-                                offerId = currentOffer.id,
-                                termYears = currentOffer.termYears,
-                                lumpSumBonusMillions = currentOffer.lumpSumBonusMillions,
-                                annualPayoutMillions = currentOffer.annualPayoutMillions + 4L,
-                                currentPatience = (currentOffer.currentPatience + 25).coerceAtMost(100),
-                                executiveNote = "Exclusive playoff primetime windows calmed our board. Raising annual payout +\$4M/yr.",
-                                playoffPrimetime = true,
-                                markCountered = true
+                            onUpdateStructure(
+                                currentOffer.id,
+                                currentOffer.termYears,
+                                currentOffer.lumpSumBonusMillions,
+                                currentOffer.annualPayoutMillions + 4L,
+                                (currentOffer.currentPatience + 25).coerceAtMost(100),
+                                "Exclusive playoff primetime windows calmed our board. Raising annual payout +\$4M/yr.",
+                                null,
+                                true
                             )
                         },
-                        enabled = !isWithdrawn && !currentOffer.playoffPrimetimeIncluded,
+                        enabled = !isWithdrawn && !isDealLocked && !currentOffer.playoffPrimetimeIncluded,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -1123,8 +1363,8 @@ fun BroadcastNegotiationsScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Button(
-                            onClick = { viewModel.acceptBroadcastOffer(currentOffer.id) },
-                            enabled = !isWithdrawn && currentOffer.currentPatience > 0,
+                            onClick = { onSignOffer(currentOffer.id) },
+                            enabled = !isWithdrawn && !isDealLocked && currentOffer.currentPatience > 0,
                             colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1136,10 +1376,10 @@ fun BroadcastNegotiationsScreen(
                             Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (isWithdrawn) {
-                                    "Network Withdrew From Auction"
-                                } else {
-                                    "Accept & Sign (+\$${currentOffer.lumpSumBonusMillions}M Upfront)"
+                                text = when {
+                                    isDealLocked -> "Deal Active • Bidding Stopped"
+                                    isWithdrawn -> "Network Withdrew From Auction"
+                                    else -> "Accept & Sign (+\$${currentOffer.lumpSumBonusMillions}M Upfront)"
                                 },
                                 color = Color.Black,
                                 fontWeight = FontWeight.Black,
@@ -1150,17 +1390,6 @@ fun BroadcastNegotiationsScreen(
                         }
                     }
                 }
-            }
-
-            item(key = "broadcast_deals_3slots_war_room") {
-                Spacer(modifier = Modifier.height(16.dp))
-                com.example.ui.components.BroadcastDealsOverviewSection(
-                    broadcastDeals = uiState.broadcastDeals,
-                    onOpenAuctionForSlot = { slotType -> viewModel.openMediaRightsAuctionForSlot(slotType) },
-                    onExpireSlotForAuction = { slotType -> viewModel.expireBroadcastDealSlotForAuction(slotType) },
-                    onResolveStreamCrash = { choice -> viewModel.resolvePlayoffStreamCrash(choice) },
-                    cashReservesMillions = uiState.cashReservesMillions
-                )
             }
         }
     }

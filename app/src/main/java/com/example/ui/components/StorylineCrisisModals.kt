@@ -9,10 +9,14 @@ import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.model.ActiveRetaliationCrisis
 import com.example.model.EndorsementCrisisEngine
 import com.example.model.EndorsementCrisisPath
 import com.example.model.EndorsementCrisisState
+import com.example.model.RetaliationCrisisChoiceId
+import com.example.model.RetaliationCrisisEngine
 import com.example.model.RsnCrisisPath
 import com.example.model.RsnCrisisState
 import com.example.ui.theme.*
@@ -290,3 +294,148 @@ fun RsnCrisisModal(
         }
     }
 }
+
+@Composable
+fun RetaliationPowderKegModal(
+    crisis: ActiveRetaliationCrisis,
+    cashReservesMillions: Long,
+    onInspectRematchBoxScore: () -> Unit = {},
+    onSelectChoice: (RetaliationCrisisChoiceId) -> Unit
+) {
+    val activeStage = crisis.stage
+    val accent = when (activeStage) {
+        1 -> AmberWarning
+        2 -> CrimsonAlert
+        else -> CyanAccent
+    }
+    val stageBadge = when (activeStage) {
+        1 -> "CHEAP SHOT & REVENGE THREAT"
+        2 -> "REMATCH BLINDSIDE SUCKER PUNCH"
+        else -> "OFFSEASON SAFETY REFORM"
+    }
+    val headlineTitle = when (activeStage) {
+        1 -> "The Retaliation Powder Keg"
+        2 -> "Bench-Clearing Rematch Brawl"
+        else -> "Player Safety Reform Committee"
+    }
+    val isPhysical = RetaliationCrisisEngine.isPhysicalSport(crisis.sportType)
+    val scaleBadge = if (isPhysical) " (1.5x Physical Sport Fan Swing)" else ""
+    val narrativeBody = when (activeStage) {
+        1 -> "${crisis.aggressorPlayerName} (${crisis.aggressorTeamName}) delivered a borderline cheap hit injuring superstar ${crisis.injuredStarName} (${crisis.injuredTeamName}) for 3 weeks. Teammates publicly vowed payback ahead of the Week ${crisis.rematchWeek} rematch (${crisis.rematchMatchupTitle}).$scaleBadge"
+        2 -> "During the hyped rematch (+12 TV Hype), enforcer ${crisis.enforcerPlayerName} unleashed a blindside sucker punch late in a blowout — sparking '${crisis.brawlBoxScoreNote.ifBlank { RetaliationCrisisEngine.BRAWL_BOX_SCORE_NOTE }}' and sending ${crisis.injuredStarName} out on a stretcher!$scaleBadge"
+        else -> "In the offseason Rules Committee, adopt permanent player-safety reform following The Retaliation Powder Keg arc (League Cash: \$${cashReservesMillions}M).$scaleBadge"
+    }
+
+    CrisisDirectorBottomSheetFrame(
+        accent = accent,
+        modalTestTag = "retaliation_crisis_modal"
+    ) {
+        CrisisActProgressHeader(
+            codeLabel = "CASE R",
+            stageNumber = activeStage,
+            stageBadge = stageBadge,
+            title = headlineTitle,
+            icon = Icons.Default.LiveTv,
+            accent = accent
+        )
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${crisis.aggressorTeamName} vs ${crisis.injuredTeamName} • Rematch W${crisis.rematchWeek}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = GoldPrimary
+                )
+                Text(
+                    text = narrativeBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (activeStage == 2 && crisis.brawlBoxScoreNote.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = onInspectRematchBoxScore,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_retaliation_inspect_box_score")
+                    ) {
+                        Text("Inspect Rematch Box Score ('${crisis.brawlBoxScoreNote}')")
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+        when (activeStage) {
+            1 -> {
+                CrisisChoiceActionCard(
+                    title = RetaliationCrisisChoiceId.ACT1_HEAVY_SUSPENSION.title,
+                    effectSummary = RetaliationCrisisChoiceId.ACT1_HEAVY_SUSPENSION.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_retaliation_act1_heavy_suspension",
+                    onClick = { onSelectChoice(RetaliationCrisisChoiceId.ACT1_HEAVY_SUSPENSION) }
+                )
+                CrisisChoiceActionCard(
+                    title = RetaliationCrisisChoiceId.ACT1_MINOR_FINE.title,
+                    effectSummary = RetaliationCrisisChoiceId.ACT1_MINOR_FINE.effectSummary,
+                    accent = CrimsonAlert,
+                    isPrimary = false,
+                    testTag = "btn_retaliation_act1_minor_fine",
+                    onClick = { onSelectChoice(RetaliationCrisisChoiceId.ACT1_MINOR_FINE) }
+                )
+            }
+
+            2 -> {
+                CrisisChoiceActionCard(
+                    title = RetaliationCrisisChoiceId.ACT2_INDEFINITE_BAN.title,
+                    effectSummary = RetaliationCrisisChoiceId.ACT2_INDEFINITE_BAN.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_retaliation_act2_indefinite_ban",
+                    onClick = { onSelectChoice(RetaliationCrisisChoiceId.ACT2_INDEFINITE_BAN) }
+                )
+                CrisisChoiceActionCard(
+                    title = RetaliationCrisisChoiceId.ACT2_STANDARD_BAN.title,
+                    effectSummary = RetaliationCrisisChoiceId.ACT2_STANDARD_BAN.effectSummary,
+                    accent = CrimsonAlert,
+                    isPrimary = false,
+                    testTag = "btn_retaliation_act2_standard_ban",
+                    onClick = { onSelectChoice(RetaliationCrisisChoiceId.ACT2_STANDARD_BAN) }
+                )
+            }
+
+            else -> {
+                CrisisChoiceActionCard(
+                    title = RetaliationCrisisChoiceId.ACT3_ZERO_TOLERANCE_BYLAWS.title,
+                    effectSummary = RetaliationCrisisChoiceId.ACT3_ZERO_TOLERANCE_BYLAWS.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_retaliation_act3_bylaws",
+                    onClick = { onSelectChoice(RetaliationCrisisChoiceId.ACT3_ZERO_TOLERANCE_BYLAWS) }
+                )
+                CrisisChoiceActionCard(
+                    title = RetaliationCrisisChoiceId.ACT3_INDEPENDENT_SAFETY_CZAR.title,
+                    effectSummary = RetaliationCrisisChoiceId.ACT3_INDEPENDENT_SAFETY_CZAR.effectSummary,
+                    accent = CyanAccent,
+                    isPrimary = false,
+                    testTag = "btn_retaliation_act3_safety_czar",
+                    onClick = { onSelectChoice(RetaliationCrisisChoiceId.ACT3_INDEPENDENT_SAFETY_CZAR) }
+                )
+            }
+        }
+    }
+}
+

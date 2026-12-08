@@ -251,6 +251,25 @@ fun BoxScoreModal(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+
+                        if (boxScore.brawlIncidentNote.isNotBlank()) {
+                            Surface(
+                                color = CrimsonAlert.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, CrimsonAlert.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("banner_box_score_brawl")
+                            ) {
+                                Text(
+                                    text = boxScore.brawlIncidentNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = CrimsonAlert,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

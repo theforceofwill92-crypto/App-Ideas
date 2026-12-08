@@ -1062,6 +1062,7 @@ class CoreSimulationViewModel : ViewModel() {
             state.seasonScheduleState.activeFlexDemand != null ||
             state.endorsementCrisis.isModalActive ||
             state.rsnCrisis.isModalActive ||
+            (state.activeCrisis?.let { it.shouldPresentModalNow && it.stage in 1..2 } == true) ||
             state.receivershipState.activeTakeoverCrisis != null ||
             state.receivershipState.activeBlockbusterVeto != null ||
             state.receivershipState.activeSaleAuction != null ||
@@ -1337,6 +1338,7 @@ class CoreSimulationViewModel : ViewModel() {
                 showOffSeasonScreen = tribunalStateAfterLottery.activeTribunal == null,
                 endorsementCrisis = EndorsementCrisisEngine.evaluateOffseasonEntry(nextState.endorsementCrisis),
                 rsnCrisis = RsnCrisisEngine.evaluateOffseasonEntry(nextState.rsnCrisis),
+                retaliationCrisisState = RetaliationCrisisEngine.evaluateOffseasonEntry(nextState.retaliationCrisisState),
                 recentNews = (lotConflictHeadlines + listOfNotNull(tribunalHeadlineAfterLottery) + nextState.recentNews).take(20)
             )
         }
@@ -2408,8 +2410,71 @@ class CoreSimulationViewModel : ViewModel() {
             )
         }
 
-        resultState = resultState.copy(
+        val rematchRetaliationOutcome = RetaliationCrisisEngine.onWeekMatchesSimulated(
+            state = resultState.retaliationCrisisState,
             franchises = postTickReceivershipFranchises,
+            playedThisWeek = resultState.currentWeekMatches,
+            allSeasonMatches = resultState.currentSeasonPlayedMatches,
+            scheduleState = resultState.seasonScheduleState,
+            sportType = sport,
+            seasonYear = resultState.currentYear,
+            week = week,
+            ruleBook = resultState.ruleBook
+        )
+        rematchRetaliationOutcome.headline?.let { headline ->
+            scandalExtraHeadlines.add(0, headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_retaliation_s2_${resultState.currentYear}_w$week",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = headline,
+                    actionLabel = "Rule",
+                    targetRoute = DashboardSnackbarRoute.STANDINGS
+                )
+            )
+        }
+        val midSeasonRetaliationTrigger = if (!rematchRetaliationOutcome.stage2Triggered &&
+            !updatedEndorsementCrisis.isModalActive &&
+            !updatedRsnCrisis.isModalActive
+        ) {
+            RetaliationCrisisEngine.evaluateMidSeasonTrigger(
+                state = rematchRetaliationOutcome.updatedState,
+                franchises = rematchRetaliationOutcome.updatedFranchises,
+                rivalries = resultState.rivalries,
+                scheduleState = rematchRetaliationOutcome.updatedScheduleState,
+                sportType = sport,
+                seasonYear = resultState.currentYear,
+                week = week,
+                regularSeasonWeeks = regWeeks,
+                forceTrigger = false
+            )
+        } else {
+            RetaliationTriggerResult(
+                triggered = false,
+                updatedState = rematchRetaliationOutcome.updatedState,
+                updatedFranchises = rematchRetaliationOutcome.updatedFranchises
+            )
+        }
+        midSeasonRetaliationTrigger.headline?.let { headline ->
+            scandalExtraHeadlines.add(0, headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_retaliation_s1_${resultState.currentYear}_w$week",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = headline,
+                    actionLabel = "Crisis",
+                    targetRoute = DashboardSnackbarRoute.STANDINGS
+                )
+            )
+        }
+
+        resultState = resultState.copy(
+            franchises = midSeasonRetaliationTrigger.updatedFranchises,
+            currentWeekMatches = rematchRetaliationOutcome.updatedPlayedMatches,
+            currentSeasonPlayedMatches = rematchRetaliationOutcome.updatedAllSeasonMatches,
+            seasonScheduleState = rematchRetaliationOutcome.updatedScheduleState,
             headCoachingState = coachScandalEval.updatedCoachingState,
             receivershipState = nextReceivershipState,
             cashReservesMillions = postReceivershipCash,
@@ -2419,6 +2484,7 @@ class CoreSimulationViewModel : ViewModel() {
             leagueSponsors = postScandalLeagueSponsors,
             endorsementCrisis = updatedEndorsementCrisis,
             rsnCrisis = updatedRsnCrisis,
+            retaliationCrisisState = midSeasonRetaliationTrigger.updatedState,
             annualRandomEventState = annualEval.updatedAnnualState,
             prDamageControlState = nextPrControlState,
             internationalOperationsState = afterBorderOps,
@@ -2476,7 +2542,14 @@ class CoreSimulationViewModel : ViewModel() {
             )
         )
 
-        val periodicBroadcastResult = if (week % 3 == 0 && resultState.broadcastBiddingSession.offers.isNotEmpty()) {
+        val periodicBroadcastResult = if (
+            week % 3 == 0 &&
+            BroadcastBiddingEngine.shouldRunAutomaticBackgroundBidding(
+                session = resultState.broadcastBiddingSession,
+                activeBroadcast = resultState.activeBroadcast,
+                broadcastDeals = resultState.broadcastDeals
+            )
+        ) {
             BroadcastBiddingEngine.receivePeriodicRivalBid(
                 session = resultState.broadcastBiddingSession,
                 currentContract = resultState.activeBroadcast,
@@ -3588,6 +3661,7 @@ class CoreSimulationViewModel : ViewModel() {
                 fanSentimentState = jackpotFanSentiment,
                 endorsementCrisis = offseasonEndorsement,
                 rsnCrisis = offseasonRsn,
+                retaliationCrisisState = RetaliationCrisisEngine.evaluateOffseasonEntry(state.retaliationCrisisState),
                 tradedPickLedger = TradeEngine.buildTradedPickLedger(
                     franchises = stadiumCheck.updatedFranchises,
                     currentYear = state.currentYear,
@@ -4227,7 +4301,19 @@ class CoreSimulationViewModel : ViewModel() {
             state = state.broadcastDeals,
             nextYear = nextYear
         )
-        val rolledBroadcastDeals = broadcastOffseasonOutcome.updatedState
+        val rawRolledDeals = broadcastOffseasonOutcome.updatedState
+        val rolledBroadcastDeals = rawRolledDeals.activeAuctionSession?.let { auction ->
+            val hydratedBidding = BroadcastBiddingEngine.createSlotSession(
+                slotType = auction.slotType,
+                slotOffers = auction.offers,
+                currentContract = newBroadcastDeal,
+                teamCount = state.franchises.size,
+                playerRevenueSharePct = state.unionAgreement.playerRevenueSharePct,
+                currentFanbaseMillions = state.totalLeagueFanbaseMillions,
+                currentYear = nextYear
+            )
+            rawRolledDeals.copy(activeAuctionSession = auction.copy(biddingSession = hydratedBidding))
+        } ?: rawRolledDeals
         if (rolledBroadcastDeals.activeAuctionSession != null) {
             emitDashboardSnackbar(
                 DashboardSnackbarEvent(
@@ -4600,6 +4686,16 @@ class CoreSimulationViewModel : ViewModel() {
             leagueValuationMillions = state.leagueValuationMillions + offSeasonFacilityTick.totalLeagueValuationGainMillions + facilityAppreciationDelta,
             leagueIntegrityScore = (state.leagueIntegrityScore - stadiumRolloverCheck.totalLeaguePrDrain).coerceIn(0, 100),
             activeBroadcast = newBroadcastDeal,
+            broadcastBiddingSession = if (rolledBroadcastDeals.activeAuctionSession != null) {
+                state.broadcastBiddingSession.copy(
+                    isBiddingStopped = false,
+                    biddingStoppedReason = null,
+                    focusedSlotType = rolledBroadcastDeals.activeAuctionSession.slotType,
+                    lastEscalationSummary = rolledBroadcastDeals.lastSummary
+                )
+            } else {
+                state.broadcastBiddingSession
+            },
             currentWeekMatches = initialMatches,
             playoffMatches = emptyList(),
             currentSeasonPlayedMatches = emptyList(),

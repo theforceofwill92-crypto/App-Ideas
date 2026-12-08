@@ -90,6 +90,7 @@ data class GameBoxScore(
     val gameMvpTeamName: String,
     val gameMvpStatSummary: String,
     val offensiveModifierNote: String = "",
+    val brawlIncidentNote: String = "",
     val homeFatigueApplied: Int = 0,
     val awayFatigueApplied: Int = 0,
     val awayPlayers: List<BoxScorePlayerStat>,

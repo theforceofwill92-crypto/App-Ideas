@@ -108,7 +108,8 @@ data class MediaRightsAuctionSession(
     val slotType: BroadcastDealSlotType,
     val offers: List<MediaRightsAuctionOffer>,
     val seasonYear: Int,
-    val triggeredByExpiration: Boolean = false
+    val triggeredByExpiration: Boolean = false,
+    val biddingSession: BroadcastBiddingSession? = null
 )
 
 enum class PlayoffStreamCrashChoice(
@@ -207,6 +208,7 @@ data class BroadcastSlotSignOutcome(
     val success: Boolean,
     val message: String,
     val signedDeal: BroadcastSlotDeal? = null,
+    val upfrontBonusMillions: Long = 0L,
     val updatedState: BroadcastDealsState
 )
 
@@ -378,12 +380,56 @@ object BroadcastDealsEngine {
         }
     }
 
+    fun ensureSlotBiddingSession(
+        session: MediaRightsAuctionSession,
+        currentContract: BroadcastContract = BroadcastContract("bc_init", "Active Broadcast", BroadcastPlatform.LINEAR_CABLE, 65L, 3, 1.2),
+        teamCount: Int = 12,
+        playerRevenueSharePct: Int = 50,
+        currentFanbaseMillions: Double = 24.0
+    ): BroadcastBiddingSession {
+        val existing = session.biddingSession
+        if (existing != null && existing.offers.isNotEmpty()) return existing
+        return BroadcastBiddingEngine.createSlotSession(
+            slotType = session.slotType,
+            slotOffers = session.offers,
+            currentContract = currentContract,
+            teamCount = teamCount,
+            playerRevenueSharePct = playerRevenueSharePct,
+            currentFanbaseMillions = currentFanbaseMillions,
+            currentYear = session.seasonYear
+        )
+    }
+
+    private fun syncSessionOffersWithBidding(
+        session: MediaRightsAuctionSession,
+        bidding: BroadcastBiddingSession
+    ): MediaRightsAuctionSession {
+        val offerById = bidding.offers.associateBy { it.id }
+        val updatedOffers = session.offers.map { offer ->
+            val negotiated = offerById[offer.id] ?: return@map offer
+            offer.copy(
+                annualPayoutMillions = negotiated.annualPayoutMillions,
+                termYears = negotiated.termYears,
+                tradeoffNote = if (negotiated.lumpSumBonusMillions > 0L) {
+                    "${negotiated.bidder.name}: +\$${negotiated.lumpSumBonusMillions}M signing bonus • ${negotiated.latestExecutiveNote}"
+                } else {
+                    offer.tradeoffNote
+                }
+            )
+        }
+        return session.copy(offers = updatedOffers, biddingSession = bidding)
+    }
+
     fun openAuctionForSlot(
         state: BroadcastDealsState,
         slotType: BroadcastDealSlotType,
         seasonYear: Int,
         triggeredByExpiration: Boolean = false,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        currentContract: BroadcastContract = BroadcastContract("bc_init", "Active Broadcast", BroadcastPlatform.LINEAR_CABLE, 65L, 3, 1.2),
+        teamCount: Int = 12,
+        playerRevenueSharePct: Int = 50,
+        currentFanbaseMillions: Double = 24.0
     ): BroadcastDealsState {
         val offers = generateOffersForSlot(
             slotType = slotType,
@@ -391,14 +437,114 @@ object BroadcastDealsEngine {
             state = state,
             random = random
         )
+        val slotBidding = BroadcastBiddingEngine.createSlotSession(
+            slotType = slotType,
+            slotOffers = offers,
+            currentContract = currentContract,
+            teamCount = teamCount,
+            playerRevenueSharePct = playerRevenueSharePct,
+            currentFanbaseMillions = currentFanbaseMillions,
+            currentYear = seasonYear
+        )
         val session = MediaRightsAuctionSession(
             id = "auction_${slotType.key}_y${seasonYear}_${random.nextInt(1000, 9999)}",
             slotType = slotType,
             offers = offers,
             seasonYear = seasonYear,
-            triggeredByExpiration = triggeredByExpiration
+            triggeredByExpiration = triggeredByExpiration,
+            biddingSession = slotBidding
         )
         return state.copy(activeAuctionSession = session)
+    }
+
+    fun selectAuctionOffer(state: BroadcastDealsState, offerId: String): BroadcastDealsState {
+        val session = state.activeAuctionSession ?: return state
+        val bidding = ensureSlotBiddingSession(session).copy(selectedOfferId = offerId)
+        return state.copy(activeAuctionSession = session.copy(biddingSession = bidding))
+    }
+
+    fun runAuctionBiddingRound(
+        state: BroadcastDealsState,
+        currentContract: BroadcastContract,
+        teamCount: Int,
+        playerRevenueSharePct: Int,
+        currentFanbaseMillions: Double,
+        currentYear: Int
+    ): BroadcastDealsState {
+        val session = state.activeAuctionSession ?: return state
+        // Bidding is only allowed while this slot is open / not blocked by an active deal in force
+        val existingSlotDeal = state.getSlot(session.slotType)
+        if (existingSlotDeal != null && existingSlotDeal.yearsRemaining > 0) {
+            return state.copy(
+                lastSummary = "Bidding stopped on ${session.slotType.displayName}: ${existingSlotDeal.partnerName} deal is active (${existingSlotDeal.yearsRemaining}y left)."
+            )
+        }
+        val baseBidding = ensureSlotBiddingSession(
+            session = session,
+            currentContract = currentContract,
+            teamCount = teamCount,
+            playerRevenueSharePct = playerRevenueSharePct,
+            currentFanbaseMillions = currentFanbaseMillions
+        )
+        val nextBidding = BroadcastBiddingEngine.simulateCompetitiveBiddingRound(
+            session = baseBidding,
+            currentContract = currentContract,
+            teamCount = teamCount,
+            playerRevenueSharePct = playerRevenueSharePct,
+            currentFanbaseMillions = currentFanbaseMillions,
+            currentYear = currentYear
+        )
+        val syncedSession = syncSessionOffersWithBidding(session, nextBidding)
+        return state.copy(
+            activeAuctionSession = syncedSession,
+            lastSummary = nextBidding.lastEscalationSummary ?: state.lastSummary
+        )
+    }
+
+    fun updateAuctionOfferTerms(
+        state: BroadcastDealsState,
+        offerId: String,
+        termYears: Int,
+        lumpSumBonusMillions: Long,
+        annualPayoutMillions: Long,
+        currentPatience: Int,
+        executiveNote: String,
+        digitalExclusivity: Boolean? = null,
+        playoffPrimetime: Boolean? = null,
+        markCountered: Boolean = false,
+        currentContract: BroadcastContract,
+        teamCount: Int,
+        playerRevenueSharePct: Int,
+        currentFanbaseMillions: Double,
+        currentYear: Int
+    ): BroadcastDealsState {
+        val session = state.activeAuctionSession ?: return state
+        val baseBidding = ensureSlotBiddingSession(
+            session = session,
+            currentContract = currentContract,
+            teamCount = teamCount,
+            playerRevenueSharePct = playerRevenueSharePct,
+            currentFanbaseMillions = currentFanbaseMillions
+        )
+        val nextBidding = BroadcastBiddingEngine.updateOfferTerms(
+            session = baseBidding,
+            offerId = offerId,
+            termYears = termYears,
+            lumpSumBonusMillions = lumpSumBonusMillions,
+            annualPayoutMillions = annualPayoutMillions,
+            currentPatience = currentPatience,
+            executiveNote = executiveNote,
+            digitalExclusivity = digitalExclusivity,
+            playoffPrimetime = playoffPrimetime,
+            markCountered = markCountered,
+            currentContract = currentContract,
+            teamCount = teamCount,
+            playerRevenueSharePct = playerRevenueSharePct,
+            currentFanbaseMillions = currentFanbaseMillions,
+            currentYear = currentYear
+        )
+        val syncedSession = syncSessionOffersWithBidding(session, nextBidding)
+        return state.copy(activeAuctionSession = syncedSession)
     }
 
     fun signAuctionOffer(
@@ -419,16 +565,27 @@ object BroadcastDealsEngine {
                 message = "Selected media offer was not found.",
                 updatedState = state
             )
+        val negotiatedOffer = session.biddingSession?.offers?.firstOrNull { it.id == offerId }
+        if (negotiatedOffer != null && (negotiatedOffer.bidStatus == BroadcastBidStatus.WITHDRAWN || negotiatedOffer.currentPatience <= 0)) {
+            return BroadcastSlotSignOutcome(
+                success = false,
+                message = "${offer.partnerName} withdrew from negotiations.",
+                updatedState = state
+            )
+        }
+        val finalAnnual = negotiatedOffer?.annualPayoutMillions ?: offer.annualPayoutMillions
+        val finalTerm = negotiatedOffer?.termYears ?: offer.termYears
+        val upfrontBonus = negotiatedOffer?.lumpSumBonusMillions ?: 0L
 
         val newDeal = BroadcastSlotDeal(
             id = "bdeal_${offer.slotType.key}_y${currentYear}_${random.nextInt(100, 999)}",
             slotType = offer.slotType,
             partnerName = offer.partnerName,
             archetype = offer.archetype,
-            annualPayoutMillions = offer.annualPayoutMillions,
-            startingPayoutMillions = offer.annualPayoutMillions,
-            yearsRemaining = offer.termYears,
-            totalTermYears = offer.termYears,
+            annualPayoutMillions = finalAnnual,
+            startingPayoutMillions = finalAnnual,
+            yearsRemaining = finalTerm,
+            totalTermYears = finalTerm,
             fanSentimentModifier = offer.fanSentimentModifier,
             annualGrowthRatePct = offer.annualGrowthRatePct,
             signedYear = currentYear,
@@ -457,12 +614,14 @@ object BroadcastDealsEngine {
             "${newDeal.fanSentimentModifier}"
         }
         val growthNote = if (newDeal.annualGrowthRatePct > 0) " (+${newDeal.annualGrowthRatePct}%/yr growth)" else ""
-        val summary = "BROADCAST SIGNED (${offer.slotType.displayName}): ${newDeal.partnerName} (${newDeal.archetype.displayName}) for \$${newDeal.annualPayoutMillions}M/yr$growthNote • ${newDeal.yearsRemaining}Y • $sentimentTag Fan Sentiment."
+        val bonusNote = if (upfrontBonus > 0L) " + \$${upfrontBonus}M Upfront" else ""
+        val summary = "BROADCAST SIGNED (${offer.slotType.displayName}): ${newDeal.partnerName} (${newDeal.archetype.displayName}) for \$${newDeal.annualPayoutMillions}M/yr$growthNote$bonusNote • ${newDeal.yearsRemaining}Y • $sentimentTag Fan Sentiment."
 
         return BroadcastSlotSignOutcome(
             success = true,
             message = summary,
             signedDeal = newDeal,
+            upfrontBonusMillions = upfrontBonus,
             updatedState = nextState.copy(lastSummary = summary)
         )
     }

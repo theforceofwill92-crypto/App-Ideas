@@ -7,8 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -34,8 +36,11 @@ import com.example.model.LeagueSimulationEngine
 import com.example.model.LeagueSponsorContract
 import com.example.model.LeagueSponsorOfferSession
 import com.example.model.LeagueSponsorSlotType
+import com.example.model.SponsorBidNegotiationState
+import com.example.model.SponsorNegotiationTacticId
 import com.example.model.SponsorScandalSensitivity
 import com.example.model.SponsorUltimatumEvent
+import com.example.ui.components.ProgressBarWithLabel
 import com.example.ui.theme.*
 import com.example.viewmodel.LeagueUiState
 import com.example.viewmodel.LeagueViewModel
@@ -303,6 +308,13 @@ fun LeagueSponsorsScreen(
     sponsorsState.activeOfferSession?.let { session ->
         LeagueSponsorOffersModal(
             session = session,
+            currentLeagueIntegrity = uiState.leagueIntegrityScore,
+            onSelectOfferForNegotiation = { offerId -> viewModel.selectLeagueSponsorOfferForNegotiation(offerId) },
+            onClearNegotiation = { viewModel.clearSelectedSponsorNegotiation() },
+            onUpdateNegotiationTerms = { termYears, upfrontBonus ->
+                viewModel.updateLeagueSponsorNegotiationTerms(termYears, upfrontBonus)
+            },
+            onApplyNegotiationTactic = { tactic -> viewModel.applyLeagueSponsorNegotiationTactic(tactic) },
             onSignOffer = { offerId -> viewModel.signLeagueSponsorOffer(offerId) },
             onDismiss = { viewModel.dismissLeagueSponsorOfferSession() }
         )
@@ -608,7 +620,7 @@ private fun LeagueSponsorSlotCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "View 6 Sponsor Offers",
+                        text = "Select & Negotiate 6 Bids",
                         color = Color.Black,
                         fontWeight = FontWeight.Black
                     )
@@ -755,6 +767,51 @@ private fun LeagueSponsorSlotCard(
                             }
                         }
 
+                        if (contract.upfrontBonusMillions > 0L || contract.reputationImpact != 0 || contract.appliedTacticsSummary.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (contract.upfrontBonusMillions > 0L) {
+                                    Surface(
+                                        color = EmeraldAccent.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Upfront: +\$${contract.upfrontBonusMillions}M",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldAccent,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                if (contract.reputationImpact != 0) {
+                                    val repColor = if (contract.reputationImpact >= 0) CyanAccent else CrimsonAlert
+                                    Surface(
+                                        color = repColor.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (contract.reputationImpact >= 0) "+${contract.reputationImpact} Rep" else "${contract.reputationImpact} Rep",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = repColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (contract.appliedTacticsSummary.isNotBlank()) {
+                                Text(
+                                    text = "Concessions: ${contract.appliedTacticsSummary}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
                         Row(
@@ -783,21 +840,23 @@ private fun LeagueSponsorSlotCard(
 @Composable
 fun LeagueSponsorOffersModal(
     session: LeagueSponsorOfferSession,
+    currentLeagueIntegrity: Int = 80,
+    onSelectOfferForNegotiation: (String) -> Unit = {},
+    onClearNegotiation: () -> Unit = {},
+    onUpdateNegotiationTerms: (Int, Long) -> Unit = { _, _ -> },
+    onApplyNegotiationTactic: (SponsorNegotiationTacticId) -> Unit = {},
     onSignOffer: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedOfferId by remember(session.id) {
-        mutableStateOf(session.offers.firstOrNull()?.id.orEmpty())
-    }
-    val selectedOffer = session.offers.firstOrNull { it.id == selectedOfferId }
+    val activeNeg = session.activeNegotiation
     val slotAccent = Color(session.slotType.accentHex)
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
-                .border(2.dp, slotAccent, RoundedCornerShape(20.dp))
+                .fillMaxHeight(0.9f)
+                .border(2.dp, if (activeNeg != null) EmeraldAccent else slotAccent, RoundedCornerShape(20.dp))
                 .testTag("modal_league_sponsor_offers"),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(20.dp)
@@ -812,19 +871,42 @@ fun LeagueSponsorOffersModal(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    if (activeNeg != null) {
+                        IconButton(
+                            onClick = onClearNegotiation,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_back_to_sponsor_bids")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to 6 Sponsor Bids"
+                            )
+                        }
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${session.slotType.displayName.uppercase()} SPONSORSHIP AUCTION",
+                            text = if (activeNeg != null) {
+                                "NEGOTIATION MINIGAME • ${session.slotType.displayName.uppercase()}"
+                            } else {
+                                "${session.slotType.displayName.uppercase()} SPONSORSHIP AUCTION"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Black,
-                            color = slotAccent,
+                            color = if (activeNeg != null) EmeraldAccent else slotAccent,
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = "${session.offers.size} Competing Partner Bids",
+                            text = if (activeNeg != null) {
+                                activeNeg.partnerName
+                            } else {
+                                "Select 1 of ${session.offers.size} Bids to Negotiate"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     IconButton(
@@ -840,158 +922,177 @@ fun LeagueSponsorOffersModal(
                     }
                 }
 
-                Text(
-                    text = "Trade off annual payout size (which adds directly to league revenue & raises next season's Salary Cap) against scandal sensitivity.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (activeNeg == null) {
+                    Text(
+                        text = "Tap any bid below to trigger the Partner Negotiation Minigame — alter contract term, upfront cash, and boardroom concessions before signing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .testTag("list_league_sponsor_offers"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(
-                        count = session.offers.size,
-                        key = { index -> session.offers[index].id }
-                    ) { index ->
-                        val offer = session.offers[index]
-                        val isSelected = offer.id == selectedOfferId
-                        val sensColor = Color(offer.scandalSensitivity.badgeColorHex)
-                        val perkColor = Color(offer.perkType.accentHex)
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("list_league_sponsor_offers"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            count = session.offers.size,
+                            key = { index -> session.offers[index].id }
+                        ) { index ->
+                            val offer = session.offers[index]
+                            val sensColor = Color(offer.scandalSensitivity.badgeColorHex)
+                            val perkColor = Color(offer.perkType.accentHex)
 
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .clickable { selectedOfferId = offer.id }
-                                .testTag("card_league_sponsor_offer_$index")
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) GoldPrimary else sensColor.copy(alpha = 0.45f),
-                                    shape = RoundedCornerShape(14.dp)
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clickable { onSelectOfferForNegotiation(offer.id) }
+                                    .testTag("card_league_sponsor_offer_$index")
+                                    .border(
+                                        width = 1.2.dp,
+                                        color = sensColor.copy(alpha = 0.55f),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
                                 ),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) GoldPrimary.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant
-                            ),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                shape = RoundedCornerShape(14.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = offer.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Black,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = offer.tagline,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Surface(
-                                        color = EmeraldAccent.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(8.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "+\$${offer.payout}M/yr",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Black,
-                                            color = EmeraldAccent,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        color = sensColor.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = offer.scandalSensitivity.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Black,
-                                            color = sensColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Surface(
-                                        color = perkColor.copy(alpha = 0.16f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = offer.perkType.shortBadge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = perkColor,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Text(
-                                        text = "${offer.termYears}Y Term",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = GoldPrimary
-                                    )
-                                }
-
-                                Text(
-                                    text = offer.tradeoffNote,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (offer.scandalSensitivity.isHigh) sensColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                offer.ruleDemand?.let { demand ->
-                                    Surface(
-                                        color = GoldPrimary.copy(alpha = 0.12f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("offer_rule_demand_${index}")
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "RULE DEMAND • OFFSEASON COMMITTEE VOTE",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                text = offer.name,
+                                                style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Black,
-                                                color = GoldPrimary,
-                                                fontSize = 10.sp
-                                            )
-                                            Text(
-                                                text = demand.ruleName,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = "If Passed: +\$${demand.bonusPayout}M/yr bonus • -${demand.fanPenalty} Fan • -${demand.unionPenalty} Union",
+                                                text = offer.tagline,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Surface(
+                                            color = EmeraldAccent.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "+\$${offer.payout}M/yr",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Black,
+                                                color = EmeraldAccent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            color = sensColor.copy(alpha = 0.18f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = offer.scandalSensitivity.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Black,
+                                                color = sensColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            color = perkColor.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = offer.perkType.shortBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = perkColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Text(
+                                            text = "${offer.termYears}Y • +\$${offer.baseUpfrontBonusMillions}M Upfront",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GoldPrimary
+                                        )
+                                    }
+
+                                    Text(
+                                        text = offer.tradeoffNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (offer.scandalSensitivity.isHigh) sensColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    offer.ruleDemand?.let { demand ->
+                                        Surface(
+                                            color = GoldPrimary.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("offer_rule_demand_${index}")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "RULE DEMAND • OFFSEASON COMMITTEE VOTE",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = GoldPrimary,
+                                                    fontSize = 10.sp
+                                                )
+                                                Text(
+                                                    text = demand.ruleName,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = "If Passed: +\$${demand.bonusPayout}M/yr bonus • -${demand.fanPenalty} Fan • -${demand.unionPenalty} Union",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Surface(
+                                            color = GoldPrimary.copy(alpha = 0.18f),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Tap Bid to Negotiate Terms →",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Black,
+                                                color = GoldPrimary,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
@@ -999,31 +1100,441 @@ fun LeagueSponsorOffersModal(
                             }
                         }
                     }
+                } else {
+                    SponsorBidNegotiationMinigameBody(
+                        negotiation = activeNeg,
+                        currentLeagueIntegrity = currentLeagueIntegrity,
+                        onUpdateTerms = onUpdateNegotiationTerms,
+                        onApplyTactic = onApplyNegotiationTactic,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Button(
+                        onClick = { onSignOffer(activeNeg.offerId) },
+                        enabled = !activeNeg.isWalkedOut,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_sign_league_sponsor")
+                    ) {
+                        Text(
+                            text = if (activeNeg.isWalkedOut) {
+                                "Walked Out — Offer ESG Pledge or Pick Another Bid"
+                            } else {
+                                "Sign ${activeNeg.partnerName} (+\$${activeNeg.negotiatedAnnualPayoutMillions}M/yr + \$${activeNeg.negotiatedUpfrontBonusMillions}M)"
+                            },
+                            color = Color.Black,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SponsorBidNegotiationMinigameBody(
+    negotiation: SponsorBidNegotiationState,
+    currentLeagueIntegrity: Int,
+    onUpdateTerms: (Int, Long) -> Unit,
+    onApplyTactic: (SponsorNegotiationTacticId) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val projectedIntegrity = (currentLeagueIntegrity + negotiation.netReputationDelta).coerceIn(20, 100)
+    val patienceColor = when {
+        negotiation.patienceRating > 65 -> EmeraldAccent
+        negotiation.patienceRating > 30 -> GoldPrimary
+        else -> CrimsonAlert
+    }
+    val repColor = if (negotiation.netReputationDelta >= 0) EmeraldAccent else CrimsonAlert
+
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .testTag("sponsor_bid_negotiation_minigame"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. Executive Boardroom Persona & Patience Thermometer
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .testTag("sponsor_executive_card"),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(negotiation.slotType.accentHex).copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Handshake,
+                            contentDescription = "Partner Executive",
+                            tint = Color(negotiation.slotType.accentHex),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = negotiation.executiveName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${negotiation.executiveTitle} • ${negotiation.partnerName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        color = Color(negotiation.scandalSensitivity.badgeColorHex).copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = negotiation.scandalSensitivity.shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = Color(negotiation.scandalSensitivity.badgeColorHex),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChatBubbleOutline,
+                            contentDescription = null,
+                            tint = EmeraldAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "\"${negotiation.executiveQuote}\"",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
 
-                Button(
-                    onClick = {
-                        if (selectedOfferId.isNotBlank()) {
-                            onSignOffer(selectedOfferId)
-                        }
+                ProgressBarWithLabel(
+                    label = "Partner Board Patience",
+                    progress = negotiation.patienceRating / 100f,
+                    displayValue = when {
+                        negotiation.patienceRating > 65 -> "${negotiation.patienceRating}% (Receptive)"
+                        negotiation.patienceRating > 30 -> "${negotiation.patienceRating}% (Hardball)"
+                        negotiation.patienceRating > 0 -> "${negotiation.patienceRating}% (Walkout Risk!)"
+                        else -> "WALKED OUT"
                     },
-                    enabled = selectedOffer != null,
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
-                    shape = RoundedCornerShape(12.dp),
+                    color = patienceColor
+                )
+            }
+        }
+
+        // 2. Altered Bid Summary & League Integrity Forecast
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, repColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                .testTag("reputation_impact_card"),
+            colors = CardDefaults.cardColors(containerColor = repColor.copy(alpha = 0.08f)),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ALTERED DEAL PACKAGE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = EmeraldAccent
+                        )
+                        Text(
+                            text = "Opening: \$${negotiation.originalAnnualPayoutMillions}M/yr (${negotiation.originalTermYears}Y) -> Now: \$${negotiation.negotiatedAnnualPayoutMillions}M/yr (${negotiation.negotiatedTermYears}Y)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "\$${negotiation.totalPackageCommitmentMillions}M TOTAL",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        color = GoldPrimary,
+                        modifier = Modifier.testTag("text_negotiated_total_package")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Integrity: $currentLeagueIntegrity ➔ $projectedIntegrity/100",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (projectedIntegrity >= currentLeagueIntegrity) EmeraldAccent else CrimsonAlert
+                    )
+                    Surface(
+                        color = repColor.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = if (negotiation.netReputationDelta >= 0) "+${negotiation.netReputationDelta} Rep" else "${negotiation.netReputationDelta} Rep",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = repColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                negotiation.ruleDemand?.let { demand ->
+                    Text(
+                        text = "Covenant Rule: '${demand.ruleName}' (+\$${demand.bonusPayout}M/yr if passed in Offseason)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldPrimary
+                    )
+                }
+            }
+        }
+
+        // 3. Interactive Sliders (Term Length vs Upfront Cash)
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.2.dp, EmeraldAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                .testTag("sponsor_negotiation_controls_card"),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "ALTER CONTRACT TERMS BEFORE ACCEPTING",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Black,
+                    color = EmeraldAccent
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Term Length: ${negotiation.negotiatedTermYears} yrs",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("text_negotiated_term_years")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateTerms(
+                                    (negotiation.negotiatedTermYears - 1).coerceIn(1, 5),
+                                    negotiation.negotiatedUpfrontBonusMillions
+                                )
+                            },
+                            enabled = negotiation.negotiatedTermYears > 1,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_sponsor_term_minus")
+                        ) { Text("-1Y") }
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateTerms(
+                                    (negotiation.negotiatedTermYears + 1).coerceIn(1, 5),
+                                    negotiation.negotiatedUpfrontBonusMillions
+                                )
+                            },
+                            enabled = negotiation.negotiatedTermYears < 5,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_sponsor_term_plus")
+                        ) { Text("+1Y") }
+                    }
+                }
+                Slider(
+                    value = negotiation.negotiatedTermYears.toFloat(),
+                    onValueChange = { years ->
+                        onUpdateTerms(years.toInt(), negotiation.negotiatedUpfrontBonusMillions)
+                    },
+                    valueRange = 1f..5f,
+                    steps = 3,
+                    colors = SliderDefaults.colors(thumbColor = EmeraldAccent, activeTrackColor = EmeraldAccent),
+                    modifier = Modifier.testTag("slider_sponsor_term_length")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Upfront Cash: +\$${negotiation.negotiatedUpfrontBonusMillions}M",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = GoldPrimary,
+                        modifier = Modifier.testTag("text_negotiated_upfront_bonus")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateTerms(
+                                    negotiation.negotiatedTermYears,
+                                    (negotiation.negotiatedUpfrontBonusMillions - 3L).coerceIn(3L, 60L)
+                                )
+                            },
+                            enabled = negotiation.negotiatedUpfrontBonusMillions > 3L,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_sponsor_bonus_minus")
+                        ) { Text("-\$3M") }
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateTerms(
+                                    negotiation.negotiatedTermYears,
+                                    (negotiation.negotiatedUpfrontBonusMillions + 3L).coerceIn(3L, 60L)
+                                )
+                            },
+                            enabled = negotiation.negotiatedUpfrontBonusMillions < 60L,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_sponsor_bonus_plus")
+                        ) { Text("+\$3M") }
+                    }
+                }
+                Slider(
+                    value = negotiation.negotiatedUpfrontBonusMillions.toFloat(),
+                    onValueChange = { bonus ->
+                        onUpdateTerms(negotiation.negotiatedTermYears, bonus.toLong())
+                    },
+                    valueRange = 3f..60f,
+                    steps = 18,
+                    colors = SliderDefaults.colors(thumbColor = GoldPrimary, activeTrackColor = GoldPrimary),
+                    modifier = Modifier.testTag("slider_sponsor_lump_sum")
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Negotiated Annual Rights:",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "\$${negotiation.negotiatedAnnualPayoutMillions}M / yr",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = CyanAccent,
+                        modifier = Modifier.testTag("text_negotiated_annual_payout")
+                    )
+                }
+            }
+        }
+
+        // 4. Boardroom Tactical Maneuvers
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("sponsor_tactical_maneuvers_section"),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "BOARDROOM TACTICAL MANEUVERS",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            SponsorNegotiationTacticId.entries.forEach { tactic ->
+                val isApplied = tactic in negotiation.appliedTactics
+                val canApply = !isApplied && negotiation.patienceRating >= tactic.minPatienceRequired
+                val tag = when (tactic) {
+                    SponsorNegotiationTacticId.JERSEY_CREST_EXCLUSIVITY -> "btn_tactic_jersey_crest"
+                    SponsorNegotiationTacticId.COMMUNITY_ESG_PLEDGE -> "btn_tactic_esg_pledge"
+                    SponsorNegotiationTacticId.PLAYOFF_PRESENTING_RIGHTS -> "btn_tactic_playoff_presenting"
+                }
+                val icon = when (tactic) {
+                    SponsorNegotiationTacticId.JERSEY_CREST_EXCLUSIVITY -> Icons.Default.Shield
+                    SponsorNegotiationTacticId.COMMUNITY_ESG_PLEDGE -> Icons.Default.VolunteerActivism
+                    SponsorNegotiationTacticId.PLAYOFF_PRESENTING_RIGHTS -> Icons.Default.EmojiEvents
+                }
+                val accent = when (tactic) {
+                    SponsorNegotiationTacticId.JERSEY_CREST_EXCLUSIVITY -> GoldPrimary
+                    SponsorNegotiationTacticId.COMMUNITY_ESG_PLEDGE -> EmeraldAccent
+                    SponsorNegotiationTacticId.PLAYOFF_PRESENTING_RIGHTS -> CyanAccent
+                }
+
+                OutlinedButton(
+                    onClick = { onApplyTactic(tactic) },
+                    enabled = canApply,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
-                        .testTag("btn_sign_league_sponsor")
+                        .testTag(tag)
                 ) {
-                    Text(
-                        text = selectedOffer?.let {
-                            "Sign ${it.name} (+\$${it.payout}M/yr)"
-                        } ?: "Select a Sponsor Offer",
-                        color = Color.Black,
-                        fontWeight = FontWeight.Black
-                    )
+                    Icon(icon, contentDescription = null, tint = if (isApplied) EmeraldAccent else accent, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isApplied) "${tactic.title} (APPLIED)" else tactic.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = tactic.effectSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

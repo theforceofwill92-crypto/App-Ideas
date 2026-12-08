@@ -242,13 +242,14 @@ data class ScheduledGameSlot(
     val internationalVenueId: String? = null,
     val internationalVenueLabel: String? = null,
     val broadcastSlot: GameBroadcastSlot = GameBroadcastSlot.REGIONAL,
-    val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS
+    val restDays: Int = TravelFatigueMarketEngine.DEFAULT_NORMAL_REST_DAYS,
+    val hypeBonus: Int = 0
 ) {
     val broadcastSlotKey: String
         get() = broadcastSlot.key
 
     fun dynamicHypeScore(franchises: List<Franchise>): Int =
-        ScheduleCalendarEngine.computeDynamicHypeScore(homeTeamId, awayTeamId, franchises)
+        (ScheduleCalendarEngine.computeDynamicHypeScore(homeTeamId, awayTeamId, franchises) + hypeBonus).coerceIn(1, 100)
 
     val isHolidayGame: Boolean
         get() = holidayTentpole != HolidayTentpole.NONE
@@ -287,7 +288,7 @@ data class ScheduledGameSlot(
     ): GameMatch {
         val venue = InternationalVenueCatalog.findById(internationalVenueId)
         val effectiveVenueLabel = venue?.fullVenueLabel ?: internationalVenueLabel
-        val liveHype = ScheduleCalendarEngine.computeDynamicHypeScore(homeTeamId, awayTeamId, franchises)
+        val liveHype = (ScheduleCalendarEngine.computeDynamicHypeScore(homeTeamId, awayTeamId, franchises) + hypeBonus).coerceIn(1, 100)
         val isFlexed = homeTeamId in flexedTeamIds || awayTeamId in flexedTeamIds
         val base = GameMatch(
             id = "match_w${week}_${homeTeamId}_${awayTeamId}",

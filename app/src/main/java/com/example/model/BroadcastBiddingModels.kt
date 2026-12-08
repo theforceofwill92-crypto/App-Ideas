@@ -69,7 +69,10 @@ data class BroadcastBiddingSession(
     val nonExclusiveRevenuePenaltyPct: Int = 22,
     val nonExclusiveReachPenaltyPct: Int = 20,
     val lastPeriodicBidWeek: Int = 0,
-    val periodicBidsReceivedCount: Int = 0
+    val periodicBidsReceivedCount: Int = 0,
+    val isBiddingStopped: Boolean = false,
+    val biddingStoppedReason: String? = null,
+    val focusedSlotType: BroadcastDealSlotType? = null
 )
 
 data class PeriodicBroadcastTickResult(
@@ -105,6 +108,130 @@ object BroadcastBiddingEngine {
         } else {
             offer.bidder.reachMultiplier
         }
+    }
+
+    fun shouldRunAutomaticBackgroundBidding(
+        session: BroadcastBiddingSession,
+        activeBroadcast: BroadcastContract,
+        broadcastDeals: BroadcastDealsState
+    ): Boolean {
+        if (session.isBiddingStopped || session.offers.isEmpty()) return false
+        val hasOpenPortfolioSlot = broadcastDeals.activeCount < BroadcastDealSlotType.entries.size
+        val hasExpiredContract = activeBroadcast.yearsRemaining <= 0
+        val hasOpenAuction = broadcastDeals.activeAuctionSession != null
+        return hasOpenPortfolioSlot || hasExpiredContract || hasOpenAuction
+    }
+
+    fun mapScopeToSlotType(scope: NetworkScope): BroadcastDealSlotType = when (scope) {
+        NetworkScope.FREE_TO_AIR -> BroadcastDealSlotType.FLAGSHIP_NETWORK
+        NetworkScope.GLOBAL_STREAMING -> BroadcastDealSlotType.STREAMING_EXCLUSIVE
+        NetworkScope.NATIONAL_CABLE, NetworkScope.REGIONAL_RSN -> BroadcastDealSlotType.CABLE_PACKAGE
+    }
+
+    fun createSlotSession(
+        slotType: BroadcastDealSlotType,
+        slotOffers: List<MediaRightsAuctionOffer>,
+        currentContract: BroadcastContract = BroadcastContract("bc_init", "Active Broadcast", BroadcastPlatform.LINEAR_CABLE, 65L, 3, 1.2),
+        teamCount: Int = 12,
+        playerRevenueSharePct: Int = 50,
+        currentFanbaseMillions: Double = 24.0,
+        currentYear: Int = 2026
+    ): BroadcastBiddingSession {
+        val execNames = listOf(
+            "Marcus Sterling" to "Senior VP of Media Acquisitions",
+            "Dr. Elena Vance" to "Chief of Live Sports & Digital",
+            "Arthur Pendelton" to "President of Network Programming"
+        )
+        val rawOffers = slotOffers.take(3).mapIndexed { idx, slotOffer ->
+            val scope = when (slotOffer.archetype) {
+                BroadcastArchetype.OVER_THE_AIR_NETWORK -> NetworkScope.FREE_TO_AIR
+                BroadcastArchetype.SPORTS_CABLE -> NetworkScope.NATIONAL_CABLE
+                BroadcastArchetype.TECH_STREAMER -> NetworkScope.GLOBAL_STREAMING
+                BroadcastArchetype.LEAGUE_OWNED_APP -> NetworkScope.GLOBAL_STREAMING
+            }
+            val reachMult = when (slotOffer.archetype) {
+                BroadcastArchetype.OVER_THE_AIR_NETWORK -> 2.3
+                BroadcastArchetype.SPORTS_CABLE -> 1.35
+                BroadcastArchetype.TECH_STREAMER -> 1.8
+                BroadcastArchetype.LEAGUE_OWNED_APP -> 1.65
+            }
+            val baseBonus = when (slotOffer.archetype) {
+                BroadcastArchetype.TECH_STREAMER -> 28L
+                BroadcastArchetype.SPORTS_CABLE -> 18L
+                BroadcastArchetype.OVER_THE_AIR_NETWORK -> 12L
+                BroadcastArchetype.LEAGUE_OWNED_APP -> 6L
+            } + (idx * 3L)
+            val (execName, execTitle) = execNames[idx % execNames.size]
+            val bidder = NetworkBidder(
+                id = "slot_${slotType.key}_$idx",
+                name = slotOffer.partnerName,
+                scope = scope,
+                executiveName = execName,
+                executiveTitle = execTitle,
+                executiveQuote = slotOffer.tradeoffNote.ifBlank { slotOffer.tagline },
+                baseAnnualPayoutMillions = slotOffer.annualPayoutMillions,
+                baseLumpSumMillions = baseBonus,
+                preferredTermYears = slotOffer.termYears.coerceIn(1, 7),
+                maxTermYears = 7,
+                minTermYears = 1,
+                reachMultiplier = reachMult,
+                patienceRating = (95 - (idx * 5)).coerceIn(80, 100)
+            )
+            val escalator = defaultEscalatorForScope(scope)
+            val playoffBonus = defaultPlayoffBonusForScope(scope)
+            val impact = evaluateLongTermImpact(
+                year1AnnualPayoutMillions = slotOffer.annualPayoutMillions,
+                lumpSumBonusMillions = baseBonus,
+                termYears = slotOffer.termYears.coerceIn(1, 7),
+                annualEscalatorPct = escalator,
+                playoffBonusPerGameMillions = playoffBonus,
+                reachMultiplier = reachMult,
+                scope = scope,
+                currentContract = currentContract,
+                teamCount = teamCount,
+                playerRevenueSharePct = playerRevenueSharePct,
+                currentFanbaseMillions = currentFanbaseMillions,
+                currentYear = currentYear
+            )
+            BroadcastContractOffer(
+                id = slotOffer.id,
+                bidder = bidder,
+                annualPayoutMillions = slotOffer.annualPayoutMillions,
+                lumpSumBonusMillions = baseBonus,
+                termYears = slotOffer.termYears.coerceIn(1, 7),
+                annualEscalatorPct = escalator,
+                playoffBonusPerGameMillions = playoffBonus,
+                currentPatience = bidder.patienceRating,
+                latestExecutiveNote = slotOffer.tradeoffNote.ifBlank { bidder.executiveQuote },
+                bidStatus = BroadcastBidStatus.ACTIVE_OFFER,
+                maxAnnualCeilingMillions = (slotOffer.annualPayoutMillions * 1.32).roundToLong(),
+                maxBonusCeilingMillions = (baseBonus + 24L).coerceAtMost(75L),
+                impact = impact,
+                isExclusivityExpired = false
+            )
+        }
+        val ranked = markLeadingOffer(rawOffers)
+        val leader = ranked.find { it.bidStatus == BroadcastBidStatus.LEADING_BID } ?: ranked.firstOrNull()
+        val openingLog = if (leader != null) {
+            "${slotType.displayName} Auction Round 1: ${ranked.size} ${slotOffers.firstOrNull()?.archetype?.displayName ?: "Slot"} bidders competing (${leader.bidder.name} leads at \$${leader.annualPayoutMillions}M/yr)."
+        } else {
+            "${slotType.displayName} Bidding Desk Ready."
+        }
+        return BroadcastBiddingSession(
+            biddingRound = 1,
+            offers = ranked,
+            selectedOfferId = ranked.firstOrNull()?.id ?: leader?.id,
+            auctionLog = listOf(openingLog),
+            lastEscalationSummary = null,
+            exclusivityRoundsTotal = 3,
+            exclusivityRoundsRemaining = 3,
+            exclusivityExpired = false,
+            nonExclusiveRevenuePenaltyPct = EXPIRY_REVENUE_PENALTY_PCT,
+            nonExclusiveReachPenaltyPct = EXPIRY_REACH_PENALTY_PCT,
+            isBiddingStopped = false,
+            biddingStoppedReason = null,
+            focusedSlotType = slotType
+        )
     }
 
     fun evaluateLongTermImpact(
@@ -471,6 +598,12 @@ object BroadcastBiddingEngine {
         currentFanbaseMillions: Double,
         currentYear: Int
     ): BroadcastBiddingSession {
+        if (session.isBiddingStopped) {
+            return session.copy(
+                lastEscalationSummary = session.biddingStoppedReason
+                    ?: "Bidding stopped while an active broadcast contract is in force."
+            )
+        }
         val nextRound = session.biddingRound + 1
         val activeBefore = session.offers.filter { it.bidStatus != BroadcastBidStatus.WITHDRAWN }
         if (activeBefore.size <= 1) {
@@ -598,6 +731,7 @@ object BroadcastBiddingEngine {
         currentFanbaseMillions: Double,
         currentYear: Int
     ): BroadcastBiddingSession {
+        if (session.isBiddingStopped) return session
         val updated = session.offers.map { offer ->
             if (offer.id == offerId && offer.bidStatus != BroadcastBidStatus.WITHDRAWN) {
                 val safeTerm = termYears.coerceIn(1, 7)

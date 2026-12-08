@@ -971,6 +971,9 @@ fun FinancesScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             val activeBidCount = uiState.broadcastBiddingSession.offers.count { it.bidStatus != com.example.model.BroadcastBidStatus.WITHDRAWN }
+                            val portfolio = uiState.broadcastDeals
+                            val allDealsLocked = uiState.broadcastBiddingSession.isBiddingStopped ||
+                                (portfolio.activeCount == com.example.model.BroadcastDealSlotType.entries.size && portfolio.activeAuctionSession == null)
                             Text(
                                 text = "MEDIA RIGHTS BIDDING DESK",
                                 style = MaterialTheme.typography.labelSmall,
@@ -979,13 +982,17 @@ fun FinancesScreen(
                                 letterSpacing = 1.sp
                             )
                             Text(
-                                text = "Network Auction & Valuation",
+                                text = if (allDealsLocked) "Portfolio Active • Bidding Paused" else "Network Auction & Valuation",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Black,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "$activeBidCount media networks bidding (Round ${uiState.broadcastBiddingSession.biddingRound}) — evaluate multi-year payouts.",
+                                text = if (allDealsLocked) {
+                                    "${portfolio.activeCount}/3 slots locked (\$${portfolio.totalAnnualPayoutMillions}M/yr) — opt out of any slot below to reopen bidding."
+                                } else {
+                                    "$activeBidCount media networks bidding (Round ${uiState.broadcastBiddingSession.biddingRound}) • ${3 - portfolio.activeCount} open portfolio slot(s)."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1091,7 +1098,7 @@ fun FinancesScreen(
                 )
             }
 
-            // League-Wide Sponsors (4 Category Slots: Apparel, Beverage, Tech, Betting)
+            // Official League Sponsors Portfolio & Partner Negotiation Minigame (4 Category Slots)
             item {
                 val ls = uiState.leagueSponsors
                 Card(
@@ -1104,71 +1111,12 @@ fun FinancesScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(GoldPrimary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color.Black, modifier = Modifier.size(26.dp))
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "OFFICIAL LEAGUE SPONSORS (${ls.activeCount}/4)",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Black,
-                                color = GoldPrimary,
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = "League Sponsors • Apparel, Beverage, Tech & Betting",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Active Payout: +\$${ls.totalAnnualPayoutMillions}M/yr added to league revenue & Salary Cap.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { viewModel.openLeagueSponsorsScreen(true) },
-                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("btn_finances_open_league_sponsors")
-                        ) {
-                            Text("Manage", color = Color.Black, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            // Interactive Corporate Sponsorship Negotiation Minigame Banner
-            item {
-                val activeSpon = uiState.activeSponsorship
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .clickable { viewModel.openCorporateSponsorNegotiations(true) }
-                        .testTag("banner_corporate_sponsorship_room")
-                        .border(1.5.dp, EmeraldAccent, RoundedCornerShape(16.dp)),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -1177,95 +1125,78 @@ fun FinancesScreen(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(EmeraldAccent),
+                                    .background(GoldPrimary),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.BusinessCenter, contentDescription = null, tint = Color.Black, modifier = Modifier.size(26.dp))
+                                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color.Black, modifier = Modifier.size(26.dp))
                             }
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "CORPORATE SPONSORSHIP BOARDROOM",
+                                    text = "OFFICIAL LEAGUE SPONSORS & NEGOTIATION DESK (${ls.activeCount}/4)",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Black,
-                                    color = EmeraldAccent,
+                                    color = GoldPrimary,
                                     letterSpacing = 1.sp
                                 )
                                 Text(
-                                    text = "Sponsor Partnership Negotiation Minigame",
+                                    text = "League Sponsors • Apparel, Beverage, Tech & Betting",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Black,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Negotiate high-value partnerships across Fintech, Sportsbooks, Clean Energy & Luxury brands with reputation impacts.",
+                                    text = "Active Payout: +\$${ls.totalAnnualPayoutMillions}M/yr • Select any open slot & bid to negotiate term, upfront bonus & tactics.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
-                                onClick = { viewModel.openCorporateSponsorNegotiations(true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                                onClick = { viewModel.openLeagueSponsorsScreen(true) },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("btn_enter_sponsor_boardroom")
+                                    .testTag("btn_finances_open_league_sponsors")
                             ) {
-                                Text(
-                                    text = "Negotiate",
-                                    color = Color.Black,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Text("Manage", color = Color.Black, fontWeight = FontWeight.Bold)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // Current Active Partnership Badge
-                        Surface(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Verified, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Column {
+                            com.example.model.LeagueSponsorSlotType.entries.forEach { slotType ->
+                                val slotContract = ls.getSlot(slotType)
+                                val accent = Color(slotType.accentHex)
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    color = if (slotContract != null) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (slotContract != null) accent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    )
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
                                         Text(
-                                            text = "Active: ${activeSpon.corporationName} (${activeSpon.tier.title})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold
+                                            text = slotType.displayName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = if (slotContract != null) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${activeSpon.sector.title} • \$${activeSpon.annualPayoutMillions}M/yr • ${activeSpon.yearsRemaining} yrs left",
+                                            text = slotContract?.let { "\$${it.totalEffectiveAnnualPayoutMillions}M/yr" } ?: "Open",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-                                Surface(
-                                    color = if (activeSpon.reputationImpact >= 0) EmeraldAccent.copy(alpha = 0.15f) else CrimsonAlert.copy(alpha = 0.15f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "Rep: ${if (activeSpon.reputationImpact >= 0) "+${activeSpon.reputationImpact}" else "${activeSpon.reputationImpact}"}",
-                                        color = if (activeSpon.reputationImpact >= 0) EmeraldAccent else CrimsonAlert,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Black,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
                                 }
                             }
                         }

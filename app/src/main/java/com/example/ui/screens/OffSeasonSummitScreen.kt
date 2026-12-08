@@ -468,6 +468,7 @@ fun OffSeasonSummitScreen(
                             pendingVotes = uiState.leagueSponsors.pendingOffseasonRuleVotes,
                             sponsorContracts = uiState.leagueSponsors.allActiveContracts(),
                             playoffSystemState = uiState.playoffSystemState,
+                            retaliationCrisisState = uiState.retaliationCrisisState,
                             sponsorRulesBlockedUntilYear = if (uiState.prDamageControlState.isSponsorRulePassingBlocked(uiState.currentYear)) {
                                 uiState.prDamageControlState.sponsorRulesBlockedUntilYear
                             } else 0,
@@ -476,6 +477,7 @@ fun OffSeasonSummitScreen(
                             onVotePlayoffFormat = { format -> viewModel.votePlayoffSeriesFormatInCommittee(format) },
                             onToggleAsymmetricRules = { enabled -> viewModel.toggleAsymmetricConferenceRules(enabled) },
                             onSelectHostBid = { bidId -> viewModel.selectSuperBowlHostBid(bidId) },
+                            onResolveRetaliationChoice = { choice -> viewModel.resolveRetaliationCrisisChoice(choice) },
                             onOpenFullCommittee = { viewModel.openRuleCommitteeScreen(true) },
                             onProceedNext = { viewModel.setOffSeasonStep(OffSeasonStep.SUMMARY) }
                         )
@@ -2819,12 +2821,14 @@ private fun OffSeasonSponsorRulesCommitteePanel(
     pendingVotes: List<OffseasonSponsorRuleVoteItem>,
     sponsorContracts: List<LeagueSponsorContract>,
     playoffSystemState: PlayoffSystemState,
+    retaliationCrisisState: RetaliationCrisisState = RetaliationCrisisState(),
     sponsorRulesBlockedUntilYear: Int = 0,
     isReviewMode: Boolean,
     onVoteRule: (ruleId: String, approve: Boolean) -> Unit,
     onVotePlayoffFormat: (PlayoffSeriesFormat) -> Unit,
     onToggleAsymmetricRules: (Boolean) -> Unit,
     onSelectHostBid: (String) -> Unit,
+    onResolveRetaliationChoice: (RetaliationCrisisChoiceId) -> Unit = {},
     onOpenFullCommittee: () -> Unit,
     onProceedNext: () -> Unit
 ) {
@@ -3011,6 +3015,63 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent
+                            )
+                        }
+                    }
+                }
+            }
+
+            val retalStage3 = retaliationCrisisState.activeCrisis?.takeIf { it.stage == 3 }
+            if (retalStage3 != null && !isReviewMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, CyanAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("panel_offseason_retaliation_reform")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "ACT 3 • OFFSEASON PLAYER SAFETY REFORM",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = CyanAccent
+                        )
+                        Text(
+                            text = "The Retaliation Powder Keg (${retalStage3.aggressorTeamName} vs ${retalStage3.injuredTeamName})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(
+                            onClick = { onResolveRetaliationChoice(RetaliationCrisisChoiceId.ACT3_ZERO_TOLERANCE_BYLAWS) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_offseason_retaliation_bylaws")
+                        ) {
+                            Text(
+                                text = RetaliationCrisisChoiceId.ACT3_ZERO_TOLERANCE_BYLAWS.title,
+                                color = Color.Black,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onResolveRetaliationChoice(RetaliationCrisisChoiceId.ACT3_INDEPENDENT_SAFETY_CZAR) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_offseason_retaliation_czar")
+                        ) {
+                            Text(
+                                text = RetaliationCrisisChoiceId.ACT3_INDEPENDENT_SAFETY_CZAR.title,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }

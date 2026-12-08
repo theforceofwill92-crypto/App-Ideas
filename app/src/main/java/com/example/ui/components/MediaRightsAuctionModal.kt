@@ -257,6 +257,32 @@ fun BroadcastDealsOverviewSection(
                             }
                         }
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                color = EmeraldAccent.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("badge_slot_bidding_stopped_${slotType.key}")
+                            ) {
+                                Text(
+                                    text = "DEAL ACTIVE • BIDDING STOPPED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp,
+                                    color = EmeraldAccent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            Text(
+                                text = "Renews on expiry",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         if (onExpireSlotForAuction != null) {
                             OutlinedButton(
                                 onClick = { onExpireSlotForAuction(slotType) },
@@ -267,7 +293,7 @@ fun BroadcastDealsOverviewSection(
                                     .testTag("btn_open_media_auction_${slotType.key}")
                             ) {
                                 Text(
-                                    text = "Open Media Rights Auction",
+                                    text = "Opt Out & Open 3-Bid Bidding",
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false
@@ -285,11 +311,12 @@ fun BroadcastDealsOverviewSection(
                                 .testTag("btn_open_media_auction_${slotType.key}")
                         ) {
                             Text(
-                                text = "Open Media Rights Auction (3 Offers)",
+                                text = "Open Media Rights Auction (3 Bids • Bidding Open)",
                                 color = Color.Black,
                                 fontWeight = FontWeight.Black,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -302,20 +329,26 @@ fun BroadcastDealsOverviewSection(
 @Composable
 fun MediaRightsAuctionModal(
     session: MediaRightsAuctionSession,
+    isSlotLockedByActiveDeal: Boolean = false,
+    onRunBiddingRound: () -> Unit = {},
+    onAdjustOfferTerms: (offerId: String, termYears: Int, upfrontBonusMillions: Long, annualPayoutMillions: Long, patience: Int, note: String) -> Unit = { _, _, _, _, _, _ -> },
     onSignOffer: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val bidding = session.biddingSession
     var selectedOfferId by remember(session.id) {
-        mutableStateOf(session.offers.firstOrNull()?.id.orEmpty())
+        mutableStateOf(bidding?.selectedOfferId ?: session.offers.firstOrNull()?.id.orEmpty())
     }
     val selectedOffer = session.offers.firstOrNull { it.id == selectedOfferId }
+    val selectedNegotiated = bidding?.offers?.firstOrNull { it.id == selectedOfferId }
     val slotAccent = Color(session.slotType.accentHex)
+    val currentRound = bidding?.biddingRound ?: 1
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.86f)
+                .fillMaxHeight(0.88f)
                 .border(2.dp, slotAccent, RoundedCornerShape(20.dp))
                 .testTag("modal_media_rights_auction"),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -334,7 +367,7 @@ fun MediaRightsAuctionModal(
                     val slotArchetypeName = BroadcastDealsEngine.requiredArchetypeForSlot(session.slotType).displayName
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "MEDIA RIGHTS AUCTION • ${session.slotType.displayName.uppercase()}",
+                            text = "MEDIA RIGHTS AUCTION • ${session.slotType.displayName.uppercase()} • ROUND $currentRound",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Black,
                             color = slotAccent,
@@ -342,9 +375,9 @@ fun MediaRightsAuctionModal(
                         )
                         Text(
                             text = if (session.triggeredByExpiration) {
-                                "${session.slotType.displayName} Expired — Select Partner"
+                                "${session.slotType.displayName} Expired — 3 Bids"
                             } else {
-                                "3 Competing $slotArchetypeName Offers"
+                                "3 Competing $slotArchetypeName Bids"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
@@ -366,12 +399,49 @@ fun MediaRightsAuctionModal(
 
                 val slotArchetypeDesc = BroadcastDealsEngine.requiredArchetypeForSlot(session.slotType).displayName
                 Text(
-                    text = "Compare 3 competing $slotArchetypeDesc bids: annual cash (raises League Revenue & Salary Cap), contract term, and offseason Fan Sentiment impact.",
+                    text = "Compare 3 competing $slotArchetypeDesc bids, escalate rounds, and counter-structure term/upfront cash.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onRunBiddingRound,
+                        enabled = !isSlotLockedByActiveDeal && (bidding?.isBiddingStopped != true),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_modal_run_bidding_round")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Gavel,
+                            contentDescription = null,
+                            tint = CyanAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isSlotLockedByActiveDeal) {
+                                "Bidding Stopped (Deal Active)"
+                            } else {
+                                "Run Bidding Round ${currentRound + 1}"
+                            },
+                            fontWeight = FontWeight.Black,
+                            color = if (isSlotLockedByActiveDeal) MaterialTheme.colorScheme.onSurfaceVariant else CyanAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 LazyColumn(
                     modifier = Modifier
@@ -385,6 +455,7 @@ fun MediaRightsAuctionModal(
                         key = { idx -> session.offers[idx].id }
                     ) { idx ->
                         val offer = session.offers[idx]
+                        val negOffer = bidding?.offers?.firstOrNull { it.id == offer.id }
                         val isSelected = offer.id == selectedOfferId
                         val archAccent = Color(offer.archetype.accentHex)
                         val sentSign = if (offer.fanSentimentModifier >= 0) "+${offer.fanSentimentModifier}" else "${offer.fanSentimentModifier}"
@@ -471,7 +542,7 @@ fun MediaRightsAuctionModal(
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
-                                            text = "$sentSign Fan Sentiment",
+                                            text = "$sentSign Sentiment",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = sentColor,
@@ -480,7 +551,11 @@ fun MediaRightsAuctionModal(
                                     }
                                     Spacer(modifier = Modifier.weight(1f))
                                     Text(
-                                        text = "${offer.termYears}Y Term",
+                                        text = if (negOffer != null) {
+                                            "${offer.termYears}Y • +\$${negOffer.lumpSumBonusMillions}M"
+                                        } else {
+                                            "${offer.termYears}Y Term"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = GoldPrimary
@@ -497,7 +572,60 @@ fun MediaRightsAuctionModal(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                if (selectedNegotiated != null && !isSlotLockedByActiveDeal) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("modal_slot_negotiation_controls")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Term: ${selectedNegotiated.termYears}Y • Upfront: +\$${selectedNegotiated.lumpSumBonusMillions}M",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldPrimary
+                                )
+                                Text(
+                                    text = "Patience: ${selectedNegotiated.currentPatience}% • \$${selectedNegotiated.impact.cumulativeGrossValueMillions}M Total",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CyanAccent
+                                )
+                            }
+                            Slider(
+                                value = selectedNegotiated.termYears.toFloat(),
+                                valueRange = 1f..7f,
+                                steps = 5,
+                                onValueChange = { newYears ->
+                                    val clampedYears = newYears.toInt().coerceIn(1, 7)
+                                    val yearDiff = clampedYears - selectedNegotiated.termYears
+                                    val newAnnual = (selectedNegotiated.annualPayoutMillions + (yearDiff * 2L)).coerceAtLeast(18L)
+                                    onAdjustOfferTerms(
+                                        selectedNegotiated.id,
+                                        clampedYears,
+                                        selectedNegotiated.lumpSumBonusMillions,
+                                        newAnnual,
+                                        selectedNegotiated.currentPatience,
+                                        "Countered to $clampedYears-year term at \$${newAnnual}M/yr."
+                                    )
+                                },
+                                modifier = Modifier.testTag("slider_modal_slot_term")
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Button(
                     onClick = {
@@ -515,7 +643,8 @@ fun MediaRightsAuctionModal(
                 ) {
                     Text(
                         text = selectedOffer?.let {
-                            "Sign ${it.partnerName} (\$${it.annualPayoutMillions}M/yr)"
+                            val bonusTag = selectedNegotiated?.let { neg -> " +\$${neg.lumpSumBonusMillions}M" } ?: ""
+                            "Sign ${it.partnerName} (\$${it.annualPayoutMillions}M/yr$bonusTag)"
                         } ?: "Select a Broadcast Offer",
                         color = Color.Black,
                         fontWeight = FontWeight.Black,
