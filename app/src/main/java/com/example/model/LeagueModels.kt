@@ -892,7 +892,8 @@ data class TradeRules(
     val allowCashConsiderations: Boolean = true
 ) {
     fun isTradeWindowOpen(currentWeek: Int, seasonPhase: SeasonPhase): Boolean {
-        return seasonPhase == SeasonPhase.REGULAR_SEASON && currentWeek <= tradeDeadlineWeek
+        return (seasonPhase == SeasonPhase.REGULAR_SEASON || seasonPhase == SeasonPhase.ALL_STAR_INTERNATIONAL) &&
+            currentWeek <= tradeDeadlineWeek
     }
 
     fun isTradeDeadlineWeek(currentWeek: Int, seasonPhase: SeasonPhase): Boolean {

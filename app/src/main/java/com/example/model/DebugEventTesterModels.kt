@@ -159,7 +159,8 @@ object DebugStateInspectorFormatter {
                 put("fanSentimentCasual", input.fanSentimentCasual)
                 put("fanSentimentDieHard", input.fanSentimentDieHard)
                 put("leagueIntegrity", input.leagueIntegrityScore)
-                put("receivershipConflictMeter", input.receivershipState.conflictMeter)
+                val maxConflict = input.receivershipState.recordsByFranchiseId.values.maxOfOrNull { it.conflictMeter } ?: 0.0
+                put("receivershipConflictMeter", maxConflict)
             })
             put("internationalEvents", JSONObject().apply {
                 put("activeCurrencySqueeze", input.internationalOperationsState.activeCurrencySqueeze?.currencySummary ?: JSONObject.NULL)
@@ -204,8 +205,8 @@ object DebugStateInspectorFormatter {
                 put("id", riot.id)
                 put("stage", riot.stage)
                 put("riotCity", riot.riotCity)
-                put("isNeutralSite", riot.isNeutralSite)
-                put("headline", riot.headline)
+                put("isNeutralSite", riot.isNeutralSiteHostCity)
+                put("summary", riot.finalsSummaryLabel)
             })
         }
         input.extendedNettingCrisisState.activeCrisis?.let { netting ->
@@ -213,8 +214,8 @@ object DebugStateInspectorFormatter {
                 put("id", netting.id)
                 put("stage", netting.stage)
                 put("victimTeam", netting.victimTeamName)
-                put("hazard", netting.hazardPhrase)
-                put("headline", netting.headline)
+                put("hazard", netting.hazardText)
+                put("narrative", netting.incidentNarrative)
             })
         }
         input.retaliationCrisisState.activeCrisis?.let { ret ->
@@ -229,11 +230,12 @@ object DebugStateInspectorFormatter {
             })
         }
         input.receivershipState.activeTakeoverCrisis?.let { rec ->
+            val maxConflict = input.receivershipState.recordsByFranchiseId.values.maxOfOrNull { it.conflictMeter } ?: 0.0
             activeEntries.add(JSONObject().apply {
                 put("id", "league_receivership")
                 put("stage", 1)
                 put("franchise", rec.franchiseName)
-                put("conflictMeter", input.receivershipState.conflictMeter)
+                put("conflictMeter", maxConflict)
                 put("headline", rec.headline)
             })
         }
@@ -241,7 +243,7 @@ object DebugStateInspectorFormatter {
             activeEntries.add(JSONObject().apply {
                 put("id", "receivership_tribunal")
                 put("conflictMeter", trib.conflictMeterAtTrigger)
-                put("headline", trib.headline)
+                put("headline", trib.triggerReasonHeadline)
             })
         }
         input.activeDilemma?.let { dil ->

@@ -186,7 +186,9 @@ enum class DashboardSnackbarRoute {
     STADIUM_ULTIMATUM,
     FAN_SENTIMENT_PULSE,
     BROADCAST_WAR_ROOM,
-    LEAGUE_SPONSORS
+    LEAGUE_SPONSORS,
+    TRADE_DESK,
+    BOARDROOM_MEETING
 }
 
 data class DashboardSnackbarEvent(

@@ -83,6 +83,8 @@ fun DashboardSnackbarEffect(
                     DashboardSnackbarRoute.FAN_SENTIMENT_PULSE -> viewModel.openFanSentimentScreen(true)
                     DashboardSnackbarRoute.BROADCAST_WAR_ROOM -> viewModel.openBroadcastNegotiations(true)
                     DashboardSnackbarRoute.LEAGUE_SPONSORS -> viewModel.openLeagueSponsorsScreen(true)
+                    DashboardSnackbarRoute.TRADE_DESK -> viewModel.openTradeDesk(true)
+                    DashboardSnackbarRoute.BOARDROOM_MEETING -> viewModel.openBoardroomMeetingScreen(true)
                     null -> Unit
                 }
             }

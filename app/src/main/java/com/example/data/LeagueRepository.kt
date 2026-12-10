@@ -7239,7 +7239,407 @@ class LeagueRepository(
             null
         }
     }
+
+    private fun serializeSimpleRosterPlayer(p: RosterPlayer): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("name", p.name)
+        put("franchiseId", p.franchiseId)
+        put("position", p.position)
+        put("overallRating", p.overallRating)
+        put("age", p.age)
+        put("salaryMillions", p.salaryMillions)
+        put("contractYearsRemaining", p.contractYearsRemaining)
+        put("archetype", p.archetype)
+        put("morale", p.morale)
+    }
+
+    private fun deserializeSimpleRosterPlayer(o: JSONObject): RosterPlayer = RosterPlayer(
+        id = o.optString("id"),
+        name = o.optString("name"),
+        franchiseId = o.optString("franchiseId"),
+        position = o.optString("position", "F"),
+        overallRating = o.optInt("overallRating", 78),
+        age = o.optInt("age", 26),
+        salaryMillions = o.optLong("salaryMillions", 10L),
+        contractYearsRemaining = o.optInt("contractYearsRemaining", 2),
+        archetype = o.optString("archetype", "All-Around"),
+        morale = o.optInt("morale", 78)
+    )
+
+    private fun serializeSimpleDraftPick(p: DraftPick): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("year", p.year)
+        put("round", p.round)
+        put("originalFranchiseId", p.originalFranchiseId)
+        put("originalFranchiseName", p.originalFranchiseName)
+        put("currentFranchiseId", p.currentFranchiseId)
+        put("isProtected", p.isProtected)
+        put("protectionDescription", p.protectionDescription)
+    }
+
+    private fun deserializeSimpleDraftPick(o: JSONObject): DraftPick = DraftPick(
+        id = o.optString("id"),
+        year = o.optInt("year", 2027),
+        round = o.optInt("round", 1),
+        originalFranchiseId = o.optString("originalFranchiseId"),
+        originalFranchiseName = o.optString("originalFranchiseName"),
+        currentFranchiseId = o.optString("currentFranchiseId"),
+        isProtected = o.optBoolean("isProtected", false),
+        protectionDescription = o.optString("protectionDescription", "Unprotected")
+    )
+
+    private fun serializeTradeProposalJson(tp: TradeProposal): JSONObject = JSONObject().apply {
+        put("id", tp.id)
+        put("weekProposed", tp.weekProposed)
+        put("teamAId", tp.teamAId)
+        put("teamAName", tp.teamAName)
+        put("teamBId", tp.teamBId)
+        put("teamBName", tp.teamBName)
+        put("teamASendsPlayers", JSONArray().apply { tp.teamASendsPlayers.forEach { put(serializeSimpleRosterPlayer(it)) } })
+        put("teamASendsPicks", JSONArray().apply { tp.teamASendsPicks.forEach { put(serializeSimpleDraftPick(it)) } })
+        put("teamASendsCashMillions", tp.teamASendsCashMillions)
+        put("teamBSendsPlayers", JSONArray().apply { tp.teamBSendsPlayers.forEach { put(serializeSimpleRosterPlayer(it)) } })
+        put("teamBSendsPicks", JSONArray().apply { tp.teamBSendsPicks.forEach { put(serializeSimpleDraftPick(it)) } })
+        put("teamBSendsCashMillions", tp.teamBSendsCashMillions)
+        put("status", tp.status.name)
+        put("rationaleTeamA", tp.rationaleTeamA)
+        put("rationaleTeamB", tp.rationaleTeamB)
+        put("fairnessScore", tp.fairnessScore)
+        put("salaryCapCompliant", tp.salaryCapCompliant)
+        put("commissionerReviewNotes", tp.commissionerReviewNotes)
+    }
+
+    private fun deserializeTradeProposalJson(o: JSONObject): TradeProposal {
+        val aPlayersArr = o.optJSONArray("teamASendsPlayers") ?: JSONArray()
+        val aPicksArr = o.optJSONArray("teamASendsPicks") ?: JSONArray()
+        val bPlayersArr = o.optJSONArray("teamBSendsPlayers") ?: JSONArray()
+        val bPicksArr = o.optJSONArray("teamBSendsPicks") ?: JSONArray()
+        return TradeProposal(
+            id = o.optString("id"),
+            weekProposed = o.optInt("weekProposed", 1),
+            teamAId = o.optString("teamAId"),
+            teamAName = o.optString("teamAName"),
+            teamBId = o.optString("teamBId"),
+            teamBName = o.optString("teamBName"),
+            teamASendsPlayers = (0 until aPlayersArr.length()).mapNotNull { i -> aPlayersArr.optJSONObject(i)?.let(::deserializeSimpleRosterPlayer) },
+            teamASendsPicks = (0 until aPicksArr.length()).mapNotNull { i -> aPicksArr.optJSONObject(i)?.let(::deserializeSimpleDraftPick) },
+            teamASendsCashMillions = o.optLong("teamASendsCashMillions", 0L),
+            teamBSendsPlayers = (0 until bPlayersArr.length()).mapNotNull { i -> bPlayersArr.optJSONObject(i)?.let(::deserializeSimpleRosterPlayer) },
+            teamBSendsPicks = (0 until bPicksArr.length()).mapNotNull { i -> bPicksArr.optJSONObject(i)?.let(::deserializeSimpleDraftPick) },
+            teamBSendsCashMillions = o.optLong("teamBSendsCashMillions", 0L),
+            status = runCatching { TradeStatus.valueOf(o.optString("status")) }.getOrDefault(TradeStatus.PENDING_REVIEW),
+            rationaleTeamA = o.optString("rationaleTeamA", ""),
+            rationaleTeamB = o.optString("rationaleTeamB", ""),
+            fairnessScore = o.optInt("fairnessScore", 80),
+            salaryCapCompliant = o.optBoolean("salaryCapCompliant", true),
+            commissionerReviewNotes = o.optString("commissionerReviewNotes", "")
+        )
+    }
+
+    fun saveTradeDeadlineFrenzyState(state: TradeDeadlineFrenzyState) {
+        val rumorsArr = JSONArray()
+        state.rumorTicker.take(18).forEach { r ->
+            rumorsArr.put(JSONObject().apply {
+                put("id", r.id)
+                put("week", r.week)
+                put("heat", r.heat.name)
+                put("reporterHandle", r.reporterHandle)
+                put("headline", r.headline)
+                put("sourceFranchiseId", r.sourceFranchiseId)
+                put("targetFranchiseId", r.targetFranchiseId)
+                put("featuredPlayerName", r.featuredPlayerName)
+                put("featuredPlayerRating", r.featuredPlayerRating)
+                put("timestampLabel", r.timestampLabel)
+            })
+        }
+        val demandsArr = JSONArray()
+        state.superstarDemands.take(12).forEach { d ->
+            demandsArr.put(JSONObject().apply {
+                put("id", d.id)
+                put("seasonYear", d.seasonYear)
+                put("weekIssued", d.weekIssued)
+                put("playerId", d.playerId)
+                put("playerName", d.playerName)
+                put("playerPosition", d.playerPosition)
+                put("playerOverallRating", d.playerOverallRating)
+                put("playerAge", d.playerAge)
+                put("playerSalaryMillions", d.playerSalaryMillions)
+                put("currentFranchiseId", d.currentFranchiseId)
+                put("currentFranchiseName", d.currentFranchiseName)
+                put("preferredDestinationIds", JSONArray(d.preferredDestinationIds))
+                put("preferredDestinationNames", JSONArray(d.preferredDestinationNames))
+                put("demandReason", d.demandReason.name)
+                put("publicStatement", d.publicStatement)
+                put("urgencyLevel", d.urgencyLevel)
+                put("status", d.status.name)
+                d.suggestedBlockbusterProposal?.let { put("suggestedBlockbusterProposal", serializeTradeProposalJson(it)) }
+                d.resolutionNote?.let { put("resolutionNote", it) }
+            })
+        }
+        val root = JSONObject().apply {
+            put("isFrenzyActive", state.isFrenzyActive)
+            put("frenzyWaveCount", state.frenzyWaveCount)
+            put("hoursRemainingInWindow", state.hoursRemainingInWindow)
+            put("rumorTicker", rumorsArr)
+            put("superstarDemands", demandsArr)
+            put("lastFrenzyHeadline", state.lastFrenzyHeadline)
+            put("triggeredDemandSeasonYears", JSONArray(state.triggeredDemandSeasonYears.toList()))
+        }
+        settingsPrefs.edit { putString("trade_deadline_frenzy_json", root.toString()) }
+    }
+
+    fun loadTradeDeadlineFrenzyState(): TradeDeadlineFrenzyState? {
+        val raw = settingsPrefs.getString("trade_deadline_frenzy_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val rumorsArr = root.optJSONArray("rumorTicker") ?: JSONArray()
+            val rumors = (0 until rumorsArr.length()).mapNotNull { i ->
+                val o = rumorsArr.optJSONObject(i) ?: return@mapNotNull null
+                TradeRumorItem(
+                    id = o.optString("id"),
+                    week = o.optInt("week", 1),
+                    heat = runCatching { TradeRumorHeat.valueOf(o.optString("heat")) }.getOrDefault(TradeRumorHeat.WHISPER),
+                    reporterHandle = o.optString("reporterHandle", "@WireInsider"),
+                    headline = o.optString("headline"),
+                    sourceFranchiseId = o.optString("sourceFranchiseId"),
+                    targetFranchiseId = o.optString("targetFranchiseId"),
+                    featuredPlayerName = o.optString("featuredPlayerName"),
+                    featuredPlayerRating = o.optInt("featuredPlayerRating", 82),
+                    timestampLabel = o.optString("timestampLabel", "WIRE")
+                )
+            }
+            val demandsArr = root.optJSONArray("superstarDemands") ?: JSONArray()
+            val demands = (0 until demandsArr.length()).mapNotNull { i ->
+                val o = demandsArr.optJSONObject(i) ?: return@mapNotNull null
+                val destIds = o.optJSONArray("preferredDestinationIds")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+                }.orEmpty()
+                val destNames = o.optJSONArray("preferredDestinationNames")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+                }.orEmpty()
+                SuperstarTradeDemand(
+                    id = o.optString("id"),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekIssued = o.optInt("weekIssued", 1),
+                    playerId = o.optString("playerId"),
+                    playerName = o.optString("playerName"),
+                    playerPosition = o.optString("playerPosition", "F"),
+                    playerOverallRating = o.optInt("playerOverallRating", 88),
+                    playerAge = o.optInt("playerAge", 26),
+                    playerSalaryMillions = o.optLong("playerSalaryMillions", 28L),
+                    currentFranchiseId = o.optString("currentFranchiseId"),
+                    currentFranchiseName = o.optString("currentFranchiseName"),
+                    preferredDestinationIds = destIds,
+                    preferredDestinationNames = destNames,
+                    demandReason = runCatching { TradeDemandReason.valueOf(o.optString("demandReason")) }
+                        .getOrDefault(TradeDemandReason.CHAMPIONSHIP_WINDOW),
+                    publicStatement = o.optString("publicStatement"),
+                    urgencyLevel = o.optInt("urgencyLevel", 2),
+                    status = runCatching { SuperstarDemandStatus.valueOf(o.optString("status")) }
+                        .getOrDefault(SuperstarDemandStatus.ACTIVE),
+                    suggestedBlockbusterProposal = o.optJSONObject("suggestedBlockbusterProposal")?.let(::deserializeTradeProposalJson),
+                    resolutionNote = o.optString("resolutionNote", "").takeIf { it.isNotBlank() }
+                )
+            }
+            val yearsArr = root.optJSONArray("triggeredDemandSeasonYears") ?: JSONArray()
+            val yearsSet = (0 until yearsArr.length()).map { i -> yearsArr.optInt(i) }.toSet()
+            TradeDeadlineFrenzyState(
+                isFrenzyActive = root.optBoolean("isFrenzyActive", false),
+                frenzyWaveCount = root.optInt("frenzyWaveCount", 0),
+                hoursRemainingInWindow = root.optInt("hoursRemainingInWindow", 72),
+                rumorTicker = rumors,
+                superstarDemands = demands,
+                lastFrenzyHeadline = root.optString("lastFrenzyHeadline", "Trade wire quiet ahead of mid-season deadline window."),
+                triggeredDemandSeasonYears = yearsSet
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun serializeBoardroomUltimatum(g: BoardroomUltimatumGoal): JSONObject = JSONObject().apply {
+        put("id", g.id)
+        put("seasonYear", g.seasonYear)
+        put("quarter", g.quarter.name)
+        put("issuingOwnerName", g.issuingOwnerName)
+        put("issuingFranchiseName", g.issuingFranchiseName)
+        put("issuingArchetype", g.issuingArchetype.name)
+        put("title", g.title)
+        put("description", g.description)
+        put("metric", g.metric.name)
+        put("targetValue", g.targetValue)
+        put("baselineValue", g.baselineValue)
+        put("dueSeasonYear", g.dueSeasonYear)
+        put("dueQuarter", g.dueQuarter.name)
+        put("dueWeek", g.dueWeek)
+        put("rewardOwnerApprovalDelta", g.rewardOwnerApprovalDelta)
+        put("rewardSecurityDelta", g.rewardSecurityDelta)
+        put("rewardLegacyPoints", g.rewardLegacyPoints)
+        put("penaltyOwnerApprovalDelta", g.penaltyOwnerApprovalDelta)
+        put("penaltySecurityDelta", g.penaltySecurityDelta)
+        put("status", g.status.name)
+        g.resolvedValue?.let { put("resolvedValue", it) }
+        put("isSoftened", g.isSoftened)
+    }
+
+    private fun deserializeBoardroomUltimatum(o: JSONObject): BoardroomUltimatumGoal = BoardroomUltimatumGoal(
+        id = o.optString("id"),
+        seasonYear = o.optInt("seasonYear", 2026),
+        quarter = runCatching { BoardroomQuarter.valueOf(o.optString("quarter")) }.getOrDefault(BoardroomQuarter.Q1),
+        issuingOwnerName = o.optString("issuingOwnerName", "Governor"),
+        issuingFranchiseName = o.optString("issuingFranchiseName", "Franchise"),
+        issuingArchetype = runCatching { OwnerArchetype.valueOf(o.optString("issuingArchetype")) }
+            .getOrDefault(OwnerArchetype.FISCAL_HAWK),
+        title = o.optString("title"),
+        description = o.optString("description"),
+        metric = runCatching { BoardroomUltimatumMetric.valueOf(o.optString("metric")) }
+            .getOrDefault(BoardroomUltimatumMetric.CASH_RESERVES),
+        targetValue = o.optInt("targetValue", 50),
+        baselineValue = o.optInt("baselineValue", 40),
+        dueSeasonYear = o.optInt("dueSeasonYear", 2026),
+        dueQuarter = runCatching { BoardroomQuarter.valueOf(o.optString("dueQuarter")) }.getOrDefault(BoardroomQuarter.Q2),
+        dueWeek = o.optInt("dueWeek", 8),
+        rewardOwnerApprovalDelta = o.optInt("rewardOwnerApprovalDelta", 4),
+        rewardSecurityDelta = o.optInt("rewardSecurityDelta", 4),
+        rewardLegacyPoints = o.optInt("rewardLegacyPoints", 20),
+        penaltyOwnerApprovalDelta = o.optInt("penaltyOwnerApprovalDelta", -8),
+        penaltySecurityDelta = o.optInt("penaltySecurityDelta", -7),
+        status = runCatching { BoardroomUltimatumStatus.valueOf(o.optString("status")) }
+            .getOrDefault(BoardroomUltimatumStatus.ACTIVE),
+        resolvedValue = if (o.has("resolvedValue")) o.optInt("resolvedValue") else null,
+        isSoftened = o.optBoolean("isSoftened", false)
+    )
+
+    private fun serializeBoardroomSession(s: QuarterlyBoardroomSession): JSONObject = JSONObject().apply {
+        put("id", s.id)
+        put("seasonYear", s.seasonYear)
+        put("quarter", s.quarter.name)
+        put("weekConvened", s.weekConvened)
+        put("isContractRenewalVoteRequired", s.isContractRenewalVoteRequired)
+        put("selectedPitch", s.selectedPitch.name)
+        put("ballots", JSONArray().apply {
+            s.ballots.forEach { b ->
+                put(JSONObject().apply {
+                    put("franchiseId", b.franchiseId)
+                    put("teamFullName", b.teamFullName)
+                    put("ownershipGroupName", b.ownershipGroupName)
+                    put("ownerName", b.ownerName)
+                    put("ownerRoleTitle", b.ownerRoleTitle)
+                    put("archetype", b.archetype.name)
+                    put("marketTier", b.marketTier)
+                    put("ownerApprovalSnapshot", b.ownerApprovalSnapshot)
+                    put("confidenceScore", b.confidenceScore)
+                    put("vote", b.vote.name)
+                    put("proposedTermYears", b.proposedTermYears)
+                    put("rationale", b.rationale)
+                })
+            }
+        })
+        put("proposedUltimatums", JSONArray().apply {
+            s.proposedUltimatums.forEach { put(serializeBoardroomUltimatum(it)) }
+        })
+        s.verdict?.let { put("verdict", it.name) }
+        put("yesVotes", s.yesVotes)
+        put("noVotes", s.noVotes)
+        put("abstainVotes", s.abstainVotes)
+        put("isResolved", s.isResolved)
+        put("executiveSummary", s.executiveSummary)
+    }
+
+    private fun deserializeBoardroomSession(o: JSONObject): QuarterlyBoardroomSession {
+        val ballotsArr = o.optJSONArray("ballots") ?: JSONArray()
+        val ballots = (0 until ballotsArr.length()).mapNotNull { i ->
+            val b = ballotsArr.optJSONObject(i) ?: return@mapNotNull null
+            BoardroomOwnerBallot(
+                franchiseId = b.optString("franchiseId"),
+                teamFullName = b.optString("teamFullName"),
+                ownershipGroupName = b.optString("ownershipGroupName"),
+                ownerName = b.optString("ownerName"),
+                ownerRoleTitle = b.optString("ownerRoleTitle", "Managing Governor"),
+                archetype = runCatching { OwnerArchetype.valueOf(b.optString("archetype")) }
+                    .getOrDefault(OwnerArchetype.FISCAL_HAWK),
+                marketTier = b.optString("marketTier", "Mid"),
+                ownerApprovalSnapshot = b.optInt("ownerApprovalSnapshot", 75),
+                confidenceScore = b.optInt("confidenceScore", 70),
+                vote = runCatching { VoteChoice.valueOf(b.optString("vote")) }.getOrDefault(VoteChoice.APPROVE),
+                proposedTermYears = b.optInt("proposedTermYears", 2),
+                rationale = b.optString("rationale")
+            )
+        }
+        val ultArr = o.optJSONArray("proposedUltimatums") ?: JSONArray()
+        val ults = (0 until ultArr.length()).mapNotNull { i ->
+            ultArr.optJSONObject(i)?.let(::deserializeBoardroomUltimatum)
+        }
+        val verdictStr = o.optString("verdict", "").takeIf { it.isNotBlank() }
+        return QuarterlyBoardroomSession(
+            id = o.optString("id"),
+            seasonYear = o.optInt("seasonYear", 2026),
+            quarter = runCatching { BoardroomQuarter.valueOf(o.optString("quarter")) }.getOrDefault(BoardroomQuarter.Q1),
+            weekConvened = o.optInt("weekConvened", 1),
+            isContractRenewalVoteRequired = o.optBoolean("isContractRenewalVoteRequired", true),
+            selectedPitch = runCatching { BoardroomPitchStrategy.valueOf(o.optString("selectedPitch")) }
+                .getOrDefault(BoardroomPitchStrategy.FISCAL_STEWARDSHIP),
+            ballots = ballots,
+            proposedUltimatums = ults,
+            verdict = verdictStr?.let { runCatching { BoardroomContractVerdict.valueOf(it) }.getOrNull() },
+            yesVotes = o.optInt("yesVotes", 0),
+            noVotes = o.optInt("noVotes", 0),
+            abstainVotes = o.optInt("abstainVotes", 0),
+            isResolved = o.optBoolean("isResolved", false),
+            executiveSummary = o.optString("executiveSummary", "")
+        )
+    }
+
+    fun saveQuarterlyBoardroomState(state: QuarterlyBoardroomState) {
+        val root = JSONObject().apply {
+            state.pendingMeeting?.let { put("pendingMeeting", serializeBoardroomSession(it)) }
+            put("activeUltimatums", JSONArray().apply {
+                state.activeUltimatums.forEach { put(serializeBoardroomUltimatum(it)) }
+            })
+            put("completedUltimatums", JSONArray().apply {
+                state.completedUltimatums.take(30).forEach { put(serializeBoardroomUltimatum(it)) }
+            })
+            put("meetingHistory", JSONArray().apply {
+                state.meetingHistory.take(24).forEach { put(serializeBoardroomSession(it)) }
+            })
+            put("boardProbationActive", state.boardProbationActive)
+            put("lastConvenedQuarterKey", state.lastConvenedQuarterKey)
+            put("lastBoardroomHeadline", state.lastBoardroomHeadline)
+        }
+        settingsPrefs.edit { putString("quarterly_boardroom_state_json", root.toString()) }
+    }
+
+    fun loadQuarterlyBoardroomState(): QuarterlyBoardroomState? {
+        val raw = settingsPrefs.getString("quarterly_boardroom_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val activeArr = root.optJSONArray("activeUltimatums") ?: JSONArray()
+            val completedArr = root.optJSONArray("completedUltimatums") ?: JSONArray()
+            val historyArr = root.optJSONArray("meetingHistory") ?: JSONArray()
+            QuarterlyBoardroomState(
+                pendingMeeting = root.optJSONObject("pendingMeeting")?.let(::deserializeBoardroomSession),
+                activeUltimatums = (0 until activeArr.length()).mapNotNull { i ->
+                    activeArr.optJSONObject(i)?.let(::deserializeBoardroomUltimatum)
+                },
+                completedUltimatums = (0 until completedArr.length()).mapNotNull { i ->
+                    completedArr.optJSONObject(i)?.let(::deserializeBoardroomUltimatum)
+                },
+                meetingHistory = (0 until historyArr.length()).mapNotNull { i ->
+                    historyArr.optJSONObject(i)?.let(::deserializeBoardroomSession)
+                },
+                boardProbationActive = root.optBoolean("boardProbationActive", false),
+                lastConvenedQuarterKey = root.optString("lastConvenedQuarterKey", ""),
+                lastBoardroomHeadline = root.optString(
+                    "lastBoardroomHeadline",
+                    "Board of Governors quarterly meeting cycle initialized (Q1–Q4)."
+                )
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
+
 
 
 

@@ -377,14 +377,14 @@ fun DebugEventTesterBottomSheet(
                         sectionTag = "SECTION C • STATE INSPECTOR & RESET",
                         title = "Live JSON Inspector & Safety Reset",
                         subtitle = "Inspect activeCrisis, rivalLeague & approvalMeters JSON or clear stuck crisis modals.",
-                        accentColor = PurpleAccent,
+                        accentColor = VioletAccent,
                         icon = Icons.Default.DataObject,
                         modifier = Modifier.testTag("debug_section_c_card")
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, PurpleAccent.copy(alpha = 0.45f)),
+                            border = BorderStroke(1.dp, VioletAccent.copy(alpha = 0.45f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
@@ -405,7 +405,7 @@ fun DebugEventTesterBottomSheet(
                                     Icon(
                                         imageVector = Icons.Default.Code,
                                         contentDescription = null,
-                                        tint = PurpleAccent,
+                                        tint = VioletAccent,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
@@ -422,7 +422,7 @@ fun DebugEventTesterBottomSheet(
                                 Icon(
                                     imageVector = if (inspectorExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                     contentDescription = if (inspectorExpanded) "Collapse JSON" else "Expand JSON",
-                                    tint = PurpleAccent
+                                    tint = VioletAccent
                                 )
                             }
                         }
@@ -431,7 +431,7 @@ fun DebugEventTesterBottomSheet(
                             Surface(
                                 color = Color(0xFF0E131D),
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, PurpleAccent.copy(alpha = 0.35f)),
+                                border = BorderStroke(1.dp, VioletAccent.copy(alpha = 0.35f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 8.dp)

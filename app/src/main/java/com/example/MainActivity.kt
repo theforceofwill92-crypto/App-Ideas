@@ -588,6 +588,11 @@ private fun ActiveScreenContent(
         return
     }
 
+    if (uiState.showBoardroomMeetingScreen) {
+        BoardroomMeetingScreen(uiState = uiState, viewModel = viewModel)
+        return
+    }
+
     if (uiState.showJobSecurityLegacyScreen) {
         JobSecurityLegacyScreen(uiState = uiState, viewModel = viewModel)
         return

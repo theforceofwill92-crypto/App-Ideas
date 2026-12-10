@@ -48,6 +48,8 @@ import com.example.ui.components.CoachRuleLoopholeAlertCard
 import com.example.ui.components.CoachingScandalAlertCard
 import com.example.ui.components.CurrencyExchangeSqueezeAlertCard
 import com.example.ui.components.GenerationalRivalPoachAlertCard
+import com.example.ui.components.HomeBoardroomSummonsCard
+import com.example.ui.components.HomeTradeDeadlineFrenzyCard
 import com.example.ui.components.LeagueNewsComponent
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StadiumUltimatumCard
@@ -533,6 +535,33 @@ fun HomeScreen(
             }
         }
 
+        if (uiState.boardroomState.pendingMeeting != null ||
+            uiState.boardroomState.activeUltimatums.isNotEmpty() ||
+            uiState.boardroomState.boardProbationActive
+        ) {
+            item(key = "home_boardroom_summons") {
+                HomeBoardroomSummonsCard(
+                    boardroomState = uiState.boardroomState,
+                    onOpenBoardroom = { viewModel.openBoardroomMeetingScreen(true) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
+        if (uiState.tradeDeadlineFrenzyState.isFrenzyActive ||
+            uiState.tradeDeadlineFrenzyState.activeDemands.isNotEmpty()
+        ) {
+            item(key = "home_trade_deadline_frenzy") {
+                HomeTradeDeadlineFrenzyCard(
+                    frenzyState = uiState.tradeDeadlineFrenzyState,
+                    onOpenTradeDesk = { viewModel.openTradeDesk(true) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+
         if (uiState.unionAgreement.isLockoutActive) {
             item(key = "home_lockout_banner") {
                 Card(
@@ -806,6 +835,25 @@ fun HomeScreen(
                     buttonTestTag = "btn_open_job_security",
                     rowTestTag = "banner_job_security",
                     onClick = { viewModel.openJobSecurityLegacyScreen(true) }
+                ),
+                DeskHubActionSpec(
+                    key = "boardroom_meeting",
+                    icon = Icons.Default.AccountBalance,
+                    accent = when {
+                        uiState.boardroomState.boardProbationActive -> CrimsonAlert
+                        uiState.boardroomState.pendingMeeting != null -> GoldPrimary
+                        else -> CyanAccent
+                    },
+                    title = if (uiState.boardroomState.pendingMeeting != null) {
+                        "Boardroom Live • ${uiState.boardroomState.pendingMeeting?.quarter?.code} Renewal Vote"
+                    } else {
+                        "Quarterly Boardroom & Ultimatums"
+                    },
+                    subtitle = "${uiState.boardroomState.activeUltimatums.size} Active Goal(s) • ${uiState.jobSecurityLegacyState.contractYearsRemaining}Y Term • ${if (uiState.boardroomState.boardProbationActive) "Probation" else "Good Standing"}",
+                    buttonLabel = if (uiState.boardroomState.pendingMeeting != null) "Vote" else "Meet",
+                    buttonTestTag = "btn_open_boardroom_meeting",
+                    rowTestTag = "banner_boardroom_meeting",
+                    onClick = { viewModel.openBoardroomMeetingScreen(true) }
                 )
             )
         )
@@ -815,17 +863,28 @@ fun HomeScreen(
             groupKey = "personnel_rosters",
             title = "ROSTERS, TRADES & DEVELOPMENT",
             subtitle = "Transactions, lineups, free agents & affiliates",
-            accent = if (isDeadlineWeek || totalHoles > 0) CrimsonAlert else AmberWarning,
-            statusBadge = if (pendingTrades > 0) "$pendingTrades Offers" else "${uiState.franchises.size} Clubs",
+            accent = if (isDeadlineWeek || totalHoles > 0 || uiState.tradeDeadlineFrenzyState.activeDemands.isNotEmpty()) CrimsonAlert else AmberWarning,
+            statusBadge = if (uiState.tradeDeadlineFrenzyState.activeDemands.isNotEmpty()) {
+                "${uiState.tradeDeadlineFrenzyState.activeDemands.size} Star Demand"
+            } else if (pendingTrades > 0) "$pendingTrades Offers" else "${uiState.franchises.size} Clubs",
             headerTestTag = "group_personnel_rosters",
             rows = listOf(
                 DeskHubActionSpec(
                     key = "trade_desk",
                     icon = Icons.Default.SwapHoriz,
-                    accent = if (isDeadlineWeek) CrimsonAlert else AmberWarning,
-                    title = if (isDeadlineWeek) "Trade Deadline ($pendingTrades Pending)" else "Trade Desk ($pendingTrades Pending)",
-                    subtitle = "$totalBlockListings on Trade Block • Deadline W${tradeRules.tradeDeadlineWeek}",
-                    buttonLabel = "Desk",
+                    accent = if (isDeadlineWeek || uiState.tradeDeadlineFrenzyState.activeDemands.isNotEmpty()) CrimsonAlert else AmberWarning,
+                    title = when {
+                        uiState.tradeDeadlineFrenzyState.activeDemands.isNotEmpty() ->
+                            "Trade Deadline (${uiState.tradeDeadlineFrenzyState.activeDemands.size} Star Demand)"
+                        isDeadlineWeek -> "Trade Deadline ($pendingTrades Pending)"
+                        else -> "Trade Desk ($pendingTrades Pending)"
+                    },
+                    subtitle = if (uiState.tradeDeadlineFrenzyState.isFrenzyActive) {
+                        "${uiState.tradeDeadlineFrenzyState.countdownLabel} • ${uiState.tradeDeadlineFrenzyState.rumorTicker.size} Rumors • $totalBlockListings Listed"
+                    } else {
+                        "$totalBlockListings on Trade Block • Deadline W${tradeRules.tradeDeadlineWeek}"
+                    },
+                    buttonLabel = if (uiState.tradeDeadlineFrenzyState.isFrenzyActive) "Wire" else "Desk",
                     buttonTestTag = "btn_open_trade_desk",
                     rowTestTag = "banner_trade_desk",
                     secondaryButtonLabel = "Block",

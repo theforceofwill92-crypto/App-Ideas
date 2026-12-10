@@ -344,6 +344,9 @@ data class LeagueUiState(
     val civicRiotCrisisState: CivicRiotCrisisState = CivicRiotCrisisState(),
     val extendedNettingCrisisState: ExtendedNettingCrisisState = ExtendedNettingCrisisState(),
     val endOfCareerState: EndOfCareerState = EndOfCareerState(),
+    val tradeDeadlineFrenzyState: TradeDeadlineFrenzyState = TradeDeadlineFrenzyState(),
+    val boardroomState: QuarterlyBoardroomState = QuarterlyBoardroomState(),
+    val showBoardroomMeetingScreen: Boolean = false,
     val showDebugDrawer: Boolean = false,
     val lastDebugActionStatus: String? = null
 ) {
@@ -475,6 +478,8 @@ class LeagueViewModel(
         val preloadedCivicRiots = repository.loadCivicRiotCrisisState()
         val preloadedExtendedNetting = repository.loadExtendedNettingCrisisState()
         val preloadedEndOfCareer = repository.loadEndOfCareerState()
+        val preloadedFrenzy = repository.loadTradeDeadlineFrenzyState()
+        val preloadedBoardroom = repository.loadQuarterlyBoardroomState()
         _uiState.update {
             val resolvedEndOfCareer = (preloadedEndOfCareer ?: it.endOfCareerState).let { eoc ->
                 if (eoc.showSuccessorSelectionModal && eoc.successorCandidates.isEmpty()) {
@@ -500,7 +505,9 @@ class LeagueViewModel(
                 retaliationCrisisState = preloadedRetaliation ?: it.retaliationCrisisState,
                 civicRiotCrisisState = preloadedCivicRiots ?: it.civicRiotCrisisState,
                 extendedNettingCrisisState = preloadedExtendedNetting ?: it.extendedNettingCrisisState,
-                endOfCareerState = resolvedEndOfCareer
+                endOfCareerState = resolvedEndOfCareer,
+                tradeDeadlineFrenzyState = preloadedFrenzy ?: it.tradeDeadlineFrenzyState,
+                boardroomState = preloadedBoardroom ?: it.boardroomState
             )
         }
         val initialSnap = _uiState.value
@@ -871,6 +878,8 @@ class LeagueViewModel(
                                 internationalOperationsState = loadedIntlOps,
                                 crisisDirectorState = loadedCrisisDir,
                                 endOfCareerState = loadedEndOfCareer,
+                                tradeDeadlineFrenzyState = repository.loadTradeDeadlineFrenzyState() ?: finalized.tradeDeadlineFrenzyState,
+                                boardroomState = repository.loadQuarterlyBoardroomState() ?: finalized.boardroomState,
                                 ownerApprovalRating = computed.overallApproval,
                                 smallMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL }) computed.smallMarketApproval else (savedMarkets?.first ?: computed.smallMarketApproval),
                                 bigMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }) computed.bigMarketApproval else (savedMarkets?.second ?: computed.bigMarketApproval)
@@ -1020,6 +1029,8 @@ class LeagueViewModel(
                         retaliationCrisisState = repository.loadRetaliationCrisisState() ?: it.retaliationCrisisState,
                         civicRiotCrisisState = repository.loadCivicRiotCrisisState() ?: it.civicRiotCrisisState,
                         extendedNettingCrisisState = repository.loadExtendedNettingCrisisState() ?: it.extendedNettingCrisisState,
+                        tradeDeadlineFrenzyState = repository.loadTradeDeadlineFrenzyState() ?: it.tradeDeadlineFrenzyState,
+                        boardroomState = repository.loadQuarterlyBoardroomState() ?: it.boardroomState,
                         endOfCareerState = (repository.loadEndOfCareerState() ?: it.endOfCareerState).let { eoc ->
                             if (eoc.showSuccessorSelectionModal && eoc.successorCandidates.isEmpty()) {
                                 eoc.copy(
@@ -1263,6 +1274,14 @@ class LeagueViewModel(
         }
         if (prev == null || snapshotNow.endOfCareerState !== prev.endOfCareerState) {
             repository.saveEndOfCareerState(snapshotNow.endOfCareerState)
+            prefWrites++
+        }
+        if (prev == null || snapshotNow.tradeDeadlineFrenzyState !== prev.tradeDeadlineFrenzyState) {
+            repository.saveTradeDeadlineFrenzyState(snapshotNow.tradeDeadlineFrenzyState)
+            prefWrites++
+        }
+        if (prev == null || snapshotNow.boardroomState !== prev.boardroomState) {
+            repository.saveQuarterlyBoardroomState(snapshotNow.boardroomState)
             prefWrites++
         }
         if (prev == null || snapshotNow.minorLeagueState !== prev.minorLeagueState) {
@@ -8919,6 +8938,9 @@ class LeagueViewModel(
                 retaliationCrisisState = RetaliationCrisisState(),
                 civicRiotCrisisState = CivicRiotCrisisState(),
                 extendedNettingCrisisState = ExtendedNettingCrisisState(),
+                tradeDeadlineFrenzyState = TradeDeadlineFrenzyState(),
+                boardroomState = QuarterlyBoardroomState(),
+                showBoardroomMeetingScreen = false,
                 showDebugDrawer = false,
                 lastDebugActionStatus = null
             )
@@ -13610,6 +13632,7 @@ class LeagueViewModel(
         _uiState.update {
             it.copy(
                 showNewLeagueDialog = true,
+                showBoardroomMeetingScreen = false,
                 endOfCareerState = it.endOfCareerState.copy(
                     showSuccessorSelectionModal = false,
                     activeLegacyPlaque = null
@@ -14014,7 +14037,7 @@ class LeagueViewModel(
                         name = "Apex Athletics",
                         payout = 18L,
                         yearsLeft = 3,
-                        perkType = LeagueSponsorPerkType.MERCHANDISE_ROYALTY,
+                        perkType = LeagueSponsorPerkType.MERCH_BOOST,
                         scandalSensitivity = SponsorScandalSensitivity.MODERATE,
                         tagline = "Official League Performance Apparel"
                     )
@@ -14242,13 +14265,14 @@ class LeagueViewModel(
                     lastDebugActionStatus = "Launched Stage 1: ${option.label}"
                 )
             }
-        } ?: return false
+        }
+        val nonNullUpdated = updated ?: return false
 
-        _uiState.value = updated.copy(
-            showDebugDrawer = if (closeDrawerAndSettings) false else updated.showDebugDrawer,
-            showLeagueSettingsScreen = if (closeDrawerAndSettings) false else updated.showLeagueSettingsScreen,
-            showOffSeasonScreen = if (closeDrawerAndSettings) false else updated.showOffSeasonScreen,
-            selectedTab = if (closeDrawerAndSettings) 0 else updated.selectedTab
+        _uiState.value = nonNullUpdated.copy(
+            showDebugDrawer = if (closeDrawerAndSettings) false else nonNullUpdated.showDebugDrawer,
+            showLeagueSettingsScreen = if (closeDrawerAndSettings) false else nonNullUpdated.showLeagueSettingsScreen,
+            showOffSeasonScreen = if (closeDrawerAndSettings) false else nonNullUpdated.showOffSeasonScreen,
+            selectedTab = if (closeDrawerAndSettings) 0 else nonNullUpdated.selectedTab
         )
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
@@ -14374,7 +14398,7 @@ class LeagueViewModel(
         )
         val rawGen = genClass.first().copy(
             id = "gen_dbg_${draftYear}_${System.currentTimeMillis() % 100000L}",
-            isGenerationalTalent = true,
+            isGenerational = true,
             isDrafted = false,
             mediaHype = DraftClassGenerator.GENERATIONAL_MEDIA_HYPE
         )
@@ -14387,7 +14411,7 @@ class LeagueViewModel(
         } else {
             val remaining = current.upcomingDraftClass.filterNot { it.id == uniqueGen.id }
             val tail = if (remaining.size >= 18) remaining.dropLast(1) else remaining
-            listOf(uniqueGen) + tail.filterNot { it.isGenerationalTalent && it.name == uniqueGen.name }
+            listOf(uniqueGen) + tail.filterNot { it.isGenerational && it.name == uniqueGen.name }
         }
         val updatedOffseason = current.activeOffSeasonSession?.let { session ->
             if (!session.isDraftCompleted) {
@@ -14628,5 +14652,338 @@ class LeagueViewModel(
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return session
+    }
+
+    // --- Mid-Season Trade Deadline Frenzy & Superstar Trade Demands ---
+    fun simulateTradeDeadlineRush(): TradeDeadlineTickResult {
+        val state = _uiState.value
+        val result = TradeDeadlineFrenzyEngine.triggerManualDeadlineRush(
+            current = state.tradeDeadlineFrenzyState,
+            seasonYear = state.currentYear,
+            currentWeek = state.currentWeek,
+            franchises = state.franchises,
+            tradeRules = state.ruleBook.tradeRules,
+            unionAgreement = state.unionAgreement,
+            capStrictness = state.ruleBook.salaryCapStrictness
+        )
+        _uiState.update { current ->
+            val updatedPending = result.newlyGeneratedProposal?.let { prop ->
+                if (current.pendingTrades.none { it.id == prop.id }) {
+                    listOf(prop) + current.pendingTrades
+                } else current.pendingTrades
+            } ?: current.pendingTrades
+            current.copy(
+                tradeDeadlineFrenzyState = result.updatedState,
+                pendingTrades = updatedPending,
+                recentNews = (result.newsHeadlines + current.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return result
+    }
+
+    fun openSuperstarDemandInTradeMachine(demand: SuperstarTradeDemand) {
+        val state = _uiState.value
+        val buyerId = demand.preferredDestinationIds.firstOrNull { id ->
+            id != demand.currentFranchiseId && state.franchises.any { it.id == id }
+        } ?: state.franchises.firstOrNull { it.id != demand.currentFranchiseId }?.id
+            ?: return
+        val suggestedOutgoingId = demand.suggestedBlockbusterProposal
+            ?.takeIf { it.teamAId == buyerId }
+            ?.teamASendsPlayers
+            ?.firstOrNull()
+            ?.id
+        openTradeMachineWithPlayers(
+            teamAId = buyerId,
+            teamBId = demand.currentFranchiseId,
+            playerAId = suggestedOutgoingId,
+            playerBId = demand.playerId
+        )
+    }
+
+    fun resolveSuperstarTradeDemand(
+        demandId: String,
+        choice: SuperstarDemandResolutionChoice
+    ): SuperstarDemandResolutionResult? {
+        val state = _uiState.value
+        val resolution = TradeDeadlineFrenzyEngine.resolveSuperstarDemand(
+            current = state.tradeDeadlineFrenzyState,
+            demandId = demandId,
+            choice = choice
+        ) ?: return null
+
+        if (choice == SuperstarDemandResolutionChoice.BROKER_BLOCKBUSTER) {
+            val demand = state.tradeDeadlineFrenzyState.superstarDemands.firstOrNull { it.id == demandId }
+            var ratified = false
+            val cachedProposal = resolution.proposalToRatify
+            if (cachedProposal != null) {
+                if (_uiState.value.pendingTrades.none { it.id == cachedProposal.id }) {
+                    _uiState.update { current ->
+                        current.copy(pendingTrades = listOf(cachedProposal) + current.pendingTrades)
+                    }
+                }
+                ratified = approveTrade(cachedProposal.id)
+            }
+            if (!ratified && demand != null) {
+                val liveState = _uiState.value
+                val liveSeller = liveState.franchises.firstOrNull { it.id == demand.currentFranchiseId }
+                val liveStar = liveSeller?.roster?.firstOrNull { it.id == demand.playerId }
+                if (liveSeller != null && liveStar != null) {
+                    val preferredBuyers = demand.preferredDestinationIds.mapNotNull { destId ->
+                        liveState.franchises.firstOrNull { it.id == destId && it.id != liveSeller.id }
+                    }
+                    val otherBuyers = liveState.franchises.filter { it.id != liveSeller.id }
+                    val freshProposal = TradeDeadlineFrenzyEngine.buildCapLegalBlockbusterProposalForDestinations(
+                        week = liveState.currentWeek,
+                        seasonYear = liveState.currentYear,
+                        candidateBuyers = (preferredBuyers + otherBuyers).distinctBy { it.id },
+                        seller = liveSeller,
+                        demandedStar = liveStar,
+                        tradeRules = liveState.ruleBook.tradeRules,
+                        unionAgreement = liveState.unionAgreement,
+                        capStrictness = liveState.ruleBook.salaryCapStrictness
+                    )
+                    if (freshProposal.salaryCapCompliant) {
+                        _uiState.update { current ->
+                            current.copy(pendingTrades = listOf(freshProposal) + current.pendingTrades)
+                        }
+                        ratified = approveTrade(freshProposal.id)
+                    }
+                }
+            }
+            if (!ratified) {
+                return null
+            }
+        }
+
+        val latest = _uiState.value
+        val updatedFranchises = latest.franchises.map { team ->
+            when {
+                team.id == resolution.affectedFranchiseId -> {
+                    team.copy(
+                        fanMorale = (team.fanMorale + resolution.clubMoraleDelta).coerceIn(10, 99),
+                        ownership = team.ownership.copy(
+                            ownerApproval = (team.ownership.ownerApproval + resolution.ownerApprovalDelta).coerceIn(5, 100)
+                        )
+                    )
+                }
+                team.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL && resolution.smallMarketDelta != 0 -> {
+                    team.copy(
+                        ownership = team.ownership.copy(
+                            ownerApproval = (team.ownership.ownerApproval + resolution.smallMarketDelta).coerceIn(5, 100)
+                        )
+                    )
+                }
+                team.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG && resolution.bigMarketDelta != 0 -> {
+                    team.copy(
+                        ownership = team.ownership.copy(
+                            ownerApproval = (team.ownership.ownerApproval + resolution.bigMarketDelta).coerceIn(5, 100)
+                        )
+                    )
+                }
+                else -> team
+            }
+        }
+
+        val updatedSentiment = if (resolution.fanCasualDelta != 0 || resolution.fanDieHardDelta != 0) {
+            FanSentimentEngine.recordDecisionReaction(
+                currentState = latest.fanSentimentState,
+                category = FanDecisionCategory.EXPANSION_TRADE,
+                decisionTitle = choice.title,
+                decisionSummary = resolution.headline,
+                casualDelta = resolution.fanCasualDelta,
+                dieHardDelta = resolution.fanDieHardDelta,
+                franchiseName = latest.leagueName,
+                cityName = updatedFranchises.firstOrNull { it.id == resolution.affectedFranchiseId }?.cityName ?: "National",
+                sportType = latest.sportType,
+                seasonYear = latest.currentYear,
+                weekNumber = latest.currentWeek,
+                seedOffset = choice.ordinal + latest.currentWeek
+            )
+        } else latest.fanSentimentState
+
+        _uiState.update { current ->
+            val nextOwnerApproval = (current.ownerApprovalRating + resolution.ownerApprovalDelta).coerceIn(5, 100)
+            current.copy(
+                franchises = updatedFranchises,
+                tradeDeadlineFrenzyState = resolution.updatedState,
+                cashReservesMillions = (current.cashReservesMillions + resolution.cashDeltaMillions).coerceAtLeast(-500L),
+                leagueValuationMillions = (current.leagueValuationMillions + resolution.valuationDeltaMillions).coerceAtLeast(100L),
+                ownerApprovalRating = nextOwnerApproval,
+                unionAgreement = current.unionAgreement.copy(
+                    unionSatisfaction = (current.unionAgreement.unionSatisfaction + resolution.unionSatisfactionDelta).coerceIn(5, 100)
+                ),
+                leagueIntegrityScore = (current.leagueIntegrityScore + resolution.leagueIntegrityDelta).coerceIn(0, 100),
+                fanSentimentState = updatedSentiment,
+                recentNews = (listOf(resolution.headline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        refreshJobSecurity(resolution.headline)
+        evaluateAndApplyFiringConditionsIfNeeded()
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return resolution
+    }
+
+    // --- Quarterly Owner Boardroom Meeting & Contract Renewal Votes ---
+    fun openBoardroomMeetingScreen(show: Boolean = true) {
+        _uiState.update { it.copy(showBoardroomMeetingScreen = show) }
+    }
+
+    fun conveneQuarterlyBoardroomNow(quarter: BoardroomQuarter? = null): QuarterlyBoardroomSession {
+        val state = _uiState.value
+        val targetQuarter = quarter ?: QuarterlyBoardroomEngine.currentQuarterForState(
+            currentWeek = state.currentWeek,
+            seasonPhase = state.seasonPhase,
+            regularSeasonWeeks = state.ruleBook.regularSeasonWeeks
+        )
+        val fanSentimentAvg = if (state.franchises.isEmpty()) 75 else {
+            state.franchises.map { (it.fanMorale * 0.55) + (it.fanLoyalty * 0.45) }
+                .average()
+                .roundToInt()
+                .coerceIn(0, 100)
+        }
+        val meeting = QuarterlyBoardroomEngine.conveneMeeting(
+            quarter = targetQuarter,
+            seasonYear = state.currentYear,
+            week = state.currentWeek,
+            regularSeasonWeeks = state.ruleBook.regularSeasonWeeks,
+            franchises = state.franchises,
+            cashReservesMillions = state.cashReservesMillions,
+            leagueValuationMillions = state.leagueValuationMillions,
+            ownerApprovalRating = state.ownerApprovalRating,
+            unionStrikeRisk = state.unionAgreement.strikeRisk,
+            competitiveParityScore = state.competitiveParityScore,
+            leagueIntegrityScore = state.leagueIntegrityScore,
+            fanSentimentAvg = fanSentimentAvg,
+            contractYearsRemaining = state.jobSecurityLegacyState.contractYearsRemaining,
+            jobSecurityScore = state.jobSecurityLegacyState.jobSecurityScore,
+            boardProbationActive = state.boardroomState.boardProbationActive,
+            existingActiveUltimatums = state.boardroomState.activeUltimatums
+        )
+        val headline = "BOARDROOM CONVENED (${targetQuarter.label}): ${meeting.ballots.size} owners seated (${meeting.yesVotes}-${meeting.noVotes} projected) with ${meeting.proposedUltimatums.size} ultimatum goal(s)."
+        _uiState.update { current ->
+            current.copy(
+                boardroomState = current.boardroomState.copy(
+                    pendingMeeting = meeting,
+                    lastConvenedQuarterKey = "${state.currentYear}_${targetQuarter.code}",
+                    lastBoardroomHeadline = headline
+                ),
+                recentNews = (listOf(headline) + current.recentNews).take(20)
+            )
+        }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return meeting
+    }
+
+    fun selectBoardroomPitch(pitch: BoardroomPitchStrategy) {
+        val state = _uiState.value
+        val pending = state.boardroomState.pendingMeeting ?: return
+        val fanSentimentAvg = if (state.franchises.isEmpty()) 75 else {
+            state.franchises.map { (it.fanMorale * 0.55) + (it.fanLoyalty * 0.45) }
+                .average()
+                .roundToInt()
+                .coerceIn(0, 100)
+        }
+        val updatedSession = QuarterlyBoardroomEngine.selectPitch(
+            session = pending,
+            pitch = pitch,
+            franchises = state.franchises,
+            cashReservesMillions = state.cashReservesMillions,
+            leagueValuationMillions = state.leagueValuationMillions,
+            ownerApprovalRating = state.ownerApprovalRating,
+            unionStrikeRisk = state.unionAgreement.strikeRisk,
+            competitiveParityScore = state.competitiveParityScore,
+            leagueIntegrityScore = state.leagueIntegrityScore,
+            fanSentimentAvg = fanSentimentAvg,
+            jobSecurityScore = state.jobSecurityLegacyState.jobSecurityScore,
+            boardProbationActive = state.boardroomState.boardProbationActive
+        )
+        _uiState.update { current ->
+            current.copy(
+                boardroomState = current.boardroomState.copy(
+                    pendingMeeting = updatedSession,
+                    lastBoardroomHeadline = updatedSession.executiveSummary
+                )
+            )
+        }
+        persistCurrentState()
+    }
+
+    fun softenPendingBoardroomUltimatum(ultimatumId: String) {
+        val pending = _uiState.value.boardroomState.pendingMeeting ?: return
+        val updatedSession = QuarterlyBoardroomEngine.softenUltimatum(pending, ultimatumId)
+        _uiState.update { current ->
+            current.copy(
+                boardroomState = current.boardroomState.copy(pendingMeeting = updatedSession)
+            )
+        }
+        persistCurrentState()
+    }
+
+    fun callBoardroomRenewalVote(): BoardroomVoteOutcome? {
+        val state = _uiState.value
+        val pending = state.boardroomState.pendingMeeting ?: return null
+        val outcome = QuarterlyBoardroomEngine.executeContractRenewalVote(
+            currentState = state.boardroomState,
+            session = pending,
+            contractYearsRemaining = state.jobSecurityLegacyState.contractYearsRemaining,
+            jobSecurityScore = state.jobSecurityLegacyState.jobSecurityScore
+        )
+        _uiState.update { current ->
+            val updatedFranchises = current.franchises.map { team ->
+                team.copy(
+                    ownership = team.ownership.copy(
+                        ownerApproval = (team.ownership.ownerApproval + outcome.ownerApprovalDelta).coerceIn(5, 100)
+                    )
+                )
+            }
+            val nextOwnerApproval = (current.ownerApprovalRating + outcome.ownerApprovalDelta).coerceIn(5, 100)
+            val updatedContractYears = if (outcome.triggersTermination) {
+                0
+            } else {
+                maxOf(
+                    outcome.setContractYearsAtLeast,
+                    (current.jobSecurityLegacyState.contractYearsRemaining + outcome.newContractYearsDelta).coerceAtLeast(1)
+                )
+            }
+            val nextJobSecurity = current.jobSecurityLegacyState.copy(
+                jobSecurityScore = (current.jobSecurityLegacyState.jobSecurityScore + outcome.securityDelta).coerceIn(5, 100),
+                legacyPoints = (current.jobSecurityLegacyState.legacyPoints + outcome.legacyDelta).coerceAtLeast(0),
+                contractYearsRemaining = updatedContractYears,
+                extensionsEarned = current.jobSecurityLegacyState.extensionsEarned + outcome.extensionsEarnedDelta,
+                warningsIssued = current.jobSecurityLegacyState.warningsIssued + outcome.warningsIssuedDelta,
+                lastUpdateHeadline = outcome.headline
+            )
+            val nextEndOfCareer = if (outcome.triggersTermination) {
+                current.endOfCareerState.copy(
+                    isFired = true,
+                    firedOutcome = FiredOutcome(
+                        reason = FiringConditionReason.OWNER_APPROVAL_COLLAPSE,
+                        headline = "BOARDROOM VOTE OF NO CONFIDENCE: TENURE TERMINATED",
+                        detailSummary = outcome.headline,
+                        seasonYear = current.currentYear,
+                        triggerMetricLabel = "Board Roll Call (${outcome.resolvedSession.yesVotes} Yea / ${outcome.resolvedSession.noVotes} Nay)"
+                    )
+                )
+            } else current.endOfCareerState
+
+            current.copy(
+                franchises = updatedFranchises,
+                ownerApprovalRating = nextOwnerApproval,
+                boardroomState = outcome.updatedBoardroomState,
+                jobSecurityLegacyState = nextJobSecurity,
+                endOfCareerState = nextEndOfCareer,
+                showBoardroomMeetingScreen = if (outcome.triggersTermination) false else current.showBoardroomMeetingScreen,
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            ).withSyncedMarketApprovals()
+        }
+        refreshJobSecurity(outcome.headline)
+        evaluateAndApplyFiringConditionsIfNeeded()
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
     }
 }

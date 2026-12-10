@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.*
+import com.example.ui.components.SuperstarTradeDemandCard
+import com.example.ui.components.TradeRumorTickerBanner
 import com.example.ui.theme.*
 import com.example.viewmodel.LeagueUiState
 import com.example.viewmodel.LeagueViewModel
@@ -235,9 +237,18 @@ fun TradeDeskScreen(
             when (selectedDeskTab) {
                 0 -> ReviewDeskContent(
                     pendingTrades = uiState.pendingTrades,
+                    frenzyState = uiState.tradeDeadlineFrenzyState,
                     isTradeOpen = isTradeOpen,
+                    isDeadlineWeek = isDeadlineWeek,
+                    onSimulateDeadlineRush = { viewModel.simulateTradeDeadlineRush() },
                     onApprove = { viewModel.approveTrade(it) },
-                    onInitiateReject = { showRejectDialogForProposal = it }
+                    onInitiateReject = { showRejectDialogForProposal = it },
+                    onResolveDemandChoice = { demandId, choice ->
+                        viewModel.resolveSuperstarTradeDemand(demandId, choice)
+                    },
+                    onOpenDemandInTradeMachine = { demand ->
+                        viewModel.openSuperstarDemandInTradeMachine(demand)
+                    }
                 )
                 1 -> TradeMachineContent(
                     franchises = uiState.franchises,
@@ -319,49 +330,75 @@ fun TradeDeskScreen(
 @Composable
 fun ReviewDeskContent(
     pendingTrades: List<TradeProposal>,
+    frenzyState: TradeDeadlineFrenzyState,
     isTradeOpen: Boolean,
+    isDeadlineWeek: Boolean,
+    onSimulateDeadlineRush: () -> Unit,
     onApprove: (String) -> Unit,
-    onInitiateReject: (TradeProposal) -> Unit
+    onInitiateReject: (TradeProposal) -> Unit,
+    onResolveDemandChoice: (String, SuperstarDemandResolutionChoice) -> Unit,
+    onOpenDemandInTradeMachine: (SuperstarTradeDemand) -> Unit
 ) {
-    if (pendingTrades.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp)
-                .testTag("empty_pending_trades"),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircleOutline,
-                    contentDescription = null,
-                    tint = EmeraldAccent,
-                    modifier = Modifier.size(54.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Commissioner Trade Desk Clear",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "No pending trades awaiting review. Simulate regular season weeks or use the Trade Machine to propose new player swaps.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                    lineHeight = 18.sp
-                )
-            }
+    val activeDemands = frenzyState.superstarDemands
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("list_pending_trades"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item(key = "trade_rumor_ticker_header") {
+            TradeRumorTickerBanner(
+                frenzyState = frenzyState,
+                isTradeOpen = isTradeOpen,
+                isDeadlineWeek = isDeadlineWeek,
+                onSimulateDeadlineRush = onSimulateDeadlineRush
+            )
         }
-    } else {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("list_pending_trades"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            items(pendingTrades) { proposal ->
+        if (pendingTrades.isEmpty() && activeDemands.isEmpty()) {
+            item(key = "empty_pending_trades_item") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp, horizontal = 12.dp)
+                        .testTag("empty_pending_trades"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircleOutline,
+                            contentDescription = null,
+                            tint = EmeraldAccent,
+                            modifier = Modifier.size(54.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Commissioner Trade Desk Clear",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "No pending trades awaiting review. Simulate regular season weeks or use the Trade Machine to propose new player swaps.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+        } else {
+            if (activeDemands.isNotEmpty()) {
+                items(activeDemands, key = { "demand_${it.id}" }) { demand ->
+                    SuperstarTradeDemandCard(
+                        demand = demand,
+                        isTradeOpen = isTradeOpen,
+                        onResolveChoice = { choice -> onResolveDemandChoice(demand.id, choice) },
+                        onOpenInTradeMachine = { onOpenDemandInTradeMachine(demand) }
+                    )
+                }
+            }
+            items(pendingTrades, key = { it.id }) { proposal ->
                 TradeProposalCard(
                     proposal = proposal,
                     isTradeOpen = isTradeOpen,

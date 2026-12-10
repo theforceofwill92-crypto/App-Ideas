@@ -1125,13 +1125,17 @@ class CoreSimulationViewModel : ViewModel() {
             state
         }
 
-        val nextState = when (stateAfterFlightTick.seasonPhase) {
+        val rawNextState = when (stateAfterFlightTick.seasonPhase) {
             SeasonPhase.PRE_SEASON -> launchRegularSeasonFromPreSeason(stateAfterFlightTick)
             SeasonPhase.REGULAR_SEASON -> simulateRegularSeasonWeek(stateAfterFlightTick)
             SeasonPhase.ALL_STAR_INTERNATIONAL -> simulateAllStarWeek(stateAfterFlightTick)
             SeasonPhase.PLAYOFFS -> simulatePlayoffWeek(stateAfterFlightTick)
             SeasonPhase.OFF_SEASON -> stateAfterFlightTick.copy(showOffSeasonScreen = true)
         }
+        val nextState = applyQuarterlyBoardroomEvaluation(
+            previousPhase = stateAfterFlightTick.seasonPhase,
+            nextState = rawNextState
+        )
         evaluateFinancialMilestonesAndEmit(
             previousValuation = state.leagueValuationMillions,
             newValuation = nextState.leagueValuationMillions,
@@ -1140,6 +1144,125 @@ class CoreSimulationViewModel : ViewModel() {
         )
         syncFromLeagueState(nextState)
         return nextState
+    }
+
+    private fun applyQuarterlyBoardroomEvaluation(
+        previousPhase: SeasonPhase,
+        nextState: LeagueUiState
+    ): LeagueUiState {
+        val shouldEvaluate = nextState.seasonPhase == SeasonPhase.REGULAR_SEASON ||
+            (previousPhase != SeasonPhase.OFF_SEASON && nextState.seasonPhase == SeasonPhase.OFF_SEASON) ||
+            (nextState.seasonPhase == SeasonPhase.OFF_SEASON &&
+                nextState.boardroomState.lastConvenedQuarterKey != "${nextState.currentYear}_Q4" &&
+                nextState.boardroomState.pendingMeeting == null)
+        if (!shouldEvaluate) return nextState
+
+        val fanSentimentAvg = if (nextState.franchises.isEmpty()) 75 else {
+            nextState.franchises
+                .map { (it.fanMorale * 0.55) + (it.fanLoyalty * 0.45) }
+                .average()
+                .roundToInt()
+                .coerceIn(0, 100)
+        }
+
+        val eval = QuarterlyBoardroomEngine.evaluateQuarterTick(
+            current = nextState.boardroomState,
+            seasonYear = nextState.currentYear,
+            week = nextState.currentWeek,
+            seasonPhase = nextState.seasonPhase,
+            regularSeasonWeeks = nextState.ruleBook.regularSeasonWeeks,
+            franchises = nextState.franchises,
+            cashReservesMillions = nextState.cashReservesMillions,
+            leagueValuationMillions = nextState.leagueValuationMillions,
+            ownerApprovalRating = nextState.ownerApprovalRating,
+            unionStrikeRisk = nextState.unionAgreement.strikeRisk,
+            competitiveParityScore = nextState.competitiveParityScore,
+            leagueIntegrityScore = nextState.leagueIntegrityScore,
+            fanSentimentAvg = fanSentimentAvg,
+            contractYearsRemaining = nextState.jobSecurityLegacyState.contractYearsRemaining,
+            jobSecurityScore = nextState.jobSecurityLegacyState.jobSecurityScore
+        )
+
+        if (eval.convenedMeeting != null) {
+            val meeting = eval.convenedMeeting
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_boardroom_${meeting.seasonYear}_${meeting.quarter.code}",
+                    type = if (nextState.boardroomState.boardProbationActive) {
+                        DashboardAlertType.CRISIS_ALERT
+                    } else {
+                        DashboardAlertType.SEASON_MILESTONE
+                    },
+                    severity = if (meeting.isContractRenewalVoteRequired || nextState.boardroomState.boardProbationActive) {
+                        DashboardAlertSeverity.WARNING
+                    } else {
+                        DashboardAlertSeverity.INFO
+                    },
+                    message = "${meeting.quarter.label}: Owners convened (${meeting.yesVotes}-${meeting.noVotes} projected) with ${meeting.proposedUltimatums.size} ultimatum(s).",
+                    actionLabel = "Boardroom",
+                    targetRoute = DashboardSnackbarRoute.BOARDROOM_MEETING
+                )
+            )
+        } else if (eval.newlyFailedUltimatums.isNotEmpty()) {
+            val failed = eval.newlyFailedUltimatums.first()
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_ult_fail_${nextState.currentYear}_${failed.id}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = "Ultimatum Missed: ${failed.title} (${failed.penaltyOwnerApprovalDelta} Owner Approval).",
+                    actionLabel = "Boardroom",
+                    targetRoute = DashboardSnackbarRoute.BOARDROOM_MEETING
+                )
+            )
+        } else if (eval.newlyCompletedUltimatums.isNotEmpty()) {
+            val met = eval.newlyCompletedUltimatums.first()
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_ult_met_${nextState.currentYear}_${met.id}",
+                    type = DashboardAlertType.SEASON_MILESTONE,
+                    severity = DashboardAlertSeverity.MILESTONE,
+                    message = "Boardroom Ultimatum Cleared: ${met.title} (+${met.rewardOwnerApprovalDelta} Owner Approval).",
+                    actionLabel = "Boardroom",
+                    targetRoute = DashboardSnackbarRoute.BOARDROOM_MEETING
+                )
+            )
+        }
+
+        val approvalAdjustedFranchises = if (eval.ownerApprovalDelta != 0) {
+            nextState.franchises.map { team ->
+                team.copy(
+                    ownership = team.ownership.copy(
+                        ownerApproval = (team.ownership.ownerApproval + eval.ownerApprovalDelta).coerceIn(5, 100)
+                    )
+                )
+            }
+        } else nextState.franchises
+
+        val nextOwnerApproval = (nextState.ownerApprovalRating + eval.ownerApprovalDelta).coerceIn(5, 100)
+        val factions = OwnerGovernanceEngine.computeFactionApprovals(
+            franchises = approvalAdjustedFranchises,
+            fallbackApproval = nextOwnerApproval
+        )
+        val nextJobSecurity = nextState.jobSecurityLegacyState.copy(
+            jobSecurityScore = (nextState.jobSecurityLegacyState.jobSecurityScore + eval.securityDelta).coerceIn(5, 100),
+            legacyPoints = (nextState.jobSecurityLegacyState.legacyPoints + eval.legacyDelta).coerceAtLeast(0),
+            lastUpdateHeadline = eval.newsHeadlines.firstOrNull() ?: nextState.jobSecurityLegacyState.lastUpdateHeadline
+        )
+
+        return nextState.copy(
+            franchises = approvalAdjustedFranchises,
+            ownerApprovalRating = nextOwnerApproval,
+            smallMarketApproval = factions.smallMarketApproval,
+            bigMarketApproval = factions.bigMarketApproval,
+            jobSecurityLegacyState = nextJobSecurity,
+            boardroomState = eval.updatedState,
+            recentNews = if (eval.newsHeadlines.isNotEmpty()) {
+                (eval.newsHeadlines + nextState.recentNews).take(20)
+            } else {
+                nextState.recentNews
+            }
+        )
     }
 
     private fun launchRegularSeasonFromPreSeason(state: LeagueUiState): LeagueUiState {
@@ -1629,6 +1752,47 @@ class CoreSimulationViewModel : ViewModel() {
         val updatedCompletedTrades = state.completedTrades.toMutableList()
         var tradeNewsHeadline: String? = null
 
+        val frenzyTick = TradeDeadlineFrenzyEngine.processWeeklyFrenzyTick(
+            current = state.tradeDeadlineFrenzyState,
+            seasonYear = state.currentYear,
+            nextWeek = nextWeek,
+            nextPhase = nextPhase,
+            franchises = postLoyaltyFranchises,
+            tradeRules = tradeRules,
+            unionAgreement = state.unionAgreement,
+            capStrictness = state.ruleBook.salaryCapStrictness
+        )
+        frenzyTick.newlyGeneratedProposal?.let { frenzyProposal ->
+            if (updatedPendingTrades.none { it.id == frenzyProposal.id }) {
+                updatedPendingTrades.add(0, frenzyProposal)
+            }
+        }
+        frenzyTick.newlyIssuedDemand?.let { demand ->
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_star_demand_${state.currentYear}_w${nextWeek}_${demand.playerId}",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = "${demand.playerName} (${demand.playerOverallRating} OVR) just issued a mid-season trade demand!",
+                    actionLabel = "Trade Wire",
+                    targetRoute = DashboardSnackbarRoute.TRADE_DESK
+                )
+            )
+        } ?: run {
+            if (frenzyTick.updatedState.isFrenzyActive && !state.tradeDeadlineFrenzyState.isFrenzyActive) {
+                emitDashboardSnackbar(
+                    DashboardSnackbarEvent(
+                        id = "snack_frenzy_open_${state.currentYear}_w$nextWeek",
+                        type = DashboardAlertType.SEASON_MILESTONE,
+                        severity = DashboardAlertSeverity.WARNING,
+                        message = "Trade Deadline Frenzy is LIVE! Rumors & blockbuster calls surging.",
+                        actionLabel = "Trade Wire",
+                        targetRoute = DashboardSnackbarRoute.TRADE_DESK
+                    )
+                )
+            }
+        }
+
         if (tradeRules.isTradeWindowOpen(nextWeek, nextPhase)) {
             val isDeadlineFrenzy = tradeRules.isTradeDeadlineWeek(nextWeek, nextPhase)
             if (isDeadlineFrenzy) {
@@ -1694,6 +1858,7 @@ class CoreSimulationViewModel : ViewModel() {
             lastRevenueBreakdown = revenueBreakdown,
             pendingTrades = updatedPendingTrades,
             completedTrades = updatedCompletedTrades,
+            tradeDeadlineFrenzyState = frenzyTick.updatedState,
             recordBook = statsResult.recordBook,
             weeklyAwards = updatedWeeklyAwards,
             currentWeekPlayerStats = weekPlayerStats,
@@ -2550,6 +2715,7 @@ class CoreSimulationViewModel : ViewModel() {
 
         val compiledNews = (
             scandalExtraHeadlines +
+                frenzyTick.newsHeadlines +
                 triggerEval.headlines +
                 listOfNotNull(finalCrisisHeadline) +
                 disciplinaryTick.headlines +

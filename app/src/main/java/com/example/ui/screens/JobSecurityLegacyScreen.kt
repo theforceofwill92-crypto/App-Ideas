@@ -292,17 +292,38 @@ fun JobSecurityLegacyScreen(
                             )
                         }
                         item(key = "quick_review_cta") {
-                            OutlinedButton(
-                                onClick = { selectedTab = 1 },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("btn_jump_to_annual_review")
-                            ) {
-                                Icon(imageVector = Icons.AutoMirrored.Filled.Assignment, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Open Annual Performance Review Boardroom", fontWeight = FontWeight.Bold)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { selectedTab = 1 },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_jump_to_annual_review")
+                                ) {
+                                    Icon(imageVector = Icons.AutoMirrored.Filled.Assignment, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Open Annual Performance Review Boardroom", fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.openJobSecurityLegacyScreen(false)
+                                        viewModel.openBoardroomMeetingScreen(true)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GoldPrimary,
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_open_boardroom_from_security")
+                                ) {
+                                    Icon(imageVector = Icons.Default.AccountBalance, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Enter Quarterly Owner Boardroom & Contract Votes", fontWeight = FontWeight.Black)
+                                }
                             }
                         }
                     }
