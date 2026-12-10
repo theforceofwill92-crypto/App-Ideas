@@ -507,7 +507,10 @@ fun FreeAgencyPoolScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                selectedTeam.roster.sortedByDescending { it.depthOrder }.take(4).forEach { rp ->
+                                val waivablePlayers = remember(selectedTeam.roster) {
+                                    selectedTeam.roster.sortedByDescending { it.depthOrder }.take(4)
+                                }
+                                waivablePlayers.forEach { rp ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -544,9 +547,11 @@ fun FreeAgencyPoolScreen(
 
             // Position & Market Filter Ribbon
             item {
-                val filterOptions = listOf("ALL" to "All (${uiState.freeAgentPool.size})") +
-                    positions.map { it to it } +
-                    listOf("MARQUEE" to "80+ OVR", "VALUE" to "Budget <=$6M")
+                val filterOptions = remember(uiState.freeAgentPool.size, positions) {
+                    listOf("ALL" to "All (${uiState.freeAgentPool.size})") +
+                        positions.map { it to it } +
+                        listOf("MARQUEE" to "80+ OVR", "VALUE" to "Budget <=$6M")
+                }
 
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

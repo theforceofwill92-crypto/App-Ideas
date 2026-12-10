@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.core.content.edit
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.example.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -103,9 +104,10 @@ class LeagueRepository(
         championName: String = "In Progress",
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
         ticketConcessionCapActive: Boolean = false,
-        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
+        precomputedProjection: LeagueSimulationEngine.AnnualRevenueAndCapProjection? = null
     ): LeagueRevenueHistoryEntity {
-        val proj = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
+        val proj = precomputedProjection ?: LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = franchises,
             activeBroadcast = activeBroadcast,
             unionAgreement = unionAgreement,
@@ -150,7 +152,8 @@ class LeagueRepository(
         existingByYear: Map<Int, LeagueRevenueHistoryEntity> = emptyMap(),
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
         ticketConcessionCapActive: Boolean = false,
-        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
+        precomputedProjection: LeagueSimulationEngine.AnnualRevenueAndCapProjection? = null
     ): List<LeagueRevenueHistoryEntity> {
         val currentYearRecord = buildCurrentYearRevenueRecord(
             currentYear = currentYear,
@@ -161,7 +164,8 @@ class LeagueRepository(
             championName = history.firstOrNull { it.year == currentYear }?.championName ?: "In Progress",
             leagueSponsors = leagueSponsors,
             ticketConcessionCapActive = ticketConcessionCapActive,
-            broadcastDeals = broadcastDeals
+            broadcastDeals = broadcastDeals,
+            precomputedProjection = precomputedProjection
         )
         val historicalRecords = history.distinctBy { it.year }.mapNotNull { h ->
             if (h.year == currentYear) {
@@ -236,6 +240,10 @@ class LeagueRepository(
         currentWeek: Int
     ) = withContext(Dispatchers.IO) {
         leagueStandingDao.replaceStandings(buildStandingEntities(franchises, seasonYear, currentWeek))
+    }
+
+    suspend fun upsertStandingEntities(standings: List<LeagueStandingEntity>) = withContext(Dispatchers.IO) {
+        leagueStandingDao.replaceStandings(standings)
     }
 
     suspend fun loadLiveStandings(): List<LeagueStandingEntity> = withContext(Dispatchers.IO) {
@@ -424,9 +432,10 @@ class LeagueRepository(
         franchises: List<Franchise>,
         leagueSponsors: LeagueSponsorsState = LeagueSponsorsState(),
         ticketConcessionCapActive: Boolean = false,
-        broadcastDeals: BroadcastDealsState = BroadcastDealsState()
+        broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
+        precomputedProjection: LeagueSimulationEngine.AnnualRevenueAndCapProjection? = null
     ): LeagueState {
-        val revenueProjection = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
+        val revenueProjection = precomputedProjection ?: LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = franchises,
             activeBroadcast = activeBroadcast,
             unionAgreement = unionAgreement,
@@ -492,6 +501,17 @@ class LeagueRepository(
         ticketConcessionCapActive: Boolean = false,
         broadcastDeals: BroadcastDealsState = BroadcastDealsState()
     ) = withContext(Dispatchers.IO) {
+        // Precompute CPU-heavy JSON & projection payloads once outside the SQLite transaction lock
+        val luxuryBoxMult = ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(ruleBook ?: LeagueRuleBook())
+        val revenueProjection = LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
+            franchises = franchises,
+            activeBroadcast = activeBroadcast,
+            unionAgreement = unionAgreement,
+            leagueSponsors = leagueSponsors,
+            ticketConcessionCapActive = ticketConcessionCapActive,
+            broadcastDeals = broadcastDeals,
+            luxuryBoxRevenueMultiplier = luxuryBoxMult
+        )
         val entity = LeagueSaveEntity(
             id = 1,
             leagueName = leagueName,
@@ -519,7 +539,6 @@ class LeagueRepository(
             historyJson = serializeHistory(history),
             newsFeedJson = serializeStringList(newsFeed)
         )
-        dao.saveLeague(entity)
         val leagueState = buildLeagueStateSnapshot(
             leagueName = leagueName,
             currentYear = currentYear,
@@ -532,28 +551,15 @@ class LeagueRepository(
             franchises = franchises,
             leagueSponsors = leagueSponsors,
             ticketConcessionCapActive = ticketConcessionCapActive,
-            broadcastDeals = broadcastDeals
+            broadcastDeals = broadcastDeals,
+            precomputedProjection = revenueProjection
         )
-        leagueStateDao.upsertLeagueState(leagueState)
-        val recordsToPersist = buildFiveYearRevenueRecords(
-            currentYear = currentYear,
-            leagueValuationMillions = leagueValuationMillions,
-            unionAgreement = unionAgreement,
-            activeBroadcast = activeBroadcast,
-            franchises = franchises,
-            history = history,
-            existingByYear = revenueHistoryDao.getLastFiveYearsRevenue().associateBy { it.seasonYear },
-            leagueSponsors = leagueSponsors,
-            ticketConcessionCapActive = ticketConcessionCapActive,
-            broadcastDeals = broadcastDeals
-        )
-        revenueHistoryDao.upsertAllAnnualRevenues(recordsToPersist)
-        leagueStandingDao.replaceStandings(buildStandingEntities(franchises, currentYear, currentWeek))
-        franchiseDao.replaceAllFranchises(buildFranchiseEntities(franchises))
-        if (financialSnapshots != null) {
+        val standingEntities = buildStandingEntities(franchises, currentYear, currentWeek)
+        val franchiseEntities = buildFranchiseEntities(franchises)
+        val finRecords = financialSnapshots?.let { snaps ->
             val namingPerWeek = (franchises.sumOf { it.stadium.namingRightsRevenue.coerceAtLeast(0L) } / 16f)
             val leagueSponPerWeek = (leagueSponsors.totalAnnualPayoutMillions / 16f)
-            val finRecords = financialSnapshots.map { snap ->
+            snaps.map { snap ->
                 buildFinancialRecordEntity(
                     snapshot = snap,
                     seasonYear = currentYear,
@@ -561,18 +567,40 @@ class LeagueRepository(
                     namingRightsRevenueMillions = namingPerWeek
                 )
             }
-            financialRecordDao.replaceSeasonFinancialRecords(currentYear, finRecords)
         }
         val effectiveRuleBook = ruleBook ?: loadLeagueSettings() ?: LeagueRuleBook(rules = InitialLeagueData.getDefaultLeagueRules())
-        leagueSettingsDao.insertOrUpdateLeagueSettings(
-            buildLeagueSettingsEntity(
-                leagueName = leagueName,
-                sportType = sportType,
-                commissionerBackground = commissionerBackground,
-                unionAgreement = unionAgreement,
-                ruleBook = effectiveRuleBook
-            )
+        val settingsEntity = buildLeagueSettingsEntity(
+            leagueName = leagueName,
+            sportType = sportType,
+            commissionerBackground = commissionerBackground,
+            unionAgreement = unionAgreement,
+            ruleBook = effectiveRuleBook
         )
+
+        db.withTransaction {
+            dao.saveLeague(entity)
+            leagueStateDao.upsertLeagueState(leagueState)
+            val recordsToPersist = buildFiveYearRevenueRecords(
+                currentYear = currentYear,
+                leagueValuationMillions = leagueValuationMillions,
+                unionAgreement = unionAgreement,
+                activeBroadcast = activeBroadcast,
+                franchises = franchises,
+                history = history,
+                existingByYear = revenueHistoryDao.getLastFiveYearsRevenue().associateBy { it.seasonYear },
+                leagueSponsors = leagueSponsors,
+                ticketConcessionCapActive = ticketConcessionCapActive,
+                broadcastDeals = broadcastDeals,
+                precomputedProjection = revenueProjection
+            )
+            revenueHistoryDao.upsertAllAnnualRevenues(recordsToPersist)
+            leagueStandingDao.replaceStandings(standingEntities)
+            franchiseDao.replaceAllFranchises(franchiseEntities)
+            if (finRecords != null) {
+                financialRecordDao.replaceSeasonFinancialRecords(currentYear, finRecords)
+            }
+            leagueSettingsDao.insertOrUpdateLeagueSettings(settingsEntity)
+        }
         if (freeAgentPool != null || freeAgentSignings != null) {
             saveFreeAgencyState(
                 pool = freeAgentPool ?: emptyList(),
@@ -591,13 +619,15 @@ class LeagueRepository(
     }
 
     suspend fun resetLeague() = withContext(Dispatchers.IO) {
-        dao.deleteLeagueSave()
-        leagueStateDao.deleteLeagueState()
-        revenueHistoryDao.clearRevenueHistory()
-        leagueStandingDao.clearStandings()
-        franchiseDao.clearFranchises()
-        financialRecordDao.clearFinancialRecords()
-        leagueSettingsDao.deleteLeagueSettingsByDefaultId()
+        db.withTransaction {
+            dao.deleteLeagueSave()
+            leagueStateDao.deleteLeagueState()
+            revenueHistoryDao.clearRevenueHistory()
+            leagueStandingDao.clearStandings()
+            franchiseDao.clearFranchises()
+            financialRecordDao.clearFinancialRecords()
+            leagueSettingsDao.deleteLeagueSettingsByDefaultId()
+        }
         clearPrefsSync()
     }
 
@@ -4940,6 +4970,216 @@ class LeagueRepository(
                 safetyCzarFunded = root.optBoolean("safetyCzarFunded", false),
                 sponsorMoralityWarningTriggered = root.optBoolean("sponsorMoralityWarningTriggered", false),
                 resolvedArcCount = root.optInt("resolvedArcCount", 0),
+                lastSummary = root.optString("lastSummary", "")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveCivicRiotCrisisState(state: CivicRiotCrisisState) {
+        val root = JSONObject().apply {
+            state.activeCrisis?.let { c ->
+                put(
+                    "activeCrisis",
+                    JSONObject().apply {
+                        put("id", c.id)
+                        put("title", c.title)
+                        put("stage", c.stage)
+                        put("riotCity", c.riotCity)
+                        put("riotCityId", c.riotCityId)
+                        put("isNeutralSiteHostCity", c.isNeutralSiteHostCity)
+                        put("isGame7OrUpset", c.isGame7OrUpset)
+                        put("championTeamId", c.championTeamId)
+                        put("championTeamName", c.championTeamName)
+                        put("runnerUpTeamId", c.runnerUpTeamId)
+                        put("runnerUpTeamName", c.runnerUpTeamName)
+                        put("finalsSummaryLabel", c.finalsSummaryLabel)
+                        put("threatenedHostCities", JSONArray(c.threatenedHostCities))
+                        put("pledgedReliefAct1", c.pledgedReliefAct1)
+                        put("hostBlacklistedInAct2", c.hostBlacklistedInAct2)
+                        put("mayorBillMillions", c.mayorBillMillions)
+                        put("triggerYear", c.triggerYear)
+                    }
+                )
+            }
+            put("futureRiotOddsMultiplier", state.futureRiotOddsMultiplier)
+            put(
+                "blacklistedHostCitiesUntilYear",
+                JSONObject().apply {
+                    state.blacklistedHostCitiesUntilYear.forEach { (k, v) -> put(k, v) }
+                }
+            )
+            put("isHostBiddingBoycottActive", state.isHostBiddingBoycottActive)
+            put("threatenedHostCities", JSONArray(state.threatenedHostCities))
+            put("strictCrowdMandateEnacted", state.strictCrowdMandateEnacted)
+            put("triggeredSeasonYears", JSONArray(state.triggeredSeasonYears.toList()))
+            put("resolvedArcCount", state.resolvedArcCount)
+            put("lastSummary", state.lastSummary)
+        }
+        settingsPrefs.edit { putString("civic_riot_crisis_state_json", root.toString()) }
+    }
+
+    fun loadCivicRiotCrisisState(): CivicRiotCrisisState? {
+        val raw = settingsPrefs.getString("civic_riot_crisis_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val cObj = root.optJSONObject("activeCrisis")
+            val active = if (cObj != null) {
+                val cThreatArr = cObj.optJSONArray("threatenedHostCities") ?: JSONArray()
+                val cThreatened = (0 until cThreatArr.length()).mapNotNull { idx ->
+                    cThreatArr.optString(idx).takeIf { it.isNotBlank() }
+                }
+                ActiveCivicRiotCrisis(
+                    id = cObj.optString("id", ChampionshipCivicRiotsEngine.EVENT_ID),
+                    title = cObj.optString("title", ChampionshipCivicRiotsEngine.EVENT_TITLE),
+                    stage = cObj.optInt("stage", 1),
+                    riotCity = cObj.optString("riotCity", "Host City"),
+                    riotCityId = cObj.optString("riotCityId", ""),
+                    isNeutralSiteHostCity = cObj.optBoolean("isNeutralSiteHostCity", false),
+                    isGame7OrUpset = cObj.optBoolean("isGame7OrUpset", false),
+                    championTeamId = cObj.optString("championTeamId", ""),
+                    championTeamName = cObj.optString("championTeamName", ""),
+                    runnerUpTeamId = cObj.optString("runnerUpTeamId", ""),
+                    runnerUpTeamName = cObj.optString("runnerUpTeamName", ""),
+                    finalsSummaryLabel = cObj.optString("finalsSummaryLabel", ""),
+                    threatenedHostCities = cThreatened,
+                    pledgedReliefAct1 = cObj.optBoolean("pledgedReliefAct1", false),
+                    hostBlacklistedInAct2 = cObj.optBoolean("hostBlacklistedInAct2", false),
+                    mayorBillMillions = cObj.optLong("mayorBillMillions", ChampionshipCivicRiotsEngine.MAYOR_DEMAND_MILLIONS),
+                    triggerYear = cObj.optInt("triggerYear", 2026)
+                )
+            } else null
+
+            val blacklistObj = root.optJSONObject("blacklistedHostCitiesUntilYear")
+            val blacklistMap = buildMap {
+                if (blacklistObj != null) {
+                    val keys = blacklistObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val until = blacklistObj.optInt(key, 0)
+                        if (until > 0) put(key, until)
+                    }
+                }
+            }
+            val threatArr = root.optJSONArray("threatenedHostCities") ?: JSONArray()
+            val threatened = (0 until threatArr.length()).mapNotNull { idx ->
+                threatArr.optString(idx).takeIf { it.isNotBlank() }
+            }
+            val yearsArr = root.optJSONArray("triggeredSeasonYears") ?: JSONArray()
+            val years = (0 until yearsArr.length()).map { idx -> yearsArr.optInt(idx) }.filter { it > 0 }.toSet()
+
+            CivicRiotCrisisState(
+                activeCrisis = active,
+                futureRiotOddsMultiplier = root.optDouble("futureRiotOddsMultiplier", 1.0),
+                blacklistedHostCitiesUntilYear = blacklistMap,
+                isHostBiddingBoycottActive = root.optBoolean("isHostBiddingBoycottActive", false),
+                threatenedHostCities = threatened,
+                strictCrowdMandateEnacted = root.optBoolean("strictCrowdMandateEnacted", false),
+                triggeredSeasonYears = years,
+                resolvedArcCount = root.optInt("resolvedArcCount", 0),
+                lastSummary = root.optString("lastSummary", "")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveExtendedNettingCrisisState(state: ExtendedNettingCrisisState) {
+        val root = JSONObject().apply {
+            state.activeCrisis?.let { c ->
+                put(
+                    "activeCrisis",
+                    JSONObject().apply {
+                        put("id", c.id)
+                        put("title", c.title)
+                        put("stage", c.stage)
+                        put("sportType", c.sportType.name)
+                        put("hazardText", c.hazardText)
+                        put("broadcastMatchupTitle", c.broadcastMatchupTitle)
+                        put("broadcastNetworkName", c.broadcastNetworkName)
+                        put("victimTeamId", c.victimTeamId)
+                        put("victimTeamName", c.victimTeamName)
+                        put("victimCityName", c.victimCityName)
+                        put("incidentNarrative", c.incidentNarrative)
+                        put("triggerYear", c.triggerYear)
+                        put("triggerWeek", c.triggerWeek)
+                        put("stage2DueWeek", c.stage2DueWeek)
+                        put("isAwaitingAct2Delay", c.isAwaitingAct2Delay)
+                        put("isAwaitingOffseason", c.isAwaitingOffseason)
+                        put("isRepeatScandal", c.isRepeatScandal)
+                        put("fundedMedicalAdvisoryAct1", c.fundedMedicalAdvisoryAct1)
+                        put("retrofitPaidByOwnersAct2", c.retrofitPaidByOwnersAct2)
+                        put("subsidizedFromLeagueCashAct2", c.subsidizedFromLeagueCashAct2)
+                    }
+                )
+            }
+            put("spectatorInjuryEliminated", state.spectatorInjuryEliminated)
+            put("mandatoryNettingRuleEnacted", state.mandatoryNettingRuleEnacted)
+            put("repeatScandalArmed", state.repeatScandalArmed)
+            put("repeatScandalChancePct", state.repeatScandalChancePct)
+            put("lastIncidentYear", state.lastIncidentYear)
+            put("lastIncidentWeek", state.lastIncidentWeek)
+            put("triggeredSeasonYears", JSONArray(state.triggeredSeasonYears.toList()))
+            put("resolvedArcCount", state.resolvedArcCount)
+            put("repeatScandalCount", state.repeatScandalCount)
+            put("lastSummary", state.lastSummary)
+        }
+        settingsPrefs.edit { putString("extended_netting_crisis_state_json", root.toString()) }
+    }
+
+    fun loadExtendedNettingCrisisState(): ExtendedNettingCrisisState? {
+        val raw = settingsPrefs.getString("extended_netting_crisis_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val cObj = root.optJSONObject("activeCrisis")
+            val active = if (cObj != null) {
+                val parsedSport = try {
+                    SportType.valueOf(cObj.optString("sportType", SportType.BASKETBALL.name))
+                } catch (_: Exception) {
+                    SportType.BASKETBALL
+                }
+                ActiveExtendedNettingCrisis(
+                    id = cObj.optString("id", ExtendedNettingCrisisEngine.EVENT_ID),
+                    title = cObj.optString("title", ExtendedNettingCrisisEngine.EVENT_TITLE),
+                    stage = cObj.optInt("stage", 1),
+                    sportType = parsedSport,
+                    hazardText = cObj.optString(
+                        "hazardText",
+                        ExtendedNettingCrisisEngine.hazardPhrase(parsedSport)
+                    ),
+                    broadcastMatchupTitle = cObj.optString("broadcastMatchupTitle", ""),
+                    broadcastNetworkName = cObj.optString("broadcastNetworkName", "National Showcase TV"),
+                    victimTeamId = cObj.optString("victimTeamId", ""),
+                    victimTeamName = cObj.optString("victimTeamName", ""),
+                    victimCityName = cObj.optString("victimCityName", ""),
+                    incidentNarrative = cObj.optString("incidentNarrative", ""),
+                    triggerYear = cObj.optInt("triggerYear", 2026),
+                    triggerWeek = cObj.optInt("triggerWeek", 6),
+                    stage2DueWeek = cObj.optInt("stage2DueWeek", 8),
+                    isAwaitingAct2Delay = cObj.optBoolean("isAwaitingAct2Delay", false),
+                    isAwaitingOffseason = cObj.optBoolean("isAwaitingOffseason", false),
+                    isRepeatScandal = cObj.optBoolean("isRepeatScandal", false),
+                    fundedMedicalAdvisoryAct1 = cObj.optBoolean("fundedMedicalAdvisoryAct1", false),
+                    retrofitPaidByOwnersAct2 = cObj.optBoolean("retrofitPaidByOwnersAct2", false),
+                    subsidizedFromLeagueCashAct2 = cObj.optBoolean("subsidizedFromLeagueCashAct2", false)
+                )
+            } else null
+
+            val yearsArr = root.optJSONArray("triggeredSeasonYears") ?: JSONArray()
+            val years = (0 until yearsArr.length()).map { idx -> yearsArr.optInt(idx) }.filter { it > 0 }.toSet()
+
+            ExtendedNettingCrisisState(
+                activeCrisis = active,
+                spectatorInjuryEliminated = root.optBoolean("spectatorInjuryEliminated", false),
+                mandatoryNettingRuleEnacted = root.optBoolean("mandatoryNettingRuleEnacted", false),
+                repeatScandalArmed = root.optBoolean("repeatScandalArmed", false),
+                repeatScandalChancePct = root.optInt("repeatScandalChancePct", ExtendedNettingCrisisEngine.REPEAT_SCANDAL_CHANCE_PCT),
+                lastIncidentYear = root.optInt("lastIncidentYear", 0),
+                lastIncidentWeek = root.optInt("lastIncidentWeek", 0),
+                triggeredSeasonYears = years,
+                resolvedArcCount = root.optInt("resolvedArcCount", 0),
+                repeatScandalCount = root.optInt("repeatScandalCount", 0),
                 lastSummary = root.optString("lastSummary", "")
             )
         } catch (_: Exception) {

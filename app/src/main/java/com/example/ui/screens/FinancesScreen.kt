@@ -100,7 +100,8 @@ fun FinancesScreen(
         }
     }
 
-    val broadcastDeals = InitialLeagueData.getInitialBroadcastDeals()
+    val broadcastDeals = remember { InitialLeagueData.getInitialBroadcastDeals() }
+    val franchiseMap = remember(uiState.franchises) { uiState.franchises.associateBy { it.id } }
     val snapshots = uiState.financialSnapshots
     val filteredSnapshots = remember(snapshots, timeFilterIndex) {
         if (timeFilterIndex == 1 && snapshots.size > 6) {
@@ -111,13 +112,15 @@ fun FinancesScreen(
     }
 
     // Franchise Financial Statements
-    val franchiseStatements = remember(uiState.franchises, uiState.activeBroadcast, uiState.endorsementCrisis.merchRevenueBoostPct) {
+    val luxuryBoxMult = com.example.model.ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(uiState.ruleBook)
+    val franchiseStatements = remember(uiState.franchises, uiState.activeBroadcast, uiState.endorsementCrisis.merchRevenueBoostPct, luxuryBoxMult) {
         uiState.franchises.map {
             it.calculateFinancialStatement(
                 activeBroadcast = uiState.activeBroadcast,
                 totalTeams = uiState.franchises.size,
                 ticketConcessionCapActive = uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
-                merchBoostPct = uiState.endorsementCrisis.merchRevenueBoostPct
+                merchBoostPct = uiState.endorsementCrisis.merchRevenueBoostPct,
+                luxuryBoxRevenueMultiplier = luxuryBoxMult
             )
         }
     }
@@ -140,9 +143,9 @@ fun FinancesScreen(
     val westernCount = remember(uiState.franchises) { uiState.franchises.count { it.conference == Conference.WESTERN } }
 
     // Filtered & Sorted Franchise Statements
-    val filteredFranchiseStatements = remember(franchiseStatements, uiState.franchises, selectedConferenceFilter, revenueSortMode) {
+    val filteredFranchiseStatements = remember(franchiseStatements, franchiseMap, selectedConferenceFilter, revenueSortMode) {
         val filtered = franchiseStatements.filter { stmt ->
-            val franchise = uiState.franchises.find { it.id == stmt.franchiseId }
+            val franchise = franchiseMap[stmt.franchiseId]
             selectedConferenceFilter == null || franchise?.conference == selectedConferenceFilter
         }
         when (revenueSortMode) {
@@ -1208,7 +1211,7 @@ fun FinancesScreen(
                 SectionHeader(title = "Broadcast Rights Market Overview")
             }
 
-            items(broadcastDeals) { deal ->
+            items(broadcastDeals, key = { it.id }) { deal ->
                 val isCurrent = uiState.activeBroadcast.partnerName == deal.partnerName
                 Card(
                     modifier = Modifier
@@ -1294,7 +1297,7 @@ fun FinancesScreen(
                 SectionHeader(title = "Fan Engagement & Marketing Blitz", modifier = Modifier.padding(top = 16.dp))
             }
 
-            items(uiState.campaigns) { campaign ->
+            items(uiState.campaigns, key = { it.id }) { campaign ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1486,7 +1489,7 @@ fun FinancesScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(SalaryCapStrictness.values()) { mode ->
+                            items(SalaryCapStrictness.values(), key = { it.name }) { mode ->
                                 val isSel = capStrictness == mode
                                 FilterChip(
                                     selected = isSel,

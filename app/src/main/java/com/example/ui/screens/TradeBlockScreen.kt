@@ -366,6 +366,26 @@ private fun TeamTradeBlockTab(
             team.roster.map { p -> p.id to (p to team) }
         }.toMap()
     }
+    val listedPlayers = remember(selectedFranchise?.tradeBlockListings, selectedFranchise?.roster) {
+        if (selectedFranchise == null) emptyList()
+        else {
+            val rosterMap = selectedFranchise.roster.associateBy { it.id }
+            selectedFranchise.tradeBlockListings.mapNotNull { listing ->
+                rosterMap[listing.playerId]?.let { it to listing }
+            }
+        }
+    }
+    val soughtTargets = remember(selectedFranchise?.seekingPlayerIds, allPlayersMap) {
+        selectedFranchise?.seekingPlayerIds?.mapNotNull { allPlayersMap[it] }.orEmpty()
+    }
+    val nonListedRoster = remember(selectedFranchise?.roster, selectedFranchise?.tradeBlockListings) {
+        if (selectedFranchise == null) emptyList()
+        else {
+            val blockIds = selectedFranchise.tradeBlockListings.map { it.playerId }.toHashSet()
+            selectedFranchise.roster.filterNot { it.id in blockIds }
+                .sortedWith(compareByDescending<RosterPlayer> { it.isStarter }.thenByDescending { it.overallRating })
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -486,9 +506,6 @@ private fun TeamTradeBlockTab(
             }
 
             // Section 1: Players Willing to Trade (On the Trade Block)
-            val listedPlayers = selectedFranchise.tradeBlockListings.mapNotNull { listing ->
-                selectedFranchise.roster.find { it.id == listing.playerId }?.let { it to listing }
-            }
 
             item {
                 SectionHeader(
@@ -601,7 +618,7 @@ private fun TeamTradeBlockTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(positions) { pos ->
+                        items(positions, key = { "seek_pos_$it" }) { pos ->
                             val isWanted = pos in selectedFranchise.seekingPositions
                             FilterChip(
                                 selected = isWanted,
@@ -614,7 +631,6 @@ private fun TeamTradeBlockTab(
                 }
             }
 
-            val soughtTargets = selectedFranchise.seekingPlayerIds.mapNotNull { allPlayersMap[it] }
             if (soughtTargets.isEmpty()) {
                 item {
                     Card(
@@ -695,8 +711,6 @@ private fun TeamTradeBlockTab(
             }
 
             // Section 3: Active Roster Players Available to Add to Trade Block
-            val nonListedRoster = selectedFranchise.roster.filterNot { selectedFranchise.isPlayerOnTradeBlock(it.id) }
-                .sortedWith(compareByDescending<RosterPlayer> { it.isStarter }.thenByDescending { it.overallRating })
 
             item {
                 SectionHeader(
@@ -788,7 +802,7 @@ private fun LeagueMarketplaceTab(
                             label = { Text("All Pos") }
                         )
                     }
-                    items(positions) { pos ->
+                    items(positions, key = { "mp_pos_$it" }) { pos ->
                         FilterChip(
                             selected = filterPosition == pos,
                             onClick = { filterPosition = if (filterPosition == pos) null else pos },
@@ -804,7 +818,7 @@ private fun LeagueMarketplaceTab(
                             label = { Text("All Priorities") }
                         )
                     }
-                    items(TradeAskingPriority.values()) { pri ->
+                    items(TradeAskingPriority.values(), key = { "mp_pri_${it.name}" }) { pri ->
                         FilterChip(
                             selected = filterPriority == pri,
                             onClick = { filterPriority = if (filterPriority == pri) null else pri },
@@ -1178,7 +1192,7 @@ private fun SeekRivalPlayersDialog(
                             label = { Text("All Rivals") }
                         )
                     }
-                    items(rivalTeams) { rival ->
+                    items(rivalTeams, key = { "seek_rival_${it.id}" }) { rival ->
                         FilterChip(
                             selected = selectedTeamFilterId == rival.id,
                             onClick = { selectedTeamFilterId = if (selectedTeamFilterId == rival.id) null else rival.id },
@@ -1196,7 +1210,7 @@ private fun SeekRivalPlayersDialog(
                             label = { Text("All Pos") }
                         )
                     }
-                    items(positions) { pos ->
+                    items(positions, key = { "seek_dlg_pos_$it" }) { pos ->
                         FilterChip(
                             selected = selectedPosFilter == pos,
                             onClick = { selectedPosFilter = if (selectedPosFilter == pos) null else pos },

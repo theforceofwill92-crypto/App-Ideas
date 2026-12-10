@@ -405,13 +405,33 @@ object TradeEngine {
 
     fun getPositionsForSport(sportType: SportType): List<String> = sportType.starterPositions
 
+    private data class OwnedCandidatePlayer(
+        val ownerFranchiseId: String,
+        val player: RosterPlayer
+    )
+
     fun seedTradeBlocksForLeague(franchises: List<Franchise>): List<Franchise> {
         if (franchises.size < 2) return franchises
+        val needsSeeding = franchises.any { it.tradeBlockListings.isEmpty() && it.seekingPlayerIds.isEmpty() && it.roster.isNotEmpty() }
+        if (!needsSeeding) return franchises
+
+        val rebuildPool = franchises.flatMap { f ->
+            f.roster.asSequence()
+                .filter { it.age <= 25 && it.overallRating >= 76 }
+                .map { OwnedCandidatePlayer(f.id, it) }
+        }.sortedByDescending { it.player.overallRating }
+
+        val contenderPool = franchises.flatMap { f ->
+            f.roster.asSequence()
+                .filter { it.overallRating >= 81 && !it.isMedicallyOut }
+                .map { OwnedCandidatePlayer(f.id, it) }
+        }.sortedByDescending { it.player.overallRating }
+
         return franchises.map { team ->
             if (team.tradeBlockListings.isNotEmpty() || team.seekingPlayerIds.isNotEmpty()) {
                 team
             } else {
-                buildAutoTradeBlockForTeam(team, franchises)
+                buildAutoTradeBlockInternal(team, rebuildPool, contenderPool)
             }
         }
     }
@@ -421,17 +441,35 @@ object TradeEngine {
         allFranchises: List<Franchise>
     ): Franchise {
         if (team.roster.isEmpty()) return team
+        val rebuildPool = allFranchises.asSequence()
+            .filter { it.id != team.id }
+            .flatMap { f -> f.roster.asSequence().filter { it.age <= 25 && it.overallRating >= 76 }.map { OwnedCandidatePlayer(f.id, it) } }
+            .sortedByDescending { it.player.overallRating }
+            .toList()
+        val contenderPool = allFranchises.asSequence()
+            .filter { it.id != team.id }
+            .flatMap { f -> f.roster.asSequence().filter { it.overallRating >= 81 && !it.isMedicallyOut }.map { OwnedCandidatePlayer(f.id, it) } }
+            .sortedByDescending { it.player.overallRating }
+            .toList()
+        return buildAutoTradeBlockInternal(team, rebuildPool, contenderPool)
+    }
+
+    private fun buildAutoTradeBlockInternal(
+        team: Franchise,
+        preSortedRebuildPool: List<OwnedCandidatePlayer>,
+        preSortedContenderPool: List<OwnedCandidatePlayer>
+    ): Franchise {
+        if (team.roster.isEmpty()) return team
         val isRebuilding = team.rosterRating < 81 || team.winPct < 0.48
 
         // Pick 2 trade-block candidates per team:
         // - Rebuilding teams dangle highest-paid veterans or expiring deals for draft capital
         // - Contenders shop bench reserves / mid-tier contracts for a win-now upgrade
         val candidateListings = if (isRebuilding) {
-            val vet = team.roster.sortedWith(compareByDescending<RosterPlayer> { it.age }.thenByDescending { it.salaryMillions })
-                .firstOrNull()
-            val expiring = team.roster.filter { it.id != vet?.id }
-                .sortedWith(compareBy<RosterPlayer> { it.contractYearsRemaining }.thenByDescending { it.overallRating })
-                .firstOrNull()
+            val vet = team.roster.maxWithOrNull(compareBy<RosterPlayer> { it.age }.thenBy { it.salaryMillions })
+            val expiring = team.roster.asSequence()
+                .filter { it.id != vet?.id }
+                .minWithOrNull(compareBy<RosterPlayer> { it.contractYearsRemaining }.thenByDescending { it.overallRating })
             listOfNotNull(
                 vet?.let {
                     TradeBlockListing(
@@ -449,9 +487,9 @@ object TradeEngine {
                 }
             )
         } else {
-            val benchChip = team.roster.filter { !it.isStarter }
-                .maxByOrNull { it.tradeValue }
-            val redundantPiece = team.roster.filter { it.id != benchChip?.id }
+            val benchChip = team.roster.asSequence().filter { !it.isStarter }.maxByOrNull { it.tradeValue }
+            val redundantPiece = team.roster.asSequence()
+                .filter { it.id != benchChip?.id }
                 .sortedBy { it.overallRating }
                 .drop(1)
                 .firstOrNull()
@@ -474,28 +512,35 @@ object TradeEngine {
         }
 
         // Identify weakest starting position to seek
-        val weakestStarterPos = team.roster.filter { it.isStarter }.minByOrNull { it.overallRating }?.position
+        val weakestStarterPos = team.roster.asSequence().filter { it.isStarter }.minByOrNull { it.overallRating }?.position
             ?: team.roster.minByOrNull { it.overallRating }?.position
         val secondaryNeedPos = team.roster.groupBy { it.position }
             .minByOrNull { (_, list) -> list.maxOfOrNull { it.overallRating } ?: 0 }?.key
 
         val seekingPositions = listOfNotNull(weakestStarterPos, secondaryNeedPos).distinct().take(2)
+        val seekingPosSet = seekingPositions.toHashSet()
 
-        // Pick 2 rival players matching team strategy & weakest position
-        val rivalPool = allFranchises.filter { it.id != team.id }.flatMap { it.roster }
-        val rivalTargets = if (isRebuilding) {
-            rivalPool.filter { it.age <= 25 && it.overallRating >= 76 }
-                .sortedWith(compareByDescending<RosterPlayer> { it.position in seekingPositions }.thenByDescending { it.overallRating })
-                .take(2)
-        } else {
-            rivalPool.filter { it.overallRating >= 81 && !it.isMedicallyOut }
-                .sortedWith(compareByDescending<RosterPlayer> { it.position in seekingPositions }.thenByDescending { it.overallRating })
-                .take(2)
+        // Pick top 2 rival players matching seekingPositions first, then top overall from pre-sorted pool
+        val sourcePool = if (isRebuilding) preSortedRebuildPool else preSortedContenderPool
+        val targetPlayers = ArrayList<RosterPlayer>(2)
+        for (entry in sourcePool) {
+            if (entry.ownerFranchiseId != team.id && entry.player.position in seekingPosSet) {
+                targetPlayers.add(entry.player)
+                if (targetPlayers.size == 2) break
+            }
+        }
+        if (targetPlayers.size < 2) {
+            for (entry in sourcePool) {
+                if (entry.ownerFranchiseId != team.id && entry.player.position !in seekingPosSet) {
+                    targetPlayers.add(entry.player)
+                    if (targetPlayers.size == 2) break
+                }
+            }
         }
 
         return team.copy(
             tradeBlockListings = candidateListings,
-            seekingPlayerIds = rivalTargets.map { it.id },
+            seekingPlayerIds = targetPlayers.map { it.id },
             seekingPositions = seekingPositions
         )
     }
@@ -520,19 +565,31 @@ object TradeEngine {
     ): List<TradeBlockMatch> {
         val matches = mutableListOf<TradeBlockMatch>()
         val seenPairs = mutableSetOf<String>()
+        val blockPlayersByTeam = franchises.associate { it.id to it.tradeBlockPlayers }
+        val blockIdsByTeam = franchises.associate { f ->
+            f.id to f.tradeBlockListings.mapTo(HashSet()) { it.playerId }
+        }
+        val seekingIdsByTeam = franchises.associate { it.id to it.seekingPlayerIds.toHashSet() }
+        val seekingPosByTeam = franchises.associate { it.id to it.seekingPositions.toHashSet() }
 
         for (teamA in franchises) {
-            val blockA = teamA.tradeBlockPlayers
+            val blockA = blockPlayersByTeam[teamA.id].orEmpty()
             if (blockA.isEmpty()) continue
+            val seekIdsA = seekingIdsByTeam[teamA.id].orEmpty()
+            val seekPosA = seekingPosByTeam[teamA.id].orEmpty()
 
             for (teamB in franchises) {
                 if (teamB.id <= teamA.id) continue
-                val blockB = teamB.tradeBlockPlayers
-                val seekBFromA = blockA.filter { it.id in teamB.seekingPlayerIds || it.position in teamB.seekingPositions }
-                val seekAFromB = teamB.roster.filter { it.id in teamA.seekingPlayerIds || (it.isPlayerInBlock(teamB) && it.position in teamA.seekingPositions) }
+                val blockB = blockPlayersByTeam[teamB.id].orEmpty()
+                val blockIdsB = blockIdsByTeam[teamB.id].orEmpty()
+                val seekIdsB = seekingIdsByTeam[teamB.id].orEmpty()
+                val seekPosB = seekingPosByTeam[teamB.id].orEmpty()
 
-                val offerA = seekBFromA.firstOrNull() ?: blockA.firstOrNull() ?: continue
-                val targetB = seekAFromB.firstOrNull() ?: blockB.firstOrNull() ?: continue
+                val offerA = blockA.firstOrNull { it.id in seekIdsB || it.position in seekPosB }
+                    ?: blockA.firstOrNull() ?: continue
+                val targetB = teamB.roster.firstOrNull {
+                    it.id in seekIdsA || (it.id in blockIdsB && it.position in seekPosA)
+                } ?: blockB.firstOrNull() ?: continue
 
                 val key = "${teamA.id}_${teamB.id}_${offerA.id}_${targetB.id}"
                 if (!seenPairs.add(key)) continue
@@ -544,8 +601,8 @@ object TradeEngine {
                     tradeRules.salaryMatchingStrictnessPct
                 )
 
-                val mutualMatch = (offerA.id in teamB.seekingPlayerIds || offerA.position in teamB.seekingPositions) &&
-                    (targetB.id in teamA.seekingPlayerIds || teamB.isPlayerOnTradeBlock(targetB.id))
+                val mutualMatch = (offerA.id in seekIdsB || offerA.position in seekPosB) &&
+                    (targetB.id in seekIdsA || targetB.id in blockIdsB)
 
                 val score = fairness + (if (mutualMatch) 20 else 0) + (if (capOk) 10 else -15)
                 val statA = seasonStats[offerA.id]
@@ -576,9 +633,6 @@ object TradeEngine {
 
         return matches.sortedByDescending { it.matchScore }.take(12)
     }
-
-    private fun RosterPlayer.isPlayerInBlock(team: Franchise): Boolean =
-        team.isPlayerOnTradeBlock(id)
 
     fun transferPickForTrade(
         pick: DraftPick,
@@ -621,11 +675,12 @@ object TradeEngine {
             team.id to team.draftPicks.filter { it.year > finishedYear && !it.isForfeited }.toMutableList()
         }.toMutableMap()
 
+        val franchiseNameById = franchises.associate { it.id to it.teamFullName }
         deferralMap.forEach { (origTeamId, recipientTeamId) ->
             val origList = workingPicksByTeam[origTeamId] ?: return@forEach
             val recipientList = workingPicksByTeam[recipientTeamId] ?: return@forEach
             val nextYearR1Idx = origList.indexOfFirst { it.year == nextYear && it.round == 1 && it.originalFranchiseId == origTeamId }
-            val origName = franchises.find { it.id == origTeamId }?.teamFullName ?: origTeamId
+            val origName = franchiseNameById[origTeamId] ?: origTeamId
             if (nextYearR1Idx >= 0) {
                 val moved = origList.removeAt(nextYearR1Idx)
                 recipientList.add(

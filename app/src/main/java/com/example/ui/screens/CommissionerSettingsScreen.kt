@@ -47,6 +47,7 @@ fun CommissionerSettingsScreen(
     val isInjuriesEnabled = ruleBook.injuryFrequency != InjuryFrequencyRule.INJURIES_OFF
 
     var showResetConfirm by remember { mutableStateOf(false) }
+    var leagueHeaderTapCount by remember { mutableIntStateOf(0) }
     var capSliderValue by remember(uiState.unionAgreement.salaryCapMillions) {
         mutableStateOf(uiState.unionAgreement.salaryCapMillions.toFloat())
     }
@@ -59,7 +60,19 @@ fun CommissionerSettingsScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .clickable {
+                                val nextTaps = leagueHeaderTapCount + 1
+                                if (nextTaps >= 5) {
+                                    leagueHeaderTapCount = 0
+                                    viewModel.openDebugDrawer(true)
+                                } else {
+                                    leagueHeaderTapCount = nextTaps
+                                }
+                            }
+                            .testTag("settings_league_name_header")
+                    ) {
                         Text(
                             text = "Commissioner Settings",
                             style = MaterialTheme.typography.titleMedium,
@@ -86,6 +99,28 @@ fun CommissionerSettingsScreen(
                     }
                 },
                 actions = {
+                    Surface(
+                        color = GoldPrimary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                            .padding(end = 4.dp)
+                            .clickable { viewModel.openDebugDrawer(true) }
+                            .testTag("btn_open_debug_drawer")
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "🛠️ Dev",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Black,
+                                color = GoldPrimary
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showResetConfirm = true },
                         modifier = Modifier.testTag("btn_settings_reset_defaults")

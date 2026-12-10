@@ -322,7 +322,10 @@ fun RecordBookScreen(
                                     item {
                                         SectionHeader(title = "Latest Week Box Scores (All Players)")
                                     }
-                                    items(sortedWeekBoxScores) { line ->
+                                    itemsIndexed(
+                                        items = sortedWeekBoxScores,
+                                        key = { idx, line -> "${idx}_${line.playerId}_${line.week}_${line.opponentId}" }
+                                    ) { _, line ->
                                         GameBoxScoreRowCard(
                                             line = line,
                                             labels = statLabels,
@@ -370,7 +373,7 @@ fun RecordBookScreen(
                         item {
                             SectionHeader(title = "Player Single-Game Records")
                         }
-                        items(uiState.recordBook.playerGameRecords) { rec ->
+                        items(uiState.recordBook.playerGameRecords, key = { "pg_${it.id}" }) { rec ->
                             RecordEntryCard(entry = rec)
                         }
 
@@ -378,7 +381,7 @@ fun RecordBookScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             SectionHeader(title = "Player Single-Season Records")
                         }
-                        items(uiState.recordBook.playerSeasonRecords) { rec ->
+                        items(uiState.recordBook.playerSeasonRecords, key = { "ps_${it.id}" }) { rec ->
                             RecordEntryCard(entry = rec)
                         }
 
@@ -386,7 +389,7 @@ fun RecordBookScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             SectionHeader(title = "Player All-Time Career Records")
                         }
-                        items(uiState.recordBook.playerCareerRecords) { rec ->
+                        items(uiState.recordBook.playerCareerRecords, key = { "pc_${it.id}" }) { rec ->
                             RecordEntryCard(entry = rec)
                         }
                     }
@@ -396,7 +399,7 @@ fun RecordBookScreen(
                         item {
                             SectionHeader(title = "Franchise Single-Game Records")
                         }
-                        items(uiState.recordBook.franchiseGameRecords) { rec ->
+                        items(uiState.recordBook.franchiseGameRecords, key = { "fg_${it.id}" }) { rec ->
                             RecordEntryCard(entry = rec)
                         }
 
@@ -404,7 +407,7 @@ fun RecordBookScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             SectionHeader(title = "Franchise Single-Season Records")
                         }
-                        items(uiState.recordBook.franchiseSeasonRecords) { rec ->
+                        items(uiState.recordBook.franchiseSeasonRecords, key = { "fs_${it.id}" }) { rec ->
                             RecordEntryCard(entry = rec)
                         }
                     }
@@ -628,7 +631,7 @@ fun RecordBookScreen(
                             item {
                                 SectionHeader(title = "Annual Awards Show Archives")
                             }
-                            items(uiState.pastAwardsCeremonies) { ceremony ->
+                            items(uiState.pastAwardsCeremonies, key = { "ceremony_${it.year}" }) { ceremony ->
                                 YearlyAwardsArchiveCard(
                                     ceremony = ceremony,
                                     onPlayerClick = { name -> viewModel.openPlayerCareerModal(null, name) }
@@ -647,7 +650,10 @@ fun RecordBookScreen(
                                 )
                             }
                         } else {
-                            items(uiState.weeklyAwards) { award ->
+                            itemsIndexed(
+                                items = uiState.weeklyAwards,
+                                key = { idx, award -> "potw_${idx}_${award.seasonYear}_${award.week}_${award.playerId}" }
+                            ) { _, award ->
                                 WeeklyAwardRowCard(
                                     award = award,
                                     onClick = { viewModel.openPlayerCareerModal(award.playerId, award.playerName) }

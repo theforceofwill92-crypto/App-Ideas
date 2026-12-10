@@ -1,5 +1,7 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
+
 enum class SportType(val displayName: String, val baseScoreScale: Int, val description: String) {
     BASKETBALL("Basketball", 100, "High tempo, star player driven, massive digital hype"),
     FOOTBALL("Gridiron Football", 24, "Massive stadium gate receipts and record TV ratings"),
@@ -245,6 +247,7 @@ enum class OwnerArchetype(
     )
 }
 
+@Immutable
 data class FranchiseOwner(
     val id: String,
     val fullName: String,
@@ -267,6 +270,7 @@ enum class GovernanceProposalCategory(val label: String) {
     SCHEDULE_CALENDAR("Schedule & Calendar")
 }
 
+@Immutable
 data class OwnerBallot(
     val franchiseId: String,
     val teamName: String,
@@ -277,6 +281,7 @@ data class OwnerBallot(
     val rationale: String
 )
 
+@Immutable
 data class BoardVoteResult(
     val id: String,
     val proposalTitle: String,
@@ -296,6 +301,7 @@ data class BoardVoteResult(
         get() = "$yesVotes-$noVotes${if (abstainVotes > 0) "-$abstainVotes" else ""}"
 }
 
+@Immutable
 data class OwnershipGroup(
     val id: String,
     val name: String,
@@ -321,6 +327,7 @@ enum class MarketViabilityGrade(
     SPECULATIVE_WILDCARD("Speculative Wildcard (C)", "C", 0xFFEF4444, "High Risk / High Upside", "Unproven territory with major upside if local interest is unlocked")
 }
 
+@Immutable
 data class MarketCity(
     val id: String,
     val name: String,
@@ -641,6 +648,7 @@ enum class InjuryType(
     )
 }
 
+@Immutable
 data class PlayerInjury(
     val id: String,
     val type: InjuryType,
@@ -661,6 +669,7 @@ data class PlayerInjury(
         get() = if (weeksRemaining <= 0) 1.0 else if (isOut) 0.0 else type.statMultiplier
 }
 
+@Immutable
 data class InjuryEventLog(
     val id: String,
     val week: Int,
@@ -677,6 +686,7 @@ data class InjuryEventLog(
     val isPlayoffs: Boolean = false
 )
 
+@Immutable
 data class RosterPlayer(
     val id: String,
     val name: String,
@@ -750,6 +760,7 @@ data class RosterPlayer(
                 (contractYearsRemaining * 3)
 }
 
+@Immutable
 data class DraftPick(
     val id: String,
     val year: Int,
@@ -791,6 +802,7 @@ enum class TradedPickStatus(val label: String, val badgeColorHex: Long) {
     EXERCISED_IN_DRAFT("Exercised in Draft", 0xFF10B981)
 }
 
+@Immutable
 data class TradedPickLedgerEntry(
     val pickId: String,
     val year: Int,
@@ -810,6 +822,7 @@ data class TradedPickLedgerEntry(
     val outcomeSummary: String = ""
 )
 
+@Immutable
 data class DraftOrderSlot(
     val pickNumber: Int,
     val round: Int,
@@ -834,6 +847,7 @@ enum class TradeStatus(val label: String, val badgeColorHex: Long) {
     EXPIRED("Trade Deadline Passed", 0xFF6B7280)
 }
 
+@Immutable
 data class TradeProposal(
     val id: String,
     val weekProposed: Int,
@@ -868,6 +882,7 @@ data class TradeProposal(
         get() = teamBSendsPlayers.sumOf { it.salaryMillions }
 }
 
+@Immutable
 data class TradeRules(
     val tradeDeadlineWeek: Int = 10, // Regular season week (e.g. 4 to 14, default 10)
     val requireCommissionerApproval: Boolean = true,
@@ -897,12 +912,14 @@ enum class TradeAskingPriority(
     POSITIONAL_FILL("Positional Need", 0xFF8B5CF6, "Seeking immediate lineup upgrade at target position")
 }
 
+@Immutable
 data class TradeBlockListing(
     val playerId: String,
     val askingPriority: TradeAskingPriority = TradeAskingPriority.FUTURE_DRAFT_CAPITAL,
     val askingNote: String = ""
 )
 
+@Immutable
 data class TeamStadium(
     val sponsorName: String? = null,
     val sponsorTier: Int = 0, // 0 = Vacant, 1 = Safe/Low Pay, 2 = Medium/Winning Record, 3 = Huge/High Scandal Risk
@@ -913,6 +930,7 @@ data class TeamStadium(
         get() = !sponsorName.isNullOrBlank() && sponsorTier in 1..3 && sponsorYearsLeft > 0
 }
 
+@Immutable
 data class Franchise(
     val id: String,
     val cityId: String,
@@ -1047,6 +1065,7 @@ enum class NetworkScope(val label: String, val badgeColorHex: Long) {
     FREE_TO_AIR("Free Broadcast Television", 0xFFF59E0B)
 }
 
+@Immutable
 data class BroadcastContract(
     val id: String,
     val partnerName: String,
@@ -1061,6 +1080,7 @@ data class BroadcastContract(
     val exclusivityLostPenaltyPct: Int = 0
 )
 
+@Immutable
 data class NetworkBidder(
     val id: String,
     val name: String,
@@ -1084,6 +1104,7 @@ enum class SalaryCapType(val displayName: String) {
     FREE_MARKET("Unrestricted Open Market")
 }
 
+@Immutable
 data class LaborUnionAgreement(
     val unionSatisfaction: Int = 78, // 0-100
     val strikeRisk: Int = 12, // 0-100
@@ -1128,6 +1149,7 @@ enum class RuleCategory(val title: String, val badgeColorHex: Long) {
     INTEGRITY_CONDUCT("Integrity & Codex", 0xFF8B5CF6) // Purple
 }
 
+@Immutable
 data class LeagueRule(
     val id: String,
     val name: String,
@@ -1180,6 +1202,7 @@ enum class PlayoffSeedingMethod(val displayName: String, val description: String
     )
 }
 
+@Immutable
 data class PlayoffRules(
     val fieldSize: Int = 4, // 2, 4, 6, 8, 10, 12, or 14 teams
     val qualificationMode: PlayoffQualificationMode = PlayoffQualificationMode.CONFERENCE_SPLIT,
@@ -1489,6 +1512,7 @@ object PlayoffStructureEngine {
     }
 }
 
+@Immutable
 data class PlayoffSeedInfo(
     val seed: Int,
     val franchise: Franchise,
@@ -1682,6 +1706,7 @@ enum class GameLengthRule(
     )
 }
 
+@Immutable
 data class LeagueRuleBook(
     val rules: List<LeagueRule> = emptyList(),
     val overtimeFormat: OvertimeFormat = OvertimeFormat.STANDARD_PERIOD,
@@ -1724,6 +1749,7 @@ data class LeagueRuleBook(
         }
 }
 
+@Immutable
 data class MarketingCampaign(
     val id: String,
     val title: String,
@@ -1737,6 +1763,7 @@ data class MarketingCampaign(
     val remainingWeeks: Int = 0
 )
 
+@Immutable
 data class CommissionerChoice(
     val label: String,
     val narrativeOutcome: String,
@@ -1759,6 +1786,7 @@ data class CommissionerChoice(
     val branchFollowUp: CrisisBranchFollowUpSpec? = null
 )
 
+@Immutable
 data class CommissionerDilemma(
     val id: String,
     val week: Int,
@@ -1780,6 +1808,7 @@ data class CommissionerDilemma(
     val isBranchFollowUp: Boolean = false
 )
 
+@Immutable
 data class GameMatch(
     val id: String,
     val week: Int,
@@ -1998,6 +2027,7 @@ enum class SeasonPhase(val title: String) {
     OFF_SEASON("Off-Season Summit & Relocations")
 }
 
+@Immutable
 data class LeagueValuationHistory(
     val year: Int,
     val valuationMillions: Long,
@@ -2005,6 +2035,7 @@ data class LeagueValuationHistory(
     val championName: String
 )
 
+@Immutable
 data class FinancialSnapshot(
     val periodLabel: String,
     val weekNumber: Int,
@@ -2022,6 +2053,7 @@ data class FinancialSnapshot(
     val valuation: Float
 )
 
+@Immutable
 data class FranchiseFinancialStatement(
     val franchiseId: String,
     val franchiseName: String,
@@ -2059,7 +2091,8 @@ fun Franchise.calculateFinancialStatement(
     activeBroadcast: BroadcastContract,
     totalTeams: Int,
     ticketConcessionCapActive: Boolean = false,
-    merchBoostPct: Int = 0
+    merchBoostPct: Int = 0,
+    luxuryBoxRevenueMultiplier: Double = 1.0
 ): FranchiseFinancialStatement {
     val marketMult = TravelFatigueMarketEngine.localRevenueMultiplierForTier(marketTier)
     val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
@@ -2079,7 +2112,7 @@ fun Franchise.calculateFinancialStatement(
     val broadcastRevenue = nationalBroadcastCut + rsnCut
 
     val loyaltySponsorMult = FanLoyaltyEngine.sponsorLoyaltyMultiplier(fanLoyalty)
-    val suitePremium = facilities.annualSuitePremiumMillions * stadiumCapMult * marketMult
+    val suitePremium = facilities.annualSuitePremiumMillions * stadiumCapMult * marketMult * luxuryBoxRevenueMultiplier.coerceAtLeast(0.0)
     val namingRightsRev = stadium.namingRightsRevenue.coerceAtLeast(0L).toDouble() * stadiumCapMult
     val localSponsor = ((localSponsorRevenueMillions.toDouble() * marketMult) + suitePremium) * loyaltySponsorMult + namingRightsRev
     val totalRevenue = ticketRevenue + merchandiseRevenue + broadcastRevenue + localSponsor
@@ -2139,6 +2172,7 @@ enum class ExpansionDraftSourceType(val label: String) {
     FREE_AGENCY_POOL("Free Agency Pool")
 }
 
+@Immutable
 data class ExpansionDraftPlayer(
     val id: String,
     val name: String,
@@ -2157,6 +2191,7 @@ data class ExpansionDraftPlayer(
     val contractYearsRemaining: Int = 2
 )
 
+@Immutable
 data class ExpansionDraftSession(
     val targetCity: MarketCity,
     val franchiseNickname: String,
@@ -2365,6 +2400,7 @@ enum class NewsActionType {
     NAVIGATE_FREE_AGENCY
 }
 
+@Immutable
 data class LeagueNewsItem(
     val id: String,
     val headline: String,
@@ -2767,6 +2803,7 @@ enum class OffSeasonStep(
     RULES_COMMITTEE(10, "Rules Committee", "Sponsor & league rule amendments vote")
 }
 
+@Immutable
 data class RetiredPlayer(
     val id: String,
     val name: String,
@@ -2783,6 +2820,7 @@ data class RetiredPlayer(
     val capFreedMillions: Long
 )
 
+@Immutable
 data class DraftLotteryResult(
     val franchiseId: String,
     val franchiseName: String,
@@ -2798,6 +2836,7 @@ data class DraftLotteryResult(
     val protectionOutcomeNote: String = ""
 )
 
+@Immutable
 data class CollegiateMetrics(
     val schoolName: String,
     val conferenceName: String,
@@ -2820,6 +2859,7 @@ data class CollegiateMetrics(
                 "${String.format(java.util.Locale.US, "%.1f", efficiencyPct)}% EFF"
 }
 
+@Immutable
 data class ScoutingReport(
     val scoutGrade: Int, // 70-98
     val potentialGrade: String, // "A+", "A", "A-", "B+"
@@ -2833,6 +2873,7 @@ data class ScoutingReport(
     val executiveSummary: String
 )
 
+@Immutable
 data class RookieProspect(
     val id: String,
     val name: String,
@@ -2877,6 +2918,7 @@ data class RookieProspect(
     }
 }
 
+@Immutable
 data class DraftPickRecord(
     val pickNumber: Int,
     val round: Int,
@@ -2906,6 +2948,7 @@ data class DraftPickRecord(
     val mediaHype: Int = 55
 )
 
+@Immutable
 data class FreeAgencySigning(
     val id: String,
     val playerName: String,
@@ -2920,6 +2963,7 @@ data class FreeAgencySigning(
     val teamBoost: Int
 )
 
+@Immutable
 data class TeamParityMovement(
     val franchiseId: String,
     val franchiseName: String,
@@ -2931,6 +2975,7 @@ data class TeamParityMovement(
     val grade: String
 )
 
+@Immutable
 data class OffSeasonSession(
     val year: Int,
     val currentStep: OffSeasonStep = OffSeasonStep.AWARDS_SHOW,
@@ -3932,6 +3977,7 @@ enum class SponsorTier(val title: String, val badgeColorHex: Long) {
     COMMUNITY_ESG("Community & ESG Partner", 0xFF10B981) // Emerald
 }
 
+@Immutable
 data class CorporateSponsorBidder(
     val id: String,
     val corporationName: String,
@@ -3951,6 +3997,7 @@ data class CorporateSponsorBidder(
     val activationInitiative: String = "Global Jersey Crest & Stadium Signage"
 )
 
+@Immutable
 data class ActiveLeagueSponsorship(
     val id: String,
     val corporationName: String,

@@ -499,12 +499,22 @@ fun AllStarRedesignScreen(
                 ) {
                     items(hostCandidates, key = { it.id }) { city ->
                         val isHost = redesign.hostCityId == city.id
+                        val isBlacklisted = uiState.civicRiotCrisisState.isCityBlacklisted(
+                            cityName = city.name,
+                            cityId = city.id,
+                            currentYear = uiState.currentYear
+                        )
                         FilterChip(
-                            selected = isHost,
+                            selected = isHost && !isBlacklisted,
+                            enabled = !isBlacklisted,
                             onClick = { viewModel.selectAllStarHostCity(city.id) },
                             label = {
                                 Text(
-                                    text = if (city.isInternational) "${city.name} (Global)" else city.name,
+                                    text = when {
+                                        isBlacklisted -> "${city.name} (Blacklisted)"
+                                        city.isInternational -> "${city.name} (Global)"
+                                        else -> city.name
+                                    },
                                     fontWeight = if (isHost) FontWeight.Bold else FontWeight.Normal
                                 )
                             },

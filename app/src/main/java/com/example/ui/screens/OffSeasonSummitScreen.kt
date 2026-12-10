@@ -186,6 +186,58 @@ fun OffSeasonSummitScreen(
                 }
             }
 
+            // Ceremonial Retirement Ready Banner (unlocked at seasonsCompleted >= 30)
+            if (uiState.endOfCareerState.canAnnounceRetirement) {
+                item(key = "offseason_retirement_unlocked_banner") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_offseason_retirement_unlocked"),
+                        colors = CardDefaults.cardColors(containerColor = GoldPrimary.copy(alpha = 0.14f)),
+                        border = BorderStroke(1.5.dp, GoldPrimary.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "CAREER MILESTONE: ${uiState.endOfCareerState.seasonsCompleted} SEASONS COMPLETED",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = GoldPrimary
+                            )
+                            Text(
+                                text = "Ceremonial Retirement is unlocked. Select 1 of 3 Successors and receive your 0–1000 Legacy Score Plaque.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Button(
+                                onClick = { viewModel.announceRetirement() },
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = Color.Black),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_offseason_announce_retirement")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WorkspacePremium,
+                                    contentDescription = "Announce Retirement",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Announce Retirement",
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Tank-a-Thon Frenzy Event Card (if generational prospect spawned & unresolved outside lottery panel)
             session.tankAThonEvent?.let { frenzy ->
                 if (!frenzy.isResolved && currentStep != OffSeasonStep.DRAFT_LOTTERY) {
@@ -469,6 +521,9 @@ fun OffSeasonSummitScreen(
                             sponsorContracts = uiState.leagueSponsors.allActiveContracts(),
                             playoffSystemState = uiState.playoffSystemState,
                             retaliationCrisisState = uiState.retaliationCrisisState,
+                            civicRiotCrisisState = uiState.civicRiotCrisisState,
+                            extendedNettingCrisisState = uiState.extendedNettingCrisisState,
+                            currentYear = uiState.currentYear,
                             sponsorRulesBlockedUntilYear = if (uiState.prDamageControlState.isSponsorRulePassingBlocked(uiState.currentYear)) {
                                 uiState.prDamageControlState.sponsorRulesBlockedUntilYear
                             } else 0,
@@ -478,6 +533,8 @@ fun OffSeasonSummitScreen(
                             onToggleAsymmetricRules = { enabled -> viewModel.toggleAsymmetricConferenceRules(enabled) },
                             onSelectHostBid = { bidId -> viewModel.selectSuperBowlHostBid(bidId) },
                             onResolveRetaliationChoice = { choice -> viewModel.resolveRetaliationCrisisChoice(choice) },
+                            onResolveCivicRiotChoice = { choice -> viewModel.resolveCivicRiotCrisisChoice(choice) },
+                            onResolveExtendedNettingChoice = { choice -> viewModel.resolveExtendedNettingCrisisChoice(choice) },
                             onOpenFullCommittee = { viewModel.openRuleCommitteeScreen(true) },
                             onProceedNext = { viewModel.setOffSeasonStep(OffSeasonStep.SUMMARY) }
                         )
@@ -2822,6 +2879,9 @@ private fun OffSeasonSponsorRulesCommitteePanel(
     sponsorContracts: List<LeagueSponsorContract>,
     playoffSystemState: PlayoffSystemState,
     retaliationCrisisState: RetaliationCrisisState = RetaliationCrisisState(),
+    civicRiotCrisisState: CivicRiotCrisisState = CivicRiotCrisisState(),
+    extendedNettingCrisisState: ExtendedNettingCrisisState = ExtendedNettingCrisisState(),
+    currentYear: Int = 2026,
     sponsorRulesBlockedUntilYear: Int = 0,
     isReviewMode: Boolean,
     onVoteRule: (ruleId: String, approve: Boolean) -> Unit,
@@ -2829,6 +2889,8 @@ private fun OffSeasonSponsorRulesCommitteePanel(
     onToggleAsymmetricRules: (Boolean) -> Unit,
     onSelectHostBid: (String) -> Unit,
     onResolveRetaliationChoice: (RetaliationCrisisChoiceId) -> Unit = {},
+    onResolveCivicRiotChoice: (CivicRiotCrisisChoiceId) -> Unit = {},
+    onResolveExtendedNettingChoice: (ExtendedNettingCrisisChoiceId) -> Unit = {},
     onOpenFullCommittee: () -> Unit,
     onProceedNext: () -> Unit
 ) {
@@ -3078,6 +3140,120 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                 }
             }
 
+            val civicRiotStage3 = civicRiotCrisisState.activeCrisis?.takeIf { it.stage == 3 }
+            if (civicRiotStage3 != null && !isReviewMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, CyanAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("panel_offseason_civic_riot_mandate")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "ACT 3 • OFFSEASON FINALS SECURITY & FAN-ZONE MANDATE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = CyanAccent
+                        )
+                        Text(
+                            text = "Championship Civic Riots (${civicRiotStage3.riotCity})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(
+                            onClick = { onResolveCivicRiotChoice(CivicRiotCrisisChoiceId.ACT3_STRICT_SECURITY_MANDATE) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_offseason_civic_riot_mandate")
+                        ) {
+                            Text(
+                                text = CivicRiotCrisisChoiceId.ACT3_STRICT_SECURITY_MANDATE.title,
+                                color = Color.Black,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onResolveCivicRiotChoice(CivicRiotCrisisChoiceId.ACT3_LOCAL_MUNICIPALITIES) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_offseason_civic_riot_local")
+                        ) {
+                            Text(
+                                text = CivicRiotCrisisChoiceId.ACT3_LOCAL_MUNICIPALITIES.title,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            val extendedNettingStage3 = extendedNettingCrisisState.activeCrisis?.takeIf { it.stage == 3 }
+            if (extendedNettingStage3 != null && !isReviewMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, CyanAccent.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("panel_offseason_extended_netting_standards")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "ACT 3 • OFFSEASON STADIUM SAFETY STANDARDS",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = CyanAccent
+                        )
+                        Text(
+                            text = "Spectator Safety & Protective Netting (${extendedNettingStage3.hazardText})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(
+                            onClick = { onResolveExtendedNettingChoice(ExtendedNettingCrisisChoiceId.ACT3_MANDATORY_INVISIBLE_MESH) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_offseason_extended_netting_mandatory")
+                        ) {
+                            Text(
+                                text = ExtendedNettingCrisisChoiceId.ACT3_MANDATORY_INVISIBLE_MESH.title,
+                                color = Color.Black,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onResolveExtendedNettingChoice(ExtendedNettingCrisisChoiceId.ACT3_LIABILITY_WAIVERS_WARNINGS) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("btn_offseason_extended_netting_waivers")
+                        ) {
+                            Text(
+                                text = ExtendedNettingCrisisChoiceId.ACT3_LIABILITY_WAIVERS_WARNINGS.title,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             if (!isReviewMode) {
                 com.example.ui.components.PlayoffFormatCommitteeCard(
                     playoffSystemState = playoffSystemState,
@@ -3085,9 +3261,19 @@ private fun OffSeasonSponsorRulesCommitteePanel(
                     onToggleAsymmetricRules = onToggleAsymmetricRules
                 )
                 if (playoffSystemState.seriesFormat == PlayoffSeriesFormat.SINGLE_ELIMINATION_SUPER_BOWL) {
+                    val activeBlacklistLabels = remember(civicRiotCrisisState, currentYear) {
+                        civicRiotCrisisState.blacklistedHostCitiesUntilYear
+                            .filterValues { currentYear < it }
+                            .keys
+                            .map { it.replaceFirstChar { ch -> ch.uppercase() } }
+                            .distinct()
+                    }
                     com.example.ui.components.SuperBowlHostSelectionCard(
                         playoffSystemState = playoffSystemState,
-                        onSelectBid = onSelectHostBid
+                        onSelectBid = onSelectHostBid,
+                        blacklistedCitiesSummary = activeBlacklistLabels,
+                        boycottThreatActive = civicRiotCrisisState.isHostBiddingBoycottActive,
+                        threatenedCities = civicRiotCrisisState.threatenedHostCities
                     )
                 }
             }

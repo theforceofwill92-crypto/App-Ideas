@@ -63,6 +63,9 @@ fun DraftScoutingScreen(
             else -> base.sortedBy { it.consensusRank }
         }
     }
+    val franchiseNicknameMap = remember(uiState.franchises) {
+        uiState.franchises.associate { it.id to it.nickname }
+    }
 
     Scaffold(
         modifier = modifier
@@ -175,7 +178,7 @@ fun DraftScoutingScreen(
                         }
 
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(uiState.franchises) { franchise ->
+                            items(uiState.franchises, key = { it.id }) { franchise ->
                                 val selected = franchise.id == managed?.id
                                 FilterChip(
                                     selected = selected,
@@ -249,7 +252,7 @@ fun DraftScoutingScreen(
 
                         // Position & Sort Controls
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(positions) { pos ->
+                            items(positions, key = { it }) { pos ->
                                 FilterChip(
                                     selected = selectedPosFilter == pos,
                                     onClick = { selectedPosFilter = pos },
@@ -297,7 +300,7 @@ fun DraftScoutingScreen(
                     prospect = prospect,
                     managedNickname = managed?.nickname ?: "Franchise",
                     draftedTeamName = prospect.draftedByFranchiseId?.let { id ->
-                        uiState.franchises.find { it.id == id }?.nickname
+                        franchiseNicknameMap[id]
                     },
                     onPickProspect = {
                         val res = viewModel.pickProspectForManagedFranchise(prospect.id)

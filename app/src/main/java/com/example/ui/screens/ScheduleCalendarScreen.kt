@@ -329,7 +329,7 @@ fun ScheduleCalendarEditorContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(ScheduleCalendarEngine.ALLOWED_SEASON_LENGTHS) { weeksOption ->
+                    items(ScheduleCalendarEngine.ALLOWED_SEASON_LENGTHS, key = { "len_$it" }) { weeksOption ->
                         val selected = selectedSeasonWeeksCandidate == weeksOption
                         FilterChip(
                             selected = selected,
@@ -409,7 +409,7 @@ fun ScheduleCalendarEditorContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                items((1..plan.regularSeasonWeeks).toList()) { wk ->
+                items((1..plan.regularSeasonWeeks).toList(), key = { "wk_$it" }) { wk ->
                     val weekSlots = plan.slotsForWeek(wk)
                     val hasHol = weekSlots.any { it.isHolidayGame }
                     val hasIntl = weekSlots.any { it.isInternationalGame }
@@ -467,6 +467,7 @@ fun ScheduleCalendarEditorContent(
         }
 
         // 4. Filtered Slots List
+        val franchisesById = remember(franchises) { franchises.associateBy { it.id } }
         val displayedSlots = remember(plan, filterMode, selectedWeek) {
             when (filterMode) {
                 1 -> plan.slots.filter { it.isHolidayGame }.ifEmpty { plan.slotsForWeek(selectedWeek) }
@@ -476,8 +477,8 @@ fun ScheduleCalendarEditorContent(
         }
 
         displayedSlots.forEach { slot ->
-            val home = franchises.find { it.id == slot.homeTeamId }
-            val away = franchises.find { it.id == slot.awayTeamId }
+            val home = franchisesById[slot.homeTeamId]
+            val away = franchisesById[slot.awayTeamId]
             if (home != null && away != null) {
                 Card(
                     modifier = Modifier
@@ -777,8 +778,11 @@ fun ScheduleCalendarEditorContent(
                         text = "Select opponent to rotate into slot (automatically balances intra-week pairings):",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    val swappableFranchises = remember(franchises, slot.homeTeamId, slot.awayTeamId) {
+                        franchises.filter { it.id != slot.homeTeamId && it.id != slot.awayTeamId }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(franchises.filter { it.id != slot.homeTeamId && it.id != slot.awayTeamId }) { candidate ->
+                        items(swappableFranchises, key = { it.id }) { candidate ->
                             AssistChip(
                                 onClick = {
                                     viewModel.swapUpcomingMatchTeam(slot.id, replaceHome, candidate.id)
@@ -791,8 +795,11 @@ fun ScheduleCalendarEditorContent(
                     }
                     HorizontalDivider()
                     Text("Or move this matchup to another Week:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    val availableWeeks = remember(plan.regularSeasonWeeks, slot.week) {
+                        (1..plan.regularSeasonWeeks).filter { it != slot.week }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items((1..plan.regularSeasonWeeks).filter { it != slot.week }) { wk ->
+                        items(availableWeeks, key = { "move_wk_$it" }) { wk ->
                             FilterChip(
                                 selected = targetWeek == wk,
                                 onClick = { targetWeek = wk },
@@ -831,7 +838,7 @@ fun ScheduleCalendarEditorContent(
                     modifier = Modifier.heightIn(max = 300.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(HolidayTentpole.values()) { tentpole ->
+                    items(HolidayTentpole.values(), key = { it.name }) { tentpole ->
                         val isSelected = slot.holidayTentpole == tentpole
                         Surface(
                             color = if (isSelected) GoldPrimary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
@@ -900,7 +907,7 @@ fun ScheduleCalendarEditorContent(
                             }
                         }
                     }
-                    items(InternationalVenueCatalog.allVenues) { venue ->
+                    items(InternationalVenueCatalog.allVenues, key = { it.id }) { venue ->
                         val isSelected = slot.internationalVenueId == venue.id
                         Surface(
                             color = if (isSelected) EmeraldAccent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,

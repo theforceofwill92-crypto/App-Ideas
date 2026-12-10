@@ -28,7 +28,8 @@ object LeagueSimulationEngine {
         ticketConcessionCapActive: Boolean = false,
         broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
         tvPayoutDeductionMillions: Double = 0.0,
-        merchRevenueBoostPct: Int = 0
+        merchRevenueBoostPct: Int = 0,
+        luxuryBoxRevenueMultiplier: Double = 1.0
     ): WeeklyRevenueBreakdown {
         val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
         val exclusivityMultiplier = if (activeBroadcast.hasExclusivity) {
@@ -46,7 +47,7 @@ object LeagueSimulationEngine {
         val merchLiftScale = 1.0 + (merchRevenueBoostPct.coerceAtLeast(0) / 100.0)
         val weeklyLeagueSponsorsRevenue = (leagueSponsors.totalAnnualPayoutMillions.coerceAtLeast(0L).toDouble() * merchLiftScale) / 16.0
         val weeklySponsorRevenue = (franchises.sumOf {
-            (it.localSponsorRevenueMillions + (it.facilities.annualSuitePremiumMillions * stadiumCapMult)) *
+            (it.localSponsorRevenueMillions + (it.facilities.annualSuitePremiumMillions * stadiumCapMult * luxuryBoxRevenueMultiplier.coerceAtLeast(0.0))) *
                 it.marketRevenueMultiplier *
                 FanLoyaltyEngine.sponsorLoyaltyMultiplier(it.fanLoyalty)
         } / 16.0) + weeklyNamingRightsRevenue + weeklyLeagueSponsorsRevenue
@@ -145,7 +146,8 @@ object LeagueSimulationEngine {
         ticketConcessionCapActive: Boolean = false,
         broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
         merchRevenueBoostPct: Int = 0,
-        rsnRevenueAdjustmentMillions: Long = 0L
+        rsnRevenueAdjustmentMillions: Long = 0L,
+        luxuryBoxRevenueMultiplier: Double = 1.0
     ): AnnualRevenueAndCapProjection {
         val teamCount = franchises.size.coerceAtLeast(1)
         val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
@@ -157,7 +159,8 @@ object LeagueSimulationEngine {
                 activeBroadcast = activeBroadcast,
                 totalTeams = teamCount,
                 ticketConcessionCapActive = ticketConcessionCapActive,
-                merchBoostPct = merchRevenueBoostPct
+                merchBoostPct = merchRevenueBoostPct,
+                luxuryBoxRevenueMultiplier = luxuryBoxRevenueMultiplier
             ).totalRevenueMillions
         }.roundToLong()
         val annualLeagueRevenue = (totalFranchiseAnnualRevenue +
@@ -312,9 +315,16 @@ object LeagueSimulationEngine {
         unionAgreement: LaborUnionAgreement,
         rivalryTicketBonusMillions: Double,
         facilityValuationGainMillions: Long,
-        playoffTvMultiplier: Double = 1.0
+        playoffTvMultiplier: Double = 1.0,
+        finalsSecurityMandateActive: Boolean = false
     ): WeeklyRevenueBreakdown {
-        val playoffRivalryCut = (rivalryTicketBonusMillions * 0.25).roundToLong()
+        val concessionMultiplier = if (finalsSecurityMandateActive) {
+            ChampionshipCivicRiotsEngine.STRICT_CROWD_PLAYOFF_GATE_MULTIPLIER
+        } else {
+            1.0
+        }
+        val rawPlayoffGateShare = rivalryTicketBonusMillions * 0.25 * concessionMultiplier
+        val playoffRivalryCut = rawPlayoffGateShare.roundToLong()
         val exclusivityMultiplier = if (activeBroadcast.hasExclusivity) {
             1.0
         } else {
@@ -355,7 +365,7 @@ object LeagueSimulationEngine {
             weeklySponsorRevenueMillions = sponsorShare,
             weeklyNamingRightsRevenueMillions = namingRightsShare,
             loyaltyGateShareMillions = 0.0,
-            rivalryGateShareMillions = rivalryTicketBonusMillions * 0.25,
+            rivalryGateShareMillions = rawPlayoffGateShare,
             luxuryTaxCollectedMillions = 0L,
             allStarShowcaseRevenueMillions = 0L,
             strikeRevenuePenaltyMillions = 0.0,
@@ -479,16 +489,20 @@ object LeagueSimulationEngine {
 
         val tempoBonus = (if (isShotClockEnacted) 10 else -8) + (if (isFreedomOfMovementEnacted) 5 else -3)
         val adjustedBaseScore = (baseScore + tempoBonus).coerceAtLeast(sport.baseScoreScale / 2)
-        val bigMarkets = listOf("New York", "Los Angeles", "London", "Tokyo", "Chicago")
+        val bigMarkets = setOf("New York", "Los Angeles", "London", "Tokyo", "Chicago")
         val lengthScale = ruleBook.gameLength.scoreScaleMultiplier
         val commScoreDelta = if (committeeModifiers.sportType == sport) committeeModifiers.scoringDeltaPerTeam else 0.0
         val commVariance = if (committeeModifiers.sportType == sport) committeeModifiers.varianceDelta else 0
         val commUnderdogBoost = if (committeeModifiers.sportType == sport) committeeModifiers.underdogBoost else 0
         val commClutchSwing = if (committeeModifiers.sportType == sport) committeeModifiers.closeGameSwingPct else 0
+        val franchiseIndexById = HashMap<String, Int>(updatedFranchises.size * 2)
+        updatedFranchises.forEachIndexed { idx, f -> franchiseIndexById[f.id] = idx }
 
         return matchesToPlay.map { match ->
-            val home = updatedFranchises.find { it.id == match.homeTeamId } ?: return@map match
-            val away = updatedFranchises.find { it.id == match.awayTeamId } ?: return@map match
+            val homeIndex = franchiseIndexById[match.homeTeamId] ?: return@map match
+            val awayIndex = franchiseIndexById[match.awayTeamId] ?: return@map match
+            val home = updatedFranchises[homeIndex]
+            val away = updatedFranchises[awayIndex]
 
             val homeBigMarketBonus = if (!isSalaryCapEnacted && home.cityName in bigMarkets) +10 else if (!isSalaryCapEnacted) -4 else 0
             val awayBigMarketBonus = if (!isSalaryCapEnacted && away.cityName in bigMarkets) +10 else if (!isSalaryCapEnacted) -4 else 0
@@ -628,27 +642,22 @@ object LeagueSimulationEngine {
             }
 
             val homeWon = homeScore > awayScore
-            val homeIndex = updatedFranchises.indexOfFirst { it.id == home.id }
-            val awayIndex = updatedFranchises.indexOfFirst { it.id == away.id }
-
-            if (homeIndex != -1 && awayIndex != -1) {
-                val specialEventMorale = (if (match.isHolidayMarquee) 2 else 0) + (if (match.isInternationalShowcase) 2 else 0)
-                val moraleBonus = (if ((clutchTriggered || shootoutDecided) && committeeModifiers.totalFanAppealDelta >= 8) 1 else 0) + specialEventMorale
-                updatedFranchises[homeIndex] = home.copy(
-                    wins = home.wins + if (homeWon) 1 else 0,
-                    losses = home.losses + if (!homeWon) 1 else 0,
-                    pointsFor = home.pointsFor + homeScore,
-                    pointsAgainst = home.pointsAgainst + awayScore,
-                    fanMorale = (home.fanMorale + (if (homeWon) 2 else -2) + moraleBonus).coerceIn(30, 99)
-                )
-                updatedFranchises[awayIndex] = away.copy(
-                    wins = away.wins + if (!homeWon) 1 else 0,
-                    losses = away.losses + if (homeWon) 1 else 0,
-                    pointsFor = away.pointsFor + awayScore,
-                    pointsAgainst = away.pointsAgainst + homeScore,
-                    fanMorale = (away.fanMorale + (if (!homeWon) 2 else -2) + moraleBonus).coerceIn(30, 99)
-                )
-            }
+            val specialEventMorale = (if (match.isHolidayMarquee) 2 else 0) + (if (match.isInternationalShowcase) 2 else 0)
+            val moraleBonus = (if ((clutchTriggered || shootoutDecided) && committeeModifiers.totalFanAppealDelta >= 8) 1 else 0) + specialEventMorale
+            updatedFranchises[homeIndex] = home.copy(
+                wins = home.wins + if (homeWon) 1 else 0,
+                losses = home.losses + if (!homeWon) 1 else 0,
+                pointsFor = home.pointsFor + homeScore,
+                pointsAgainst = home.pointsAgainst + awayScore,
+                fanMorale = (home.fanMorale + (if (homeWon) 2 else -2) + moraleBonus).coerceIn(30, 99)
+            )
+            updatedFranchises[awayIndex] = away.copy(
+                wins = away.wins + if (!homeWon) 1 else 0,
+                losses = away.losses + if (homeWon) 1 else 0,
+                pointsFor = away.pointsFor + awayScore,
+                pointsAgainst = away.pointsAgainst + homeScore,
+                fanMorale = (away.fanMorale + (if (!homeWon) 2 else -2) + moraleBonus).coerceIn(30, 99)
+            )
 
             val winnerName = if (homeWon) home.teamFullName else away.teamFullName
             val loserName = if (homeWon) away.teamFullName else home.teamFullName
@@ -745,10 +754,17 @@ object LeagueSimulationEngine {
             isPlayoffs = isPlayoffs
         )
 
+        val playerOvrById = HashMap<String, Int>(updatedFranchises.sumOf { it.roster.size } * 2)
+        for (franchise in updatedFranchises) {
+            for (player in franchise.roster) {
+                playerOvrById[player.id] = player.overallRating
+            }
+        }
+
         weekStats.forEach { line ->
             val wonHonor = if (potw != null && potw.playerId == line.playerId) 1 else 0
             val existingSeason = seasonMap[line.playerId]
-            val rosterOvr = updatedFranchises.flatMap { it.roster }.find { it.id == line.playerId }?.overallRating ?: 80
+            val rosterOvr = playerOvrById[line.playerId] ?: 80
 
             seasonMap[line.playerId] = if (existingSeason != null) {
                 existingSeason.copy(

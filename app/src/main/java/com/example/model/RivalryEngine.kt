@@ -174,6 +174,15 @@ object RivalryEngine {
         GeoCorridor("Singapore", "Manila", 30, "South China Sea Showdown")
     )
 
+    private val corridorByCityPair: Map<Pair<String, String>, GeoCorridor> = buildMap {
+        for (c in geographicalCorridors) {
+            val a = c.cityA.lowercase()
+            val b = c.cityB.lowercase()
+            put(a to b, c)
+            put(b to a, c)
+        }
+    }
+
     fun canonicalRivalryId(team1Id: String, team2Id: String): String {
         return if (team1Id <= team2Id) "riv_${team1Id}_${team2Id}" else "riv_${team2Id}_${team1Id}"
     }
@@ -189,10 +198,7 @@ object RivalryEngine {
         teamB: Franchise,
         cities: List<MarketCity>
     ): Pair<Int, String?> {
-        val corridor = geographicalCorridors.find {
-            (it.cityA.equals(teamA.cityName, ignoreCase = true) && it.cityB.equals(teamB.cityName, ignoreCase = true)) ||
-                (it.cityB.equals(teamA.cityName, ignoreCase = true) && it.cityA.equals(teamB.cityName, ignoreCase = true))
-        }
+        val corridor = corridorByCityPair[teamA.cityName.lowercase() to teamB.cityName.lowercase()]
         if (corridor != null) {
             return corridor.points to corridor.derbyTitle
         }
@@ -338,11 +344,18 @@ object RivalryEngine {
         cities: List<MarketCity>,
         isPlayoffs: Boolean = false
     ): List<GameMatch> {
+        val franchisesById = franchises.associateBy { it.id }
+        val rivalriesById = rivalries.associateBy { it.id }
         return matches.map { match ->
-            val home = franchises.find { it.id == match.homeTeamId }
-            val away = franchises.find { it.id == match.awayTeamId }
+            val home = franchisesById[match.homeTeamId]
+            val away = franchisesById[match.awayTeamId]
             if (home == null || away == null) return@map match
-            val impact = evaluateMatchupImpact(home, away, rivalries, cities, isPlayoffs)
+            val existingRivalry = rivalriesById[canonicalRivalryId(home.id, away.id)]
+            val impact = if (existingRivalry != null && !existingRivalry.isActiveRivalry) {
+                MatchupRivalryImpact(existingRivalry, false, 1.0, 1.0, if (isPlayoffs) 4 else 2, if (isPlayoffs) -3 else -2, 0, 0.0)
+            } else {
+                evaluateMatchupImpact(home, away, rivalries, cities, isPlayoffs)
+            }
             if (impact.isActiveRivalry && impact.rivalry != null) {
                 match.copy(
                     rivalryId = impact.rivalry.id,
@@ -374,6 +387,7 @@ object RivalryEngine {
         seasonYear: Int,
         isPlayoffs: Boolean
     ): RivalryWeekProcessingResult {
+        val franchisesById = franchises.associateBy { it.id }
         val rivalryMap = currentRivalries.associateBy { it.id }.toMutableMap()
         val headlines = mutableListOf<String>()
         val ticketBonusByTeam = mutableMapOf<String, Double>()
@@ -388,8 +402,8 @@ object RivalryEngine {
         }
 
         playedMatches.filter { it.isPlayed }.forEach { match ->
-            val home = franchises.find { it.id == match.homeTeamId } ?: return@forEach
-            val away = franchises.find { it.id == match.awayTeamId } ?: return@forEach
+            val home = franchisesById[match.homeTeamId] ?: return@forEach
+            val away = franchisesById[match.awayTeamId] ?: return@forEach
 
             val (orderedA, orderedB) = if (home.id <= away.id) home to away else away to home
             val rid = canonicalRivalryId(orderedA.id, orderedB.id)

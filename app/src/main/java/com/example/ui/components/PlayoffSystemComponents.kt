@@ -206,7 +206,10 @@ fun PlayoffFormatCommitteeCard(
 fun SuperBowlHostSelectionCard(
     playoffSystemState: PlayoffSystemState,
     onSelectBid: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    blacklistedCitiesSummary: List<String> = emptyList(),
+    boycottThreatActive: Boolean = false,
+    threatenedCities: List<String> = emptyList()
 ) {
     val bids = playoffSystemState.hostCityBids
     if (bids.isEmpty()) return
@@ -250,6 +253,36 @@ fun SuperBowlHostSelectionCard(
                     tint = EmeraldAccent,
                     modifier = Modifier.size(22.dp)
                 )
+            }
+
+            if (boycottThreatActive && threatenedCities.isNotEmpty()) {
+                Surface(
+                    color = AmberWarning.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Host Boycott Threat: ${threatenedCities.joinToString(", ")} demand championship security resolution.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberWarning,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+            } else if (blacklistedCitiesSummary.isNotEmpty()) {
+                Surface(
+                    color = CrimsonAlert.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "10-Year Host Blacklist Active: ${blacklistedCitiesSummary.joinToString(", ")} excluded from bidding.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CrimsonAlert,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
             }
 
             Text(

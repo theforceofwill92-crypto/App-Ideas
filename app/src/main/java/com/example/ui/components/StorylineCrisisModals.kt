@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.*
@@ -11,10 +12,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.model.ActiveCivicRiotCrisis
+import com.example.model.ActiveExtendedNettingCrisis
 import com.example.model.ActiveRetaliationCrisis
+import com.example.model.ChampionshipCivicRiotsEngine
+import com.example.model.CivicRiotCrisisChoiceId
 import com.example.model.EndorsementCrisisEngine
 import com.example.model.EndorsementCrisisPath
 import com.example.model.EndorsementCrisisState
+import com.example.model.ExtendedNettingCrisisChoiceId
+import com.example.model.ExtendedNettingCrisisEngine
 import com.example.model.RetaliationCrisisChoiceId
 import com.example.model.RetaliationCrisisEngine
 import com.example.model.RsnCrisisPath
@@ -438,4 +445,285 @@ fun RetaliationPowderKegModal(
         }
     }
 }
+
+@Composable
+fun ChampionshipCivicRiotsModal(
+    crisis: ActiveCivicRiotCrisis,
+    cashReservesMillions: Long,
+    onSelectChoice: (CivicRiotCrisisChoiceId) -> Unit
+) {
+    val activeStage = crisis.stage
+    val accent = when (activeStage) {
+        1 -> CrimsonAlert
+        2 -> AmberWarning
+        else -> CyanAccent
+    }
+    val stageBadge = when (activeStage) {
+        1 -> "DOWNTOWN MAYHEM"
+        2 -> "MAYOR'S \$${crisis.mayorBillMillions}M DEMAND & BOYCOTT"
+        else -> "OFFSEASON FINALS SECURITY"
+    }
+    val headlineTitle = when (activeStage) {
+        1 -> "Downtown Mayhem After the Final Whistle"
+        2 -> "Mayor's Reimbursement Demand & Host-City Boycott"
+        else -> "Offseason Finals Security & Fan-Zone Mandate"
+    }
+    val threatenedLabel = if (crisis.threatenedHostCities.isNotEmpty()) {
+        crisis.threatenedHostCities.joinToString(", ")
+    } else {
+        "3 prospective host cities"
+    }
+    val narrativeBody = when (activeStage) {
+        1 -> "Hours after the trophy presentation (${crisis.finalsSummaryLabel.ifBlank { "Championship Finale" }}), tens of thousands of fans flooded downtown ${crisis.riotCity}, overturning police cruisers, smashing storefronts, and clashing with riot police on live international news (League Cash: \$${cashReservesMillions}M)."
+        2 -> "One week later, the Mayor of ${crisis.riotCity} sent the league a \$${crisis.mayorBillMillions}M bill for emergency overtime and property damage, while 3 prospective host cities ($threatenedLabel) threaten to withdraw their bids for future Neutral-Site Championships and All-Star Weekends."
+        else -> "Before the Season ${crisis.triggerYear + 1} opener, pass permanent postseason crowd-control rules following the ${crisis.riotCity} Championship Civic Riots (League Cash: \$${cashReservesMillions}M)."
+    }
+
+    CrisisDirectorBottomSheetFrame(
+        accent = accent,
+        modalTestTag = "civic_riot_crisis_modal"
+    ) {
+        CrisisActProgressHeader(
+            codeLabel = "CASE CR",
+            stageNumber = activeStage,
+            stageBadge = stageBadge,
+            title = headlineTitle,
+            icon = Icons.Default.LiveTv,
+            accent = accent
+        )
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val hostOrigin = if (crisis.isNeutralSiteHostCity) "Neutral-Site Host" else "Runner-Up Home City"
+                val dramaBadge = if (crisis.isGame7OrUpset) " • Game 7 / Upset Fallout" else ""
+                Text(
+                    text = "Flashpoint: ${crisis.riotCity} ($hostOrigin)$dramaBadge",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = GoldPrimary
+                )
+                Text(
+                    text = narrativeBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+        when (activeStage) {
+            1 -> {
+                CrisisChoiceActionCard(
+                    title = CivicRiotCrisisChoiceId.ACT1_PLEDGE_10M_RELIEF.title,
+                    effectSummary = CivicRiotCrisisChoiceId.ACT1_PLEDGE_10M_RELIEF.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_civic_riot_act1_pledge",
+                    onClick = { onSelectChoice(CivicRiotCrisisChoiceId.ACT1_PLEDGE_10M_RELIEF) }
+                )
+                CrisisChoiceActionCard(
+                    title = CivicRiotCrisisChoiceId.ACT1_DENY_LIABILITY.title,
+                    effectSummary = CivicRiotCrisisChoiceId.ACT1_DENY_LIABILITY.effectSummary,
+                    accent = CrimsonAlert,
+                    isPrimary = false,
+                    testTag = "btn_civic_riot_act1_deny",
+                    onClick = { onSelectChoice(CivicRiotCrisisChoiceId.ACT1_DENY_LIABILITY) }
+                )
+            }
+
+            2 -> {
+                CrisisChoiceActionCard(
+                    title = CivicRiotCrisisChoiceId.ACT2_COVER_SECURITY_COSTS.title,
+                    effectSummary = CivicRiotCrisisChoiceId.ACT2_COVER_SECURITY_COSTS.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_civic_riot_act2_cover",
+                    onClick = { onSelectChoice(CivicRiotCrisisChoiceId.ACT2_COVER_SECURITY_COSTS) }
+                )
+                CrisisChoiceActionCard(
+                    title = CivicRiotCrisisChoiceId.ACT2_REFUSE_AND_BLACKLIST.title,
+                    effectSummary = CivicRiotCrisisChoiceId.ACT2_REFUSE_AND_BLACKLIST.effectSummary,
+                    accent = CrimsonAlert,
+                    isPrimary = false,
+                    testTag = "btn_civic_riot_act2_blacklist",
+                    onClick = { onSelectChoice(CivicRiotCrisisChoiceId.ACT2_REFUSE_AND_BLACKLIST) }
+                )
+            }
+
+            else -> {
+                CrisisChoiceActionCard(
+                    title = CivicRiotCrisisChoiceId.ACT3_STRICT_SECURITY_MANDATE.title,
+                    effectSummary = CivicRiotCrisisChoiceId.ACT3_STRICT_SECURITY_MANDATE.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_civic_riot_act3_mandate",
+                    onClick = { onSelectChoice(CivicRiotCrisisChoiceId.ACT3_STRICT_SECURITY_MANDATE) }
+                )
+                CrisisChoiceActionCard(
+                    title = CivicRiotCrisisChoiceId.ACT3_LOCAL_MUNICIPALITIES.title,
+                    effectSummary = CivicRiotCrisisChoiceId.ACT3_LOCAL_MUNICIPALITIES.effectSummary,
+                    accent = AmberWarning,
+                    isPrimary = false,
+                    testTag = "btn_civic_riot_act3_local",
+                    onClick = { onSelectChoice(CivicRiotCrisisChoiceId.ACT3_LOCAL_MUNICIPALITIES) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ExtendedStadiumNettingModal(
+    crisis: ActiveExtendedNettingCrisis,
+    cashReservesMillions: Long,
+    onSelectChoice: (ExtendedNettingCrisisChoiceId) -> Unit
+) {
+    val activeStage = crisis.stage.coerceIn(1, 3)
+    val accent = when (activeStage) {
+        1 -> CrimsonAlert
+        2 -> AmberWarning
+        else -> CyanAccent
+    }
+    val stageBadge = when (activeStage) {
+        1 -> if (crisis.isRepeatScandal) "REPEAT SAFETY SCANDAL" else "LIVE BROADCAST INCIDENT"
+        2 -> "SUITE & OWNER PUSHBACK"
+        else -> "OFFSEASON SAFETY STANDARDS"
+    }
+    val headlineTitle = when (activeStage) {
+        1 -> "Viral Broadcast Scare & Player Plea"
+        2 -> "The Season-Ticket & Owner Pushback"
+        else -> "Offseason Stadium Safety Standards"
+    }
+    val narrativeBody = when (activeStage) {
+        1 -> crisis.incidentNarrative.ifBlank {
+            ExtendedNettingCrisisEngine.buildStage1IncidentNarrative(
+                sportType = crisis.sportType,
+                matchupTitle = crisis.broadcastMatchupTitle.ifBlank { "National Showcase" },
+                cityName = crisis.victimCityName.ifBlank { "Metro" },
+                networkName = crisis.broadcastNetworkName,
+                isRepeat = crisis.isRepeatScandal
+            )
+        }
+        2 -> "Two weeks after the ${crisis.hazardText} scare in ${crisis.victimCityName.ifBlank { "the host arena" }}, high-paying corporate suite and front-row season-ticket holders threaten to cancel renewals if sightlines are obstructed, while Small-Market owners balk at \$4M per stadium to retrofit arenas (League Cash: \$${cashReservesMillions}M)."
+        else -> "Before next season begins, decide whether to mandate permanent high-visibility protective netting across every league venue following the ${crisis.hazardText} incident (League Cash: \$${cashReservesMillions}M)."
+    }
+
+    CrisisDirectorBottomSheetFrame(
+        accent = accent,
+        modalTestTag = "extended_netting_crisis_modal"
+    ) {
+        CrisisActProgressHeader(
+            codeLabel = "CASE SN",
+            stageNumber = activeStage,
+            stageBadge = stageBadge,
+            title = headlineTitle,
+            icon = Icons.Default.HealthAndSafety,
+            accent = accent
+        )
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Hazard: ${crisis.hazardText.replaceFirstChar { it.uppercase() }} • ${crisis.broadcastNetworkName} (${crisis.victimTeamName.ifBlank { "League Showcase" }})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = GoldPrimary
+                )
+                Text(
+                    text = narrativeBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+        when (activeStage) {
+            1 -> {
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT1_SAFETY_ADVISORY_MEDICAL_FUND.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT1_SAFETY_ADVISORY_MEDICAL_FUND.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_netting_act1_medical_fund",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT1_SAFETY_ADVISORY_MEDICAL_FUND) }
+                )
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT1_UNAVOIDABLE_FRONT_ROW_RISK.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT1_UNAVOIDABLE_FRONT_ROW_RISK.effectSummary,
+                    accent = CrimsonAlert,
+                    isPrimary = false,
+                    testTag = "btn_netting_act1_front_row_risk",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT1_UNAVOIDABLE_FRONT_ROW_RISK) }
+                )
+            }
+
+            2 -> {
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT2_MANDATE_OWNERS_PAY.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT2_MANDATE_OWNERS_PAY.effectSummary,
+                    accent = AmberWarning,
+                    isPrimary = true,
+                    testTag = "btn_netting_act2_mandate_owners",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT2_MANDATE_OWNERS_PAY) }
+                )
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT2_SUBSIDIZE_FROM_RESERVES.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT2_SUBSIDIZE_FROM_RESERVES.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = false,
+                    testTag = "btn_netting_act2_subsidize",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT2_SUBSIDIZE_FROM_RESERVES) }
+                )
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT2_KEEP_NETTING_OPTIONAL.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT2_KEEP_NETTING_OPTIONAL.effectSummary,
+                    accent = CrimsonAlert,
+                    isPrimary = false,
+                    testTag = "btn_netting_act2_optional",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT2_KEEP_NETTING_OPTIONAL) }
+                )
+            }
+
+            else -> {
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT3_MANDATORY_INVISIBLE_MESH.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT3_MANDATORY_INVISIBLE_MESH.effectSummary,
+                    accent = EmeraldAccent,
+                    isPrimary = true,
+                    testTag = "btn_netting_act3_mandatory_mesh",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT3_MANDATORY_INVISIBLE_MESH) }
+                )
+                CrisisChoiceActionCard(
+                    title = ExtendedNettingCrisisChoiceId.ACT3_LIABILITY_WAIVERS_WARNINGS.title,
+                    effectSummary = ExtendedNettingCrisisChoiceId.ACT3_LIABILITY_WAIVERS_WARNINGS.effectSummary,
+                    accent = AmberWarning,
+                    isPrimary = false,
+                    testTag = "btn_netting_act3_waivers",
+                    onClick = { onSelectChoice(ExtendedNettingCrisisChoiceId.ACT3_LIABILITY_WAIVERS_WARNINGS) }
+                )
+            }
+        }
+    }
+}
+
+
 

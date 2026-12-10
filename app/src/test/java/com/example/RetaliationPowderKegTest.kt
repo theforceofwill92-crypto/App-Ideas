@@ -54,12 +54,12 @@ class RetaliationPowderKegTest {
 
         // Advance into Week 6 (Mid-season Weeks 5..14 window)
         repeat(5) {
-            if (vm.uiState.value.activeCrisis == null) {
+            if (vm.uiState.value.retaliationCrisisState.activeCrisis == null) {
                 advanceWeekClearingUnrelatedModals(vm)
             }
         }
 
-        if (vm.uiState.value.activeCrisis == null) {
+        if (vm.uiState.value.retaliationCrisisState.activeCrisis == null) {
             val triggered = vm.triggerRetaliationPowderKegNow(forceTrigger = true)
             assertTrue(triggered.triggered)
         }
@@ -126,11 +126,11 @@ class RetaliationPowderKegTest {
         )
 
         repeat(5) {
-            if (vm.uiState.value.activeCrisis == null) {
+            if (vm.uiState.value.retaliationCrisisState.activeCrisis == null) {
                 advanceWeekClearingUnrelatedModals(vm)
             }
         }
-        if (vm.uiState.value.activeCrisis == null) {
+        if (vm.uiState.value.retaliationCrisisState.activeCrisis == null) {
             assertTrue(vm.triggerRetaliationPowderKegNow(forceTrigger = true).triggered)
         }
 
@@ -300,6 +300,25 @@ class RetaliationPowderKegTest {
                 it.arcType == arc.arcType && it.stageNumber == arc.currentStage
             }
             if (choice != null) vm.resolveCrisisDirectorChoice(choice)
+        }
+        vm.uiState.value.extendedNettingCrisisState.activeCrisis?.let { netCrisis ->
+            when (netCrisis.stage) {
+                1 -> vm.resolveExtendedNettingCrisisChoice(com.example.model.ExtendedNettingCrisisChoiceId.ACT1_SAFETY_ADVISORY_MEDICAL_FUND)
+                2 -> vm.resolveExtendedNettingCrisisChoice(com.example.model.ExtendedNettingCrisisChoiceId.ACT2_KEEP_NETTING_OPTIONAL)
+                else -> vm.resolveExtendedNettingCrisisChoice(com.example.model.ExtendedNettingCrisisChoiceId.ACT3_LIABILITY_WAIVERS_WARNINGS)
+            }
+        }
+        if (vm.uiState.value.receivershipState.activeTakeoverCrisis != null) {
+            vm.assumeLeagueReceivership()
+        }
+        if (vm.uiState.value.receivershipState.activeBlockbusterVeto != null) {
+            vm.resolveBlockbusterVeto(com.example.model.BlockbusterVetoChoice.APPROVE_TRADE)
+        }
+        if (vm.uiState.value.receivershipState.activeSaleAuction != null) {
+            vm.resolveFranchiseSaleAuction(com.example.model.FranchiseSaleBuyerType.entries.first())
+        }
+        if (vm.uiState.value.receivershipState.activeTribunal != null) {
+            vm.resolveOwnerNoConfidenceTribunal(com.example.model.TribunalResolutionChoice.SURVIVE_VOTE)
         }
         vm.advanceWeek()
     }

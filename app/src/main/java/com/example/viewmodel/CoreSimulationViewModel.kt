@@ -372,7 +372,8 @@ class CoreSimulationViewModel : ViewModel() {
             ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason,
             broadcastDeals = state.broadcastDeals,
             tvPayoutDeductionMillions = tvPayoutDeductionMillions,
-            merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct
+            merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct,
+            luxuryBoxRevenueMultiplier = ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(state.ruleBook)
         )
         val newCash = (state.cashReservesMillions + breakdown.netCashFlowMillions).coerceAtLeast(-500L)
         val newValuation = (state.leagueValuationMillions + breakdown.valuationDeltaMillions).coerceAtLeast(100L)
@@ -1339,6 +1340,7 @@ class CoreSimulationViewModel : ViewModel() {
                 endorsementCrisis = EndorsementCrisisEngine.evaluateOffseasonEntry(nextState.endorsementCrisis),
                 rsnCrisis = RsnCrisisEngine.evaluateOffseasonEntry(nextState.rsnCrisis),
                 retaliationCrisisState = RetaliationCrisisEngine.evaluateOffseasonEntry(nextState.retaliationCrisisState),
+                extendedNettingCrisisState = ExtendedNettingCrisisEngine.evaluateOffseasonEntry(nextState.extendedNettingCrisisState),
                 recentNews = (lotConflictHeadlines + listOfNotNull(tribunalHeadlineAfterLottery) + nextState.recentNews).take(20)
             )
         }
@@ -1420,11 +1422,12 @@ class CoreSimulationViewModel : ViewModel() {
             playoffSystemState = state.playoffSystemState
         )
 
+        val franchisesById = updatedFranchises.associateBy { it.id }
         val weekPlayerStats = mutableListOf<PlayerGameStatLine>()
         playedMatches.forEach { m ->
             if (m.isPlayed) {
-                val home = updatedFranchises.find { it.id == m.homeTeamId }
-                val away = updatedFranchises.find { it.id == m.awayTeamId }
+                val home = franchisesById[m.homeTeamId]
+                val away = franchisesById[m.awayTeamId]
                 if (home != null && away != null) {
                     val lines = m.boxScore?.toPlayerGameStatLines(home = home, away = away)
                         ?: RecordBookEngine.generateMatchPlayerStats(
@@ -1591,11 +1594,12 @@ class CoreSimulationViewModel : ViewModel() {
             }
         }
 
+        val occupiedCityIds = currentCitiesList.asSequence().filter { it.hasFranchise }.mapTo(HashSet()) { it.id }
         val existingPendingIds = state.pendingExpansionRequests.map { it.city.id }.toSet()
         val existingReviewedIds = state.reviewedExpansionRequests.map { it.city.id }.toSet()
         var updatedPendingRequests = ExpansionRequestEngine.recalculateImpacts(
             requests = state.pendingExpansionRequests.filter { req ->
-                currentCitiesList.none { it.id == req.city.id && it.hasFranchise }
+                req.city.id !in occupiedCityIds
             },
             franchises = postLoyaltyFranchises,
             activeBroadcast = state.activeBroadcast,
@@ -1668,12 +1672,13 @@ class CoreSimulationViewModel : ViewModel() {
             impactLogs = (listOf(newImpactLog) + state.ruleCommitteeState.impactLogs).take(24)
         )
 
+        val minorUpdatedById = minorWeekTick.updatedFranchises.associateBy { it.id }
         var resultState = state.copy(
             currentWeek = nextWeek,
             totalWeeks = ScheduleCalendarEngine.totalWeeksFor(regWeeks),
             seasonPhase = nextPhase,
             franchises = recordPostFranchises.map { rf ->
-                minorWeekTick.updatedFranchises.find { it.id == rf.id }?.copy(roster = rf.roster) ?: rf
+                minorUpdatedById[rf.id]?.copy(roster = rf.roster) ?: rf
             },
             minorLeagueState = minorWeekTick.minorState,
             cities = currentCitiesList,
@@ -1769,9 +1774,10 @@ class CoreSimulationViewModel : ViewModel() {
                 )
                 if (bracket != null) {
                     if (ensuredPlayoffSys.seriesFormat == PlayoffSeriesFormat.BEST_OF_7_SERIES) {
+                        val playoffFranchisesById = resultState.franchises.associateBy { it.id }
                         val matchups = bracket.first.mapNotNull { gm ->
-                            val h = resultState.franchises.find { it.id == gm.homeTeamId }
-                            val a = resultState.franchises.find { it.id == gm.awayTeamId }
+                            val h = playoffFranchisesById[gm.homeTeamId]
+                            val a = playoffFranchisesById[gm.awayTeamId]
                             if (h != null && a != null) h to a else null
                         }
                         val openingRoundName = bracket.first.firstOrNull()?.roundName ?: "Playoff Opening Round"
@@ -1974,8 +1980,11 @@ class CoreSimulationViewModel : ViewModel() {
                 )
             )
         }
+        val postRebuildFranchisesById = if (facilityTick.rebuiltStadiumTeamIds.isNotEmpty()) {
+            resultState.franchises.associateBy { it.id }
+        } else emptyMap()
         val postRebuildStadiumState = facilityTick.rebuiltStadiumTeamIds.fold(resultState.stadiumDealState) { acc, teamId ->
-            val rebuilt = resultState.franchises.find { it.id == teamId } ?: return@fold acc
+            val rebuilt = postRebuildFranchisesById[teamId] ?: return@fold acc
             StadiumDealEngine.enqueueNamingRightsOfferForFranchise(
                 currentState = acc,
                 franchise = rebuilt,
@@ -2435,8 +2444,10 @@ class CoreSimulationViewModel : ViewModel() {
             )
         }
         val midSeasonRetaliationTrigger = if (!rematchRetaliationOutcome.stage2Triggered &&
+            resultState.extendedNettingCrisisState.activeCrisis == null &&
             !updatedEndorsementCrisis.isModalActive &&
-            !updatedRsnCrisis.isModalActive
+            !updatedRsnCrisis.isModalActive &&
+            resultState.crisisDirectorState.activeArc == null
         ) {
             RetaliationCrisisEngine.evaluateMidSeasonTrigger(
                 state = rematchRetaliationOutcome.updatedState,
@@ -2470,6 +2481,42 @@ class CoreSimulationViewModel : ViewModel() {
             )
         }
 
+        val extendedNettingEval = if (resultState.extendedNettingCrisisState.activeCrisis != null ||
+            (midSeasonRetaliationTrigger.updatedState.activeCrisis == null &&
+                !rematchRetaliationOutcome.stage2Triggered &&
+                !midSeasonRetaliationTrigger.triggered &&
+                !updatedEndorsementCrisis.isModalActive &&
+                !updatedRsnCrisis.isModalActive &&
+                resultState.crisisDirectorState.activeArc == null &&
+                resultState.civicRiotCrisisState.activeCrisis == null)
+        ) {
+            ExtendedNettingCrisisEngine.evaluateRegularSeasonWeek(
+                state = resultState.extendedNettingCrisisState,
+                franchises = midSeasonRetaliationTrigger.updatedFranchises,
+                weekMatches = rematchRetaliationOutcome.updatedPlayedMatches,
+                activeBroadcast = resultState.activeBroadcast,
+                sportType = sport,
+                seasonYear = resultState.currentYear,
+                week = week
+            )
+        } else {
+            ExtendedNettingWeekEvaluation(updatedState = resultState.extendedNettingCrisisState)
+        }
+        extendedNettingEval.headline?.let { headline ->
+            scandalExtraHeadlines.add(0, headline)
+            val snackSuffix = if (extendedNettingEval.activatedStage2) "s2" else "s1"
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_extended_netting_${snackSuffix}_${resultState.currentYear}_w$week",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = headline,
+                    actionLabel = "Crisis",
+                    targetRoute = DashboardSnackbarRoute.CRISIS_COMMAND
+                )
+            )
+        }
+
         resultState = resultState.copy(
             franchises = midSeasonRetaliationTrigger.updatedFranchises,
             currentWeekMatches = rematchRetaliationOutcome.updatedPlayedMatches,
@@ -2485,6 +2532,7 @@ class CoreSimulationViewModel : ViewModel() {
             endorsementCrisis = updatedEndorsementCrisis,
             rsnCrisis = updatedRsnCrisis,
             retaliationCrisisState = midSeasonRetaliationTrigger.updatedState,
+            extendedNettingCrisisState = extendedNettingEval.updatedState,
             annualRandomEventState = annualEval.updatedAnnualState,
             prDamageControlState = nextPrControlState,
             internationalOperationsState = afterBorderOps,
@@ -3020,11 +3068,13 @@ class CoreSimulationViewModel : ViewModel() {
                 upd.updatedFranchises
             }
         }
+        val finalsCrowdMandateActive = state.ruleBook.isRuleEnacted(ChampionshipCivicRiotsEngine.STRICT_FINALS_CROWD_RULE_ID)
         val bestOf7GateOutcome = if (seriesModeActiveThisRound) {
             PlayoffSystemEngine.awardBestOf7HomeGates(
                 franchises = postFatigueFranchises,
                 playedMatches = playedCurrentRound,
-                seriesList = workingPlayoffSys.activeSeries
+                seriesList = workingPlayoffSys.activeSeries,
+                finalsSecurityMandateActive = finalsCrowdMandateActive
             )
         } else null
         val postGateFranchises = bestOf7GateOutcome?.updatedFranchises ?: postFatigueFranchises
@@ -3120,7 +3170,8 @@ class CoreSimulationViewModel : ViewModel() {
             playoffTvMultiplier = RealignmentPlayoffEngine.resolvePlayoffTvMultiplier(
                 playoffRules = state.ruleBook.playoffRules,
                 selectedPreset = state.realignmentPlayoffState.selectedPlayoffPreset
-            )
+            ),
+            finalsSecurityMandateActive = finalsCrowdMandateActive
         )
         val playoffRivalryCashCut = playoffRevenue.netCashFlowMillions
 
@@ -3364,7 +3415,8 @@ class CoreSimulationViewModel : ViewModel() {
                 ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason,
                 broadcastDeals = postCrashBroadcastDeals,
                 merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct,
-                rsnRevenueAdjustmentMillions = state.rsnCrisis.annualRevenueAdjustmentMillions
+                rsnRevenueAdjustmentMillions = state.rsnCrisis.annualRevenueAdjustmentMillions,
+                luxuryBoxRevenueMultiplier = ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(state.ruleBook)
             )
             val newHistory = LeagueValuationHistory(
                 year = state.currentYear,
@@ -3465,8 +3517,11 @@ class CoreSimulationViewModel : ViewModel() {
                 seasonYear = state.currentYear,
                 seasonRecordsByFranchiseId = finalsRecords
             )
+            val playoffRebuiltById = if (playoffFacilityTick.rebuiltStadiumTeamIds.isNotEmpty()) {
+                stadiumCheckRaw.updatedFranchises.associateBy { it.id }
+            } else emptyMap()
             val stadiumDealAfterRebuilds = playoffFacilityTick.rebuiltStadiumTeamIds.fold(stadiumCheckRaw.updatedStadiumDealState) { acc, teamId ->
-                val rebuilt = stadiumCheckRaw.updatedFranchises.find { it.id == teamId } ?: return@fold acc
+                val rebuilt = playoffRebuiltById[teamId] ?: return@fold acc
                 StadiumDealEngine.enqueueNamingRightsOfferForFranchise(
                     currentState = acc,
                     franchise = rebuilt,
@@ -3583,6 +3638,30 @@ class CoreSimulationViewModel : ViewModel() {
                 franchises = poLotteryConflictFranchises,
                 fallbackApproval = (state.ownerApprovalRating + poReceivershipTick.ownerApprovalDelta).coerceIn(5, 100)
             )
+            val civicRiotTrigger = ChampionshipCivicRiotsEngine.evaluatePostChampionshipTrigger(
+                state = state.civicRiotCrisisState,
+                champion = champion,
+                runnerUp = runnerUp,
+                finalsMatch = finalsMatch,
+                finalsSeries = finalsSeries,
+                playoffSystemState = workingPlayoffSys,
+                cities = state.cities,
+                seasonYear = state.currentYear
+            )
+            if (civicRiotTrigger.triggered) {
+                civicRiotTrigger.headline?.let { riotHeadline ->
+                    emitDashboardSnackbar(
+                        DashboardSnackbarEvent(
+                            id = "snack_civic_riots_${state.currentYear}",
+                            type = DashboardAlertType.CRISIS_ALERT,
+                            severity = DashboardAlertSeverity.CRITICAL,
+                            message = riotHeadline,
+                            actionLabel = "Crisis",
+                            targetRoute = DashboardSnackbarRoute.CRISIS_COMMAND
+                        )
+                    )
+                }
+            }
             val nextSeasonHostState = PlayoffSystemEngine.ensureHostBidsForSeason(
                 state = workingPlayoffSys.copy(
                     activeSeries = emptyList(),
@@ -3595,13 +3674,14 @@ class CoreSimulationViewModel : ViewModel() {
                 seasonYear = state.currentYear + 1,
                 cities = state.cities,
                 franchises = poLotteryConflictFranchises,
-                sportType = sport
+                sportType = sport,
+                blacklistedCities = civicRiotTrigger.updatedState.activeBlacklistedKeysForYear(state.currentYear + 1)
             )
             val completedWorldState = worldTransition?.updatedWorldState?.copy(
                 globalBroadcastRevenueMillions = globalBroadcastOutcome?.tvCashMillions ?: 0L,
                 lastWorldSummary = worldTransition.headline
             ) ?: state.worldChampionshipState
-            val poConflictNews = listOfNotNull(poTribunalHeadline, globalBroadcastOutcome?.headline, worldTransition?.headline) + poLotteryHeadlines + poReceivershipTick.headlines + poWinConflictHeadlines
+            val poConflictNews = listOfNotNull(civicRiotTrigger.headline, poTribunalHeadline, globalBroadcastOutcome?.headline, worldTransition?.headline) + poLotteryHeadlines + poReceivershipTick.headlines + poWinConflictHeadlines
             val preTrendState = state.copy(
                 currentWeek = nextWeek,
                 seasonPhase = SeasonPhase.OFF_SEASON,
@@ -3662,6 +3742,8 @@ class CoreSimulationViewModel : ViewModel() {
                 endorsementCrisis = offseasonEndorsement,
                 rsnCrisis = offseasonRsn,
                 retaliationCrisisState = RetaliationCrisisEngine.evaluateOffseasonEntry(state.retaliationCrisisState),
+                extendedNettingCrisisState = ExtendedNettingCrisisEngine.evaluateOffseasonEntry(state.extendedNettingCrisisState),
+                civicRiotCrisisState = civicRiotTrigger.updatedState,
                 tradedPickLedger = TradeEngine.buildTradedPickLedger(
                     franchises = stadiumCheck.updatedFranchises,
                     currentYear = state.currentYear,
@@ -4336,7 +4418,8 @@ class CoreSimulationViewModel : ViewModel() {
             ticketConcessionCapActive = state.prDamageControlState.ticketConcessionCapActiveThisSeason,
             broadcastDeals = rolledBroadcastDeals,
             merchRevenueBoostPct = state.endorsementCrisis.merchRevenueBoostPct,
-            rsnRevenueAdjustmentMillions = state.rsnCrisis.annualRevenueAdjustmentMillions
+            rsnRevenueAdjustmentMillions = state.rsnCrisis.annualRevenueAdjustmentMillions,
+            luxuryBoxRevenueMultiplier = ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(state.ruleBook)
         )
         val decrementedCbaYears = (state.unionAgreement.cbaYearsRemaining - 1).coerceAtLeast(0)
         val rsnCapPenalty = if (!state.rsnCrisis.salaryCapStabilized) state.rsnCrisis.salaryCapDropMillions else 0L
@@ -4517,8 +4600,11 @@ class CoreSimulationViewModel : ViewModel() {
             seasonYear = state.currentYear,
             seasonRecordsByFranchiseId = finishedSeasonRecords
         )
+        val rolloverRebuiltById = if (offSeasonFacilityTick.rebuiltStadiumTeamIds.isNotEmpty()) {
+            stadiumRolloverRaw.updatedFranchises.associateBy { it.id }
+        } else emptyMap()
         val stadiumStateAfterRebuilds = offSeasonFacilityTick.rebuiltStadiumTeamIds.fold(stadiumRolloverRaw.updatedStadiumDealState) { acc, teamId ->
-            val rebuilt = stadiumRolloverRaw.updatedFranchises.find { it.id == teamId } ?: return@fold acc
+            val rebuilt = rolloverRebuiltById[teamId] ?: return@fold acc
             val rec = finishedSeasonRecords[teamId]
             StadiumDealEngine.enqueueNamingRightsOfferForFranchise(
                 currentState = acc,
@@ -4641,7 +4727,8 @@ class CoreSimulationViewModel : ViewModel() {
             seasonYear = nextYear,
             cities = state.cities,
             franchises = postCarouselFranchises,
-            sportType = state.sportType
+            sportType = state.sportType,
+            blacklistedCities = state.civicRiotCrisisState.activeBlacklistedKeysForYear(nextYear)
         )
         val preTriggerState = state.copy(
             currentYear = nextYear,

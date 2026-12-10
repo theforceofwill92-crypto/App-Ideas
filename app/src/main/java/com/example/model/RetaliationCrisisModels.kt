@@ -41,33 +41,34 @@ enum class RetaliationCrisisChoiceId(
     )
 }
 
+@androidx.compose.runtime.Immutable
 data class ActiveRetaliationCrisis(
-    val id: String = "retaliation_powder_keg",
-    val title: String = "The Retaliation Powder Keg",
-    val stage: Int = 1,
-    val prevented: Boolean = false,
+    override val id: String = "retaliation_powder_keg",
+    override val title: String = "The Retaliation Powder Keg",
+    override val stage: Int = 1,
+    override val prevented: Boolean = false,
     val isAwaitingRematch: Boolean = false,
     val isAwaitingOffseason: Boolean = false,
-    val rematchGameId: String,
-    val rematchWeek: Int,
+    override val rematchGameId: String,
+    override val rematchWeek: Int,
     val rematchMatchupTitle: String = "",
     val aggressorPlayerId: String,
     val aggressorPlayerName: String,
-    val aggressorTeamId: String,
+    override val aggressorTeamId: String,
     val aggressorTeamName: String,
-    val injuredStarId: String,
+    override val injuredStarId: String,
     val injuredStarName: String,
-    val injuredTeamId: String,
+    override val injuredTeamId: String,
     val injuredTeamName: String,
-    val enforcerPlayerId: String = aggressorPlayerId,
+    override val enforcerPlayerId: String = aggressorPlayerId,
     val enforcerPlayerName: String = aggressorPlayerName,
-    val brawlBoxScoreNote: String = "",
-    val tvHypeBoostApplied: Boolean = false,
+    override val brawlBoxScoreNote: String = "",
+    override val tvHypeBoostApplied: Boolean = false,
     val sportType: SportType = SportType.BASKETBALL,
     val triggerYear: Int = 2026,
     val triggerWeek: Int = 6
-) {
-    val shouldPresentModalNow: Boolean
+) : ActiveLeagueCrisis {
+    override val shouldPresentModalNow: Boolean
         get() = when (stage) {
             1 -> !isAwaitingRematch && !isAwaitingOffseason
             2 -> !prevented

@@ -81,6 +81,15 @@ fun FranchisesScreen(
             matchConf && matchDiv
         }
     }
+    val confCounts = remember(uiState.franchises) {
+        uiState.franchises.groupingBy { it.conference }.eachCount()
+    }
+    val divCounts = remember(uiState.franchises) {
+        uiState.franchises.groupingBy { it.division }.eachCount()
+    }
+    val divsByConf = remember(activeDivisions) {
+        activeDivisions.groupBy { it.conference }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -209,8 +218,8 @@ fun FranchisesScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 rowConfs.forEach { conf ->
-                                    val confCount = uiState.franchises.count { it.conference == conf }
-                                    val confDivs = activeDivisions.filter { it.conference == conf }
+                                    val confCount = confCounts[conf] ?: 0
+                                    val confDivs = divsByConf[conf].orEmpty()
                                     val confColor = Color(conf.badgeColorHex)
                                     val isSel = selectedConferenceFilter == conf
                                     Surface(
@@ -353,8 +362,8 @@ fun FranchisesScreen(
                         modifier = Modifier.testTag("filter_all_teams")
                     )
                 }
-                items(activeConferences) { conf ->
-                    val confCount = uiState.franchises.count { it.conference == conf }
+                items(activeConferences, key = { "conf_${it.name}" }) { conf ->
+                    val confCount = confCounts[conf] ?: 0
                     FilterChip(
                         selected = selectedConferenceFilter == conf && selectedDivisionFilter == null,
                         onClick = {
@@ -365,9 +374,9 @@ fun FranchisesScreen(
                         modifier = Modifier.testTag("filter_${conf.name.lowercase()}_conf")
                     )
                 }
-                items(activeDivisions) { division ->
+                items(activeDivisions, key = { "div_${it.name}" }) { division ->
                     val isSel = selectedDivisionFilter == division
-                    val count = uiState.franchises.count { it.division == division }
+                    val count = divCounts[division] ?: 0
                     FilterChip(
                         selected = isSel,
                         onClick = {
@@ -388,7 +397,7 @@ fun FranchisesScreen(
         }
 
         // Franchises List
-        items(filteredFranchises) { franchise ->
+        items(filteredFranchises, key = { it.id }) { franchise ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1521,7 +1530,7 @@ fun FranchisesScreen(
                         )
                     }
 
-                    items(FranchiseMarketingCampaignType.values().toList()) { campType ->
+                    items(FranchiseMarketingCampaignType.values().toList(), key = { it.name }) { campType ->
                         val isSameActive = activeMarketingTeam.activeFranchiseCampaign?.type == campType
                         val canAfford = uiState.cashReservesMillions >= campType.costMillions && !isSameActive
                         Card(
@@ -2068,7 +2077,7 @@ fun FranchisesScreen(
 
     // Franchise Relocation Dialog
     selectedFranchiseForRelocation?.let { franchise ->
-        val availableCities = uiState.cities.filter { !it.hasFranchise }
+        val availableCities = remember(uiState.cities) { uiState.cities.filter { !it.hasFranchise } }
 
         Dialog(onDismissRequest = { selectedFranchiseForRelocation = null }) {
             Card(
@@ -2109,7 +2118,7 @@ fun FranchisesScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        items(availableCities) { city ->
+                        items(availableCities, key = { it.id }) { city ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -1,5 +1,7 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
+
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -12,6 +14,7 @@ enum class RecordCategory(val displayName: String, val shortBadge: String) {
     FRANCHISE_SEASON("Franchise Single-Season", "TEAM SEASON")
 }
 
+@Immutable
 data class SportStatLabels(
     val primaryShort: String,
     val primaryFull: String,
@@ -23,6 +26,7 @@ data class SportStatLabels(
     val defenseFull: String
 )
 
+@Immutable
 data class PlayerGameStatLine(
     val playerId: String,
     val playerName: String,
@@ -45,6 +49,7 @@ data class PlayerGameStatLine(
     val statSummary: String
 )
 
+@Immutable
 data class PlayerSeasonStats(
     val playerId: String,
     val playerName: String,
@@ -81,6 +86,7 @@ data class PlayerSeasonStats(
         get() = ((totalStealsBlocks.toDouble() / totalAppearances) * 10.0).roundToInt() / 10.0
 }
 
+@Immutable
 data class PlayerCareerStats(
     val playerId: String,
     val playerName: String,
@@ -104,6 +110,7 @@ data class PlayerCareerStats(
         get() = if (gamesPlayed <= 0) 0.0 else ((totalPoints.toDouble() / gamesPlayed) * 10.0).roundToInt() / 10.0
 }
 
+@Immutable
 data class WeeklyPlayerAward(
     val week: Int,
     val seasonYear: Int,
@@ -121,6 +128,7 @@ data class WeeklyPlayerAward(
     val isPlayoffs: Boolean = false
 )
 
+@Immutable
 data class RecordEntry(
     val id: String,
     val category: RecordCategory,
@@ -134,6 +142,7 @@ data class RecordEntry(
     val isPlayoffRecord: Boolean = false
 )
 
+@Immutable
 data class HallOfFameInductee(
     val id: String,
     val playerId: String,
@@ -154,6 +163,7 @@ data class HallOfFameInductee(
     val inductionQuote: String
 )
 
+@Immutable
 data class LeagueRecordBook(
     val playerGameRecords: List<RecordEntry> = emptyList(),
     val playerSeasonRecords: List<RecordEntry> = emptyList(),
@@ -181,6 +191,7 @@ enum class AnnualAwardType(
     EXECUTIVE_FRANCHISE("Franchise of the Year", "FRANCHISE", 0xFFEAB308)
 }
 
+@Immutable
 data class MvpFinalist(
     val playerId: String,
     val playerName: String,
@@ -191,6 +202,7 @@ data class MvpFinalist(
     val statLine: String
 )
 
+@Immutable
 data class YearlyAwardWinner(
     val id: String,
     val year: Int,
@@ -204,6 +216,7 @@ data class YearlyAwardWinner(
     val scoreValue: Double
 )
 
+@Immutable
 data class YearlyAwardsCeremony(
     val year: Int,
     val hostCity: String,
@@ -1116,6 +1129,7 @@ object RecordBookEngine {
         }
 
         // 4. Franchise Single-Game Records
+        val franchisesById = updatedFranchises.associateBy { it.id }
         val newFranchiseGameRecords = currentBook.franchiseGameRecords.map { rec ->
             when (rec.id) {
                 "rec_fg_points" -> {
@@ -1124,8 +1138,8 @@ object RecordBookEngine {
                     var bestScore = rec.numericValue.toInt()
                     var broken = false
                     playedMatches.forEach { m ->
-                        val home = updatedFranchises.find { it.id == m.homeTeamId }
-                        val away = updatedFranchises.find { it.id == m.awayTeamId }
+                        val home = franchisesById[m.homeTeamId]
+                        val away = franchisesById[m.awayTeamId]
                         if (home != null && m.homeScore > bestScore) {
                             bestScore = m.homeScore
                             bestTeamName = home.teamFullName
@@ -1160,8 +1174,8 @@ object RecordBookEngine {
                     playedMatches.forEach { m ->
                         val margin = abs(m.homeScore - m.awayScore)
                         if (margin > bestMargin) {
-                            val home = updatedFranchises.find { it.id == m.homeTeamId }
-                            val away = updatedFranchises.find { it.id == m.awayTeamId }
+                            val home = franchisesById[m.homeTeamId]
+                            val away = franchisesById[m.awayTeamId]
                             val winner = if (m.homeScore > m.awayScore) home else away
                             val loser = if (m.homeScore > m.awayScore) away else home
                             if (winner != null) {
@@ -1193,8 +1207,8 @@ object RecordBookEngine {
                     playedMatches.forEach { m ->
                         val comb = m.homeScore + m.awayScore
                         if (comb > bestCombined) {
-                            val home = updatedFranchises.find { it.id == m.homeTeamId }
-                            val away = updatedFranchises.find { it.id == m.awayTeamId }
+                            val home = franchisesById[m.homeTeamId]
+                            val away = franchisesById[m.awayTeamId]
                             if (home != null && away != null) {
                                 bestCombined = comb
                                 bestMatchup = "${home.teamFullName} vs ${away.teamFullName}"
@@ -1331,12 +1345,18 @@ object RecordBookEngine {
         }
 
         val franchisesById = franchises.associateBy { it.id }
+        val potwCountByPlayerId = HashMap<String, Int>()
+        for (award in weeklyAwards) {
+            if (award.seasonYear == year) {
+                potwCountByPlayerId[award.playerId] = (potwCountByPlayerId[award.playerId] ?: 0) + 1
+            }
+        }
 
         fun mvpCompositeScore(s: PlayerSeasonStats): Double {
             val team = franchisesById[s.franchiseId]
             val winPct = team?.winPct ?: 0.500
-            val potwBonus = (weeklyAwards.count { it.playerId == s.playerId && it.seasonYear == year }
-                .coerceAtLeast(s.weeklyHonorsCount)) * 4.5
+            val potwCount = potwCountByPlayerId[s.playerId] ?: 0
+            val potwBonus = potwCount.coerceAtLeast(s.weeklyHonorsCount) * 4.5
             return when (sportType) {
                 SportType.BASKETBALL -> (s.ppg * 1.8) + (s.rpg * 1.05) + (s.apg * 1.35) + (s.spg * 2.1) + potwBonus + (winPct * 26.0)
                 SportType.FOOTBALL -> (s.ppg * 2.2) + (s.rpg * 0.08) + (s.apg * 2.4) + (s.spg * 2.5) + potwBonus + (winPct * 28.0)

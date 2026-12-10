@@ -1,6 +1,7 @@
 package com.example.model
 
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 enum class PlayoffSeriesFormat(
@@ -278,7 +279,8 @@ data class BestOf7GateOutcome(
     val homeGamesPlayedCount: Int,
     val homeOwnerApprovalGain: Int,
     val updatedSeries: List<PlayoffSeriesState>,
-    val headlines: List<String>
+    val headlines: List<String>,
+    val playoffConcessionMultiplier: Double = 1.0
 )
 
 data class Game7JackpotOutcome(
@@ -510,14 +512,26 @@ object PlayoffSystemEngine {
         cities: List<MarketCity> = emptyList(),
         franchises: List<Franchise> = emptyList(),
         sportType: SportType = SportType.BASKETBALL,
-        random: Random = Random(seasonYear * 7919 + sportType.ordinal * 131 + 17)
+        random: Random = Random(seasonYear * 7919 + sportType.ordinal * 131 + 17),
+        blacklistedCities: Set<String> = emptySet()
     ): List<SuperBowlHostBid> {
         val cityByName = cities.associateBy { it.name.lowercase() }
         val franchiseByCity = franchises.associateBy { it.cityName.lowercase() }
+        val normalizedBlacklist = blacklistedCities.map { it.trim().lowercase() }.toSet()
+
+        fun isAllowed(cand: HostCityBidCandidate): Boolean {
+            if (normalizedBlacklist.isEmpty()) return true
+            val liveCityId = cityByName[cand.cityName.lowercase()]?.id?.lowercase()
+            return cand.cityName.lowercase() !in normalizedBlacklist &&
+                cand.cityId.lowercase() !in normalizedBlacklist &&
+                (liveCityId == null || liveCityId !in normalizedBlacklist)
+        }
 
         fun pickTwo(pool: List<HostCityBidCandidate>, offsetSeed: Int): List<HostCityBidCandidate> {
-            val rotated = pool.indices.map { i -> pool[(i + offsetSeed) % pool.size] }
-            return rotated.take(2)
+            val eligible = pool.filter(::isAllowed)
+            val source = if (eligible.isNotEmpty()) eligible else pool
+            val rotated = source.indices.map { i -> source[(i + offsetSeed) % source.size] }
+            return rotated.take(minOf(2, rotated.size))
         }
 
         val offset = ((seasonYear - 2026).coerceAtLeast(0) + random.nextInt(0, 4))
@@ -564,9 +578,14 @@ object PlayoffSystemEngine {
         seasonYear: Int,
         cities: List<MarketCity>,
         franchises: List<Franchise>,
-        sportType: SportType
+        sportType: SportType,
+        blacklistedCities: Set<String> = emptySet()
     ): PlayoffSystemState {
-        if (state.hostCityBids.size == 6 && state.hostCityBidSeasonYear == seasonYear) {
+        val normalizedBlacklist = blacklistedCities.map { it.trim().lowercase() }.toSet()
+        val hasBlacklistedBid = normalizedBlacklist.isNotEmpty() && state.hostCityBids.any { bid ->
+            bid.cityName.lowercase() in normalizedBlacklist || bid.cityId.lowercase() in normalizedBlacklist
+        }
+        if (state.hostCityBids.isNotEmpty() && !hasBlacklistedBid && state.hostCityBidSeasonYear == seasonYear) {
             val selectedValid = state.selectedHostBidId?.let { id -> state.hostCityBids.any { it.id == id } } == true
             return if (selectedValid) state else state.copy(selectedHostBidId = state.hostCityBids.first().id)
         }
@@ -574,11 +593,13 @@ object PlayoffSystemEngine {
             seasonYear = seasonYear,
             cities = cities,
             franchises = franchises,
-            sportType = sportType
+            sportType = sportType,
+            blacklistedCities = normalizedBlacklist
         )
+        val preservedSelection = state.selectedHostBidId?.takeIf { selId -> freshBids.any { it.id == selId } }
         return state.copy(
             hostCityBids = freshBids,
-            selectedHostBidId = freshBids.firstOrNull()?.id,
+            selectedHostBidId = preservedSelection ?: freshBids.firstOrNull()?.id,
             hostCityBidSeasonYear = seasonYear
         )
     }
@@ -937,8 +958,14 @@ object PlayoffSystemEngine {
     fun awardBestOf7HomeGates(
         franchises: List<Franchise>,
         playedMatches: List<GameMatch>,
-        seriesList: List<PlayoffSeriesState>
+        seriesList: List<PlayoffSeriesState>,
+        finalsSecurityMandateActive: Boolean = false
     ): BestOf7GateOutcome {
+        val gateMultiplier = if (finalsSecurityMandateActive) {
+            ChampionshipCivicRiotsEngine.STRICT_CROWD_PLAYOFF_GATE_MULTIPLIER
+        } else {
+            1.0
+        }
         val homeGamesCountByTeam = mutableMapOf<String, Int>()
         val gateBySeriesId = mutableMapOf<String, Long>()
         var totalHomeGames = 0
@@ -946,19 +973,21 @@ object PlayoffSystemEngine {
             totalHomeGames++
             homeGamesCountByTeam[m.homeTeamId] = (homeGamesCountByTeam[m.homeTeamId] ?: 0) + 1
             m.seriesId?.let { sid ->
-                gateBySeriesId[sid] = (gateBySeriesId[sid] ?: 0L) + BEST_OF_7_HOME_GATE_MILLIONS
+                val perGameGate = (BEST_OF_7_HOME_GATE_MILLIONS * gateMultiplier).roundToLong().coerceAtLeast(1L)
+                gateBySeriesId[sid] = (gateBySeriesId[sid] ?: 0L) + perGameGate
             }
         }
-        val totalGate = totalHomeGames * BEST_OF_7_HOME_GATE_MILLIONS
+        val totalGate = (totalHomeGames * BEST_OF_7_HOME_GATE_MILLIONS * gateMultiplier).roundToLong()
         val headlines = mutableListOf<String>()
         val updatedFranchises = franchises.map { team ->
             val homeCount = homeGamesCountByTeam[team.id] ?: 0
             if (homeCount <= 0) {
                 team
             } else {
-                val teamGate = homeCount * BEST_OF_7_HOME_GATE_MILLIONS
+                val teamGate = (homeCount * BEST_OF_7_HOME_GATE_MILLIONS * gateMultiplier).roundToLong()
                 val approvalGain = homeCount * BEST_OF_7_HOME_OWNER_APPROVAL_BONUS
-                headlines.add("PLAYOFF GATE WINDFALL: ${team.teamFullName} earned +$${teamGate}M home gate revenue (+$approvalGain Owner Approval).")
+                val mandateNote = if (finalsSecurityMandateActive) " (-8% Finals Security Alcohol/Crowd Mandate)" else ""
+                headlines.add("PLAYOFF GATE WINDFALL: ${team.teamFullName} earned +$${teamGate}M home gate revenue (+$approvalGain Owner Approval)$mandateNote.")
                 team.copy(
                     ownership = team.ownership.copy(
                         ownerApproval = (team.ownership.ownerApproval + approvalGain).coerceIn(5, 100)
@@ -976,7 +1005,8 @@ object PlayoffSystemEngine {
             homeGamesPlayedCount = totalHomeGames,
             homeOwnerApprovalGain = if (totalHomeGames > 0) BEST_OF_7_HOME_OWNER_APPROVAL_BONUS else 0,
             updatedSeries = updatedSeries,
-            headlines = headlines
+            headlines = headlines,
+            playoffConcessionMultiplier = gateMultiplier
         )
     }
 

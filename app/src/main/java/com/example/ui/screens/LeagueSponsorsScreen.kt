@@ -64,7 +64,8 @@ fun LeagueSponsorsScreen(
         uiState.broadcastDeals,
         uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
         uiState.endorsementCrisis.merchRevenueBoostPct,
-        uiState.rsnCrisis.annualRevenueAdjustmentMillions
+        uiState.rsnCrisis.annualRevenueAdjustmentMillions,
+        uiState.ruleBook
     ) {
         LeagueSimulationEngine.calculateAnnualLeagueRevenueAndNextCap(
             franchises = uiState.franchises,
@@ -74,7 +75,8 @@ fun LeagueSponsorsScreen(
             ticketConcessionCapActive = uiState.prDamageControlState.ticketConcessionCapActiveThisSeason,
             broadcastDeals = uiState.broadcastDeals,
             merchRevenueBoostPct = uiState.endorsementCrisis.merchRevenueBoostPct,
-            rsnRevenueAdjustmentMillions = uiState.rsnCrisis.annualRevenueAdjustmentMillions
+            rsnRevenueAdjustmentMillions = uiState.rsnCrisis.annualRevenueAdjustmentMillions,
+            luxuryBoxRevenueMultiplier = com.example.model.ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(uiState.ruleBook)
         )
     }
 

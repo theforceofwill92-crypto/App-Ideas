@@ -6,13 +6,17 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.LeagueRepository
 import com.example.data.LeagueStandingEntity
 import com.example.model.Franchise
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class StandingsSortMode(val label: String) {
     WIN_PCT("Win %"),
@@ -38,6 +42,15 @@ class StandingsViewModel(
     val selectedConference: StateFlow<String?> = _selectedConference.asStateFlow()
 
     private val _fallbackStandings = MutableStateFlow<List<LeagueStandingEntity>>(emptyList())
+
+    private data class SyncSignature(
+        val seasonYear: Int,
+        val currentWeek: Int,
+        val franchises: List<Franchise>
+    )
+
+    private var lastSyncSignature: SyncSignature? = null
+    private var syncJob: Job? = null
 
     val roomStandings: StateFlow<List<LeagueStandingEntity>> = repository.liveStandingsFlow
         .stateIn(
@@ -76,21 +89,35 @@ class StandingsViewModel(
                     .thenBy { it.teamFullName }
             )
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000L),
-        initialValue = emptyList()
-    )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
 
     fun syncStandingsFromFranchises(
         franchises: List<Franchise>,
         seasonYear: Int,
         currentWeek: Int
     ) {
-        val entities = repository.buildStandingEntities(franchises, seasonYear, currentWeek)
-        _fallbackStandings.value = entities
-        viewModelScope.launch {
-            repository.syncLiveStandings(franchises, seasonYear, currentWeek)
+        val signature = SyncSignature(seasonYear, currentWeek, franchises)
+        val prev = lastSyncSignature
+        if (prev != null &&
+            prev.seasonYear == seasonYear &&
+            prev.currentWeek == currentWeek &&
+            (prev.franchises === franchises || prev.franchises == franchises)
+        ) {
+            return
+        }
+        lastSyncSignature = signature
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            val entities = withContext(Dispatchers.Default) {
+                repository.buildStandingEntities(franchises, seasonYear, currentWeek)
+            }
+            _fallbackStandings.value = entities
+            repository.upsertStandingEntities(entities)
         }
     }
 

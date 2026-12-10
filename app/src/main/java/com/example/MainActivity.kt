@@ -6,12 +6,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,11 +28,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.configureAppCheck
 import com.example.data.DatabaseModule
 import com.example.model.DashboardSnackbarEvent
+import com.example.model.OffSeasonStep
 import com.example.ui.components.BlockbusterTradeVetoModal
+import com.example.ui.components.ChampionshipCivicRiotsModal
+import com.example.ui.components.ExtendedStadiumNettingModal
 import com.example.ui.components.CommissionerFiredGameOverScreen
 import com.example.ui.components.CrisisDirectorStorylineBottomSheet
 import com.example.ui.components.DashboardSnackbarEffect
 import com.example.ui.components.DashboardSnackbarHost
+import com.example.ui.components.DebugEventTesterBottomSheet
 import com.example.ui.components.DilemmaDialog
 import com.example.ui.components.EndorsementCrisisModal
 import com.example.ui.components.FranchiseManagementModal
@@ -227,8 +233,32 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 onSelectChoice = { choice -> viewModel.resolveCrisisDirectorChoice(choice) }
             )
         } else {
-            val activeRetal = uiState.activeCrisis
-            if (activeRetal != null &&
+            val activeCivicRiot = uiState.civicRiotCrisisState.activeCrisis
+            val activeExtendedNetting = uiState.extendedNettingCrisisState.activeCrisis
+            val activeRetal = uiState.retaliationCrisisState.activeCrisis
+            val inRulesCommitteeStep = uiState.showOffSeasonScreen &&
+                uiState.activeOffSeasonSession?.currentStep == OffSeasonStep.RULES_COMMITTEE
+            if (activeCivicRiot != null &&
+                activeCivicRiot.shouldPresentModalNow &&
+                uiState.selectedBoxScoreMatch == null &&
+                !(inRulesCommitteeStep && activeCivicRiot.stage == 3)
+            ) {
+                ChampionshipCivicRiotsModal(
+                    crisis = activeCivicRiot,
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    onSelectChoice = { choice -> viewModel.resolveCivicRiotCrisisChoice(choice) }
+                )
+            } else if (activeExtendedNetting != null &&
+                activeExtendedNetting.shouldPresentModalNow &&
+                uiState.selectedBoxScoreMatch == null &&
+                !(inRulesCommitteeStep && activeExtendedNetting.stage == 3)
+            ) {
+                ExtendedStadiumNettingModal(
+                    crisis = activeExtendedNetting,
+                    cashReservesMillions = uiState.cashReservesMillions,
+                    onSelectChoice = { choice -> viewModel.resolveExtendedNettingCrisisChoice(choice) }
+                )
+            } else if (activeRetal != null &&
                 activeRetal.shouldPresentModalNow &&
                 uiState.selectedBoxScoreMatch == null &&
                 !(uiState.showOffSeasonScreen && activeRetal.stage == 3)
@@ -455,6 +485,48 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 legacyPlaques = legacyPlaques
             )
         }
+
+        if (uiState.showDebugDrawer) {
+            val inspectorJson = remember(
+                uiState.currentYear,
+                uiState.currentWeek,
+                uiState.cashReservesMillions,
+                uiState.ownerApprovalRating,
+                uiState.smallMarketApproval,
+                uiState.bigMarketApproval,
+                uiState.unionAgreement.unionSatisfaction,
+                uiState.sponsorTrustScore,
+                uiState.leagueIntegrityScore,
+                uiState.rivalLeague,
+                uiState.endorsementCrisis,
+                uiState.rsnCrisis,
+                uiState.crisisDirectorState,
+                uiState.civicRiotCrisisState,
+                uiState.extendedNettingCrisisState,
+                uiState.retaliationCrisisState,
+                uiState.receivershipState,
+                uiState.internationalOperationsState,
+                uiState.activeDilemma,
+                uiState.endOfCareerState.seasonsCompleted
+            ) {
+                viewModel.buildDebugStateInspectorJson(uiState)
+            }
+            DebugEventTesterBottomSheet(
+                inspectorJson = inspectorJson,
+                lastStatusMessage = uiState.lastDebugActionStatus,
+                onLaunchCrisis = { option -> viewModel.forceTriggerDebugCrisis(option) },
+                onAddLeagueCash100M = { viewModel.debugAddLeagueCash(100L) },
+                onSetCashNegative30M = { viewModel.debugSetCashNegativeThirtyAndTestBankruptcy() },
+                onSpawnHighHypeRivalLeague = { viewModel.debugSpawnActiveHighHypeRivalLeague() },
+                onOpenMergerModal = { viewModel.debugOpenFourOutcomeMergerModal() },
+                onInjectGenerationalProspect = { viewModel.debugInjectGenerationalProspectIntoNextDraft() },
+                onTriggerCrossBorderEvent = { viewModel.debugTriggerCrossBorderCurrencyOrVisaEvent() },
+                onSetAllApprovalsToFifteen = { viewModel.debugSetAllApprovalMetersToFifteenAndTestMutiny() },
+                onFastForwardToSeason30Offseason = { viewModel.debugFastForwardToSeason30Offseason() },
+                onClearActiveCrisis = { viewModel.clearAllActiveCrisesForDebug() },
+                onDismiss = { viewModel.openDebugDrawer(false) }
+            )
+        }
     }
 }
 
@@ -613,6 +685,7 @@ private fun ActiveScreenContent(
             )
         },
         topBar = {
+            var dashboardLeagueTapCount by remember { mutableIntStateOf(0) }
             TopAppBar(
                 title = {
                     Row(
@@ -626,7 +699,19 @@ private fun ActiveScreenContent(
                                 .size(32.dp)
                                 .testTag("app_bar_crest")
                         )
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .clickable {
+                                    val nextCount = dashboardLeagueTapCount + 1
+                                    if (nextCount >= 5) {
+                                        dashboardLeagueTapCount = 0
+                                        viewModel.openDebugDrawer(true)
+                                    } else {
+                                        dashboardLeagueTapCount = nextCount
+                                    }
+                                }
+                                .testTag("dashboard_league_name_header")
+                        ) {
                             Text(
                                 text = uiState.leagueName,
                                 style = MaterialTheme.typography.titleMedium,

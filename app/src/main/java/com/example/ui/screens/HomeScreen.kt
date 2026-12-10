@@ -132,9 +132,11 @@ fun HomeScreen(
     val minorState = uiState.minorLeagueState
     val topAff = minorState.affiliates.maxByOrNull { it.winPct }
 
-    val topBid = uiState.broadcastBiddingSession.offers
-        .filter { it.bidStatus != BroadcastBidStatus.WITHDRAWN }
-        .maxByOrNull { it.impact.cumulativeGrossValueMillions }
+    val topBid = remember(uiState.broadcastBiddingSession.offers) {
+        uiState.broadcastBiddingSession.offers
+            .filter { it.bidStatus != BroadcastBidStatus.WITHDRAWN }
+            .maxByOrNull { it.impact.cumulativeGrossValueMillions }
+    }
     val pendingReqCount = uiState.pendingExpansionRequests.size
     val totalReqReach = Math.round(
         uiState.pendingExpansionRequests.sumOf { it.impact.projectedMarketReachGainMillions } * 10.0
@@ -170,8 +172,8 @@ fun HomeScreen(
     }
 
     val latestPotw = uiState.weeklyAwards.firstOrNull()
-    val activeRivalries = uiState.rivalries.filter { it.isActiveRivalry }
-    val topRivalry = activeRivalries.maxByOrNull { it.intensity }
+    val activeRivalries = remember(uiState.rivalries) { uiState.rivalries.filter { it.isActiveRivalry } }
+    val topRivalry = remember(activeRivalries) { activeRivalries.maxByOrNull { it.intensity } }
 
     LazyColumn(
         modifier = modifier

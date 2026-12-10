@@ -107,6 +107,20 @@ fun StandingsScheduleScreen(
             }
         }
     }
+    val seedInfoByTeamId = remember(playoffSeeds) {
+        playoffSeeds.associateBy { it.franchise.id }
+    }
+    val franchisesById = remember(uiState.franchises) {
+        uiState.franchises.associateBy { it.id }
+    }
+    val activeConferences = remember(uiState.franchises, uiState.ruleBook.enabledConferences) {
+        uiState.ruleBook.effectiveConferences(uiState.franchises)
+    }
+    val completedSeasonGames = remember(uiState.currentSeasonPlayedMatches) {
+        uiState.currentSeasonPlayedMatches
+            .filter { it.isPlayed }
+            .sortedWith(compareByDescending<com.example.model.GameMatch> { it.week }.thenBy { it.id })
+    }
 
     LazyColumn(
         modifier = modifier
@@ -581,9 +595,9 @@ fun StandingsScheduleScreen(
 
         // Mode 0: Overall Standings Table
         if (standingsViewMode == 0) {
-            itemsIndexed(sortedTeams) { index, team ->
+            itemsIndexed(sortedTeams, key = { _, team -> "overall_${team.id}" }) { index, team ->
                 val rank = index + 1
-                val seedInfo = playoffSeeds.find { it.franchise.id == team.id }
+                val seedInfo = seedInfoByTeamId[team.id]
                 val isPlayoffSeed = seedInfo != null
                 StandingRowCard(
                     rank = rank,
@@ -598,7 +612,7 @@ fun StandingsScheduleScreen(
 
         // Mode 1: By Conference Standings
         if (standingsViewMode == 1) {
-            uiState.ruleBook.effectiveConferences(uiState.franchises).forEach { conf ->
+            activeConferences.forEach { conf ->
                 val confTeams = sortedTeams.filter { it.conference == conf }
                 item {
                     Surface(
@@ -641,7 +655,7 @@ fun StandingsScheduleScreen(
                         )
                     }
                 } else {
-                    itemsIndexed(confTeams) { index, team ->
+                    itemsIndexed(confTeams, key = { _, team -> "conf_${conf.name}_${team.id}" }) { index, team ->
                         val confSeed = index + 1
                         val isPlayoffSeed = confSeed <= 2 // Top seeds from conference
                         StandingRowCard(
@@ -707,7 +721,7 @@ fun StandingsScheduleScreen(
                         }
                     }
 
-                    itemsIndexed(divTeams) { index, team ->
+                    itemsIndexed(divTeams, key = { _, team -> "div_${division.name}_${team.id}" }) { index, team ->
                         val isLeader = index == 0
                         StandingRowCard(
                             rank = index + 1,
@@ -722,9 +736,6 @@ fun StandingsScheduleScreen(
         }
 
         // Current Season Box Scores Archive
-        val completedSeasonGames = uiState.currentSeasonPlayedMatches
-            .filter { it.isPlayed }
-            .sortedWith(compareByDescending<com.example.model.GameMatch> { it.week }.thenBy { it.id })
         if (completedSeasonGames.isNotEmpty()) {
             item {
                 SectionHeader(
@@ -733,8 +744,8 @@ fun StandingsScheduleScreen(
                 )
             }
             itemsIndexed(completedSeasonGames.take(18), key = { _, m -> "archive_${m.id}" }) { _, match ->
-                val home = uiState.franchises.find { it.id == match.homeTeamId }
-                val away = uiState.franchises.find { it.id == match.awayTeamId }
+                val home = franchisesById[match.homeTeamId]
+                val away = franchisesById[match.awayTeamId]
                 if (home != null && away != null) {
                     Card(
                         modifier = Modifier
@@ -802,7 +813,7 @@ fun StandingsScheduleScreen(
             item {
                 SectionHeader(title = "Dynasty Archives & Valuation Records", modifier = Modifier.padding(top = 16.dp))
             }
-            itemsIndexed(uiState.valuationHistory) { _, hist ->
+            itemsIndexed(uiState.valuationHistory, key = { idx, hist -> "hist_${idx}_${hist.year}" }) { _, hist ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
