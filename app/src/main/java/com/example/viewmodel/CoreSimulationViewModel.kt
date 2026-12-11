@@ -1292,7 +1292,8 @@ class CoreSimulationViewModel : ViewModel() {
                 franchises = faSweep.updatedFranchises,
                 rivalries = state.rivalries,
                 cities = state.cities,
-                sportType = state.sportType
+                sportType = state.sportType,
+                byeWeeksPerTeam = state.ruleBook.byeWeeksPerTeam
             )
         val openingMatches = ScheduleCalendarEngine.buildWeekMatchesFromPlan(
             plan = ensuredSchedulePlan,
@@ -1340,7 +1341,7 @@ class CoreSimulationViewModel : ViewModel() {
 
     private fun simulateLockoutSuspendedWeek(state: LeagueUiState): LeagueUiState {
         val week = state.currentWeek
-        val regWeeks = state.ruleBook.regularSeasonWeeks.coerceIn(14, 22)
+        val regWeeks = state.ruleBook.regularSeasonWeeks.coerceIn(14, 24)
         val nextWeek = week + 1
         val nextPhase = when {
             week >= regWeeks -> SeasonPhase.OFF_SEASON
@@ -1518,19 +1519,26 @@ class CoreSimulationViewModel : ViewModel() {
         }
         val week = state.currentWeek
         val sport = state.sportType
-        val committeeModifiers = RuleCommitteeEngine.computeSimulationModifiers(state.ruleCommitteeState, sport)
-        val recoveryTick = InjuryEngine.advanceWeeklyRecovery(state.franchises)
-        val updatedFranchises = recoveryTick.updatedFranchises.map { it.copy() }.toMutableList()
+        val committeeModifiers = RuleCommitteeEngine.computeSimulationModifiers(state.ruleBook, sport, state.ruleCommitteeState)
         val flexedTeamIds = state.seasonScheduleState.pendingFlexInjuryTeamIds
         val activePlanMatches = state.seasonScheduleState.activeSeasonSchedule
             ?.slotsForWeek(week)
             ?.takeIf { it.isNotEmpty() }
-            ?.map { it.toGameMatch(updatedFranchises, state.rivalries, state.cities, flexedTeamIds) }
+            ?.map { it.toGameMatch(state.franchises, state.rivalries, state.cities, flexedTeamIds) }
         val matchesToPlay = activePlanMatches ?: state.currentWeekMatches.ifEmpty {
-            LeagueSimulationEngine.generateMatchesForWeek(week, updatedFranchises, sport, state.rivalries, state.cities)
+            LeagueSimulationEngine.generateMatchesForWeek(week, state.franchises, sport, state.rivalries, state.cities)
         }.map { m ->
             if (m.homeTeamId in flexedTeamIds || m.awayTeamId in flexedTeamIds) m.copy(isFlexedGame = true) else m
         }
+        val scheduledTeamIds = matchesToPlay.asSequence()
+            .flatMap { sequenceOf(it.homeTeamId, it.awayTeamId) }
+            .toSet()
+        val byeTeamIds = state.franchises.map { it.id }.filter { it !in scheduledTeamIds }.toSet()
+        val recoveryTick = InjuryEngine.advanceWeeklyRecovery(
+            franchises = state.franchises,
+            byeTeamIds = byeTeamIds
+        )
+        val updatedFranchises = recoveryTick.updatedFranchises.map { it.copy() }.toMutableList()
         val playedMatches = LeagueSimulationEngine.simulateRegularSeasonMatches(
             week = week,
             sport = sport,
@@ -1684,7 +1692,7 @@ class CoreSimulationViewModel : ViewModel() {
         val winSpread = if (sortedWins.isNotEmpty()) sortedWins.last() - sortedWins.first() else 0
         val newParity = (95 - (winSpread * 4)).coerceIn(50, 98)
 
-        val regWeeks = state.ruleBook.regularSeasonWeeks.coerceIn(14, 22)
+        val regWeeks = state.ruleBook.regularSeasonWeeks.coerceIn(14, 24)
         val allStarWeek = ScheduleCalendarEngine.allStarWeekFor(regWeeks)
         val nextWeek = week + 1
         val nextPhase = when {
@@ -3727,7 +3735,8 @@ class CoreSimulationViewModel : ViewModel() {
                 franchises = stadiumCheck.updatedFranchises,
                 rivalries = playoffRivalryResult.updatedRivalries,
                 cities = state.cities,
-                sportType = sport
+                sportType = sport,
+                byeWeeksPerTeam = state.ruleBook.byeWeeksPerTeam
             )
             val offseasonEndorsement = EndorsementCrisisEngine.evaluateOffseasonEntry(state.endorsementCrisis)
             val offseasonRsn = RsnCrisisEngine.evaluateOffseasonEntry(state.rsnCrisis)

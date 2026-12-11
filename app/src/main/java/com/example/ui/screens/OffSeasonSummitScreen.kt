@@ -424,8 +424,10 @@ fun OffSeasonSummitScreen(
                     item {
                         DraftLotteryPanel(
                             lotteryResults = session.lotteryResults,
+                            draftLotteryNight = session.draftLotteryNight,
                             tankAThonEvent = session.tankAThonEvent,
                             isReviewMode = isReviewMode,
+                            onLaunchLotteryNight = { viewModel.openDraftLotteryNight(true) },
                             onResolveTankAThon = { choice -> viewModel.resolveTankAThonFrenzy(choice) },
                             onProceedNext = { viewModel.setOffSeasonStep(OffSeasonStep.FREE_AGENCY) }
                         )
@@ -642,7 +644,66 @@ private fun YearlyAwardsShowPanel(
             )
 
             if (ceremony.mvpFinalists.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = onLaunchLotteryNight,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_launch_lottery_night")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Casino,
+                    contentDescription = "Launch Live Draft Lottery Night",
+                    tint = Color.Black,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (draftLotteryNight?.isConfirmed == true) {
+                        "Replay Draft Lottery Broadcast & Reactions"
+                    } else {
+                        "Launch Live Draft Lottery Night (Ping-Pong Reveal)"
+                    },
+                    color = Color.Black,
+                    fontWeight = FontWeight.Black
+                )
+            }
+
+            draftLotteryNight?.latestRevealedDraw?.let { latestDraw ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    color = CyanAccent.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "BROADCAST STATUS • ${draftLotteryNight.revealedCount}/${draftLotteryNight.totalPicks} REVEALED • BALLS [${latestDraw.winningCombinationCode}]",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = CyanAccent
+                        )
+                        latestDraw.reactionItems.firstOrNull()?.let { reaction ->
+                            Text(
+                                text = "${reaction.franchiseName} (${reaction.speakerRole}): ${reaction.quote}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "MVP BALLOT FINALISTS & VOTE SHARE",
                     style = MaterialTheme.typography.labelSmall,
@@ -1039,8 +1100,10 @@ private fun RetirementsPanel(
 @Composable
 private fun DraftLotteryPanel(
     lotteryResults: List<DraftLotteryResult>,
+    draftLotteryNight: DraftLotteryNightSession? = null,
     tankAThonEvent: TankAThonFrenzyEvent? = null,
     isReviewMode: Boolean = false,
+    onLaunchLotteryNight: () -> Unit = {},
     onResolveTankAThon: (TankAThonChoice) -> Unit = {},
     onProceedNext: () -> Unit
 ) {

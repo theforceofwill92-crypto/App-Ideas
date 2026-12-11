@@ -82,16 +82,20 @@ object InjuryEngine {
 
     fun advanceWeeklyRecovery(
         franchises: List<Franchise>,
-        bonusRestWeek: Boolean = false
+        bonusRestWeek: Boolean = false,
+        byeTeamIds: Set<String> = emptySet()
     ): RecoveryTickResult {
         val clearanceHeadlines = mutableListOf<String>()
         val updated = franchises.map { team ->
+            val teamOnBye = team.id in byeTeamIds
             val updatedRoster = team.roster.map { player ->
                 val inj = player.activeInjury ?: return@map player
                 // Bench / IR rest speeds up minor Day-to-Day healing by 1 additional week; Tier 3+ Training Centers accelerate rehab
+                // Teams on a scheduled Bye Week accelerate injury recovery by +1 additional week
                 val facilityRecoveryBonus = if (team.facilities.trainingTier >= 3 && inj.weeksRemaining >= 2) 1 else 0
                 val baseStep = if (bonusRestWeek) 2 else if (!player.isStarter && inj.type.severity == InjurySeverity.DAY_TO_DAY) 2 else 1
-                val recoveryStep = baseStep + facilityRecoveryBonus
+                val byeBonus = if (!bonusRestWeek && teamOnBye) 1 else 0
+                val recoveryStep = baseStep + byeBonus + facilityRecoveryBonus
                 val remaining = inj.weeksRemaining - recoveryStep
                 if (remaining <= 0) {
                     clearanceHeadlines.add("MEDICAL CLEARANCE: ${player.name} (${team.teamFullName}) has recovered from ${inj.type.displayName} and is cleared to return!")

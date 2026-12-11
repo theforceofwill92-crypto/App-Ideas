@@ -56,7 +56,8 @@ private val initialScheduleBoot = SeasonScheduleState(
         franchises = initialMinorSyncBoot.updatedFranchises,
         rivalries = initialRivalriesBoot,
         cities = InitialLeagueData.getDefaultCities(),
-        sportType = SportType.BASKETBALL
+        sportType = SportType.BASKETBALL,
+        byeWeeksPerTeam = 1
     ).copy(
         approvalStatus = ScheduleApprovalStatus.APPROVED_BY_BOARD,
         lastVoteSummary = "Inaugural 2026 charter schedule approved unanimously."
@@ -347,6 +348,7 @@ data class LeagueUiState(
     val tradeDeadlineFrenzyState: TradeDeadlineFrenzyState = TradeDeadlineFrenzyState(),
     val boardroomState: QuarterlyBoardroomState = QuarterlyBoardroomState(),
     val showBoardroomMeetingScreen: Boolean = false,
+    val showDraftLotteryNightModal: Boolean = false,
     val showDebugDrawer: Boolean = false,
     val lastDebugActionStatus: String? = null
 ) {
@@ -2207,6 +2209,172 @@ class LeagueViewModel(
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return true to outcome.headline
+    }
+
+    // =====================================================
+    // === ANNUAL DRAFT LOTTERY SIMULATION NIGHT ===
+    // =====================================================
+    fun openDraftLotteryNight(show: Boolean = true) {
+        if (!show) {
+            _uiState.update { it.copy(showDraftLotteryNightModal = false) }
+            return
+        }
+        val state = _uiState.value
+        val activeOrReview = state.activeOffSeasonSession ?: state.latestCompletedOffSeason
+        if (activeOrReview == null) return
+        val existingNight = activeOrReview.draftLotteryNight ?: DraftLotteryEngine.buildNightSessionFromResults(
+            year = activeOrReview.year,
+            lotteryResults = activeOrReview.lotteryResults,
+            franchises = state.franchises,
+            generationalProspectName = activeOrReview.tankAThonEvent?.prospectName
+                ?: activeOrReview.draftProspectPool.firstOrNull { it.isGenerational }?.name,
+            flattenedOddsApplied = activeOrReview.tankAThonEvent?.chosenOption == TankAThonChoice.FLATTEN_ODDS,
+            autoRevealAll = activeOrReview.isDraftCompleted
+        )
+        _uiState.update { current ->
+            val updatedActive = current.activeOffSeasonSession?.let { sess ->
+                if (sess.draftLotteryNight == null) sess.copy(draftLotteryNight = existingNight) else sess
+            }
+            val updatedReview = current.latestCompletedOffSeason?.let { sess ->
+                if (sess.draftLotteryNight == null) sess.copy(draftLotteryNight = existingNight) else sess
+            }
+            current.copy(
+                showDraftLotteryNightModal = true,
+                activeOffSeasonSession = updatedActive,
+                latestCompletedOffSeason = updatedReview
+            )
+        }
+    }
+
+    fun revealNextDraftLotteryPick(): DraftLotteryNightSession? {
+        var latestNight: DraftLotteryNightSession? = null
+        _uiState.update { current ->
+            val target = current.activeOffSeasonSession ?: current.latestCompletedOffSeason ?: return@update current
+            val baseNight = target.draftLotteryNight ?: DraftLotteryEngine.buildNightSessionFromResults(
+                year = target.year,
+                lotteryResults = target.lotteryResults,
+                franchises = current.franchises,
+                generationalProspectName = target.tankAThonEvent?.prospectName,
+                flattenedOddsApplied = target.tankAThonEvent?.chosenOption == TankAThonChoice.FLATTEN_ODDS,
+                autoRevealAll = false
+            )
+            val updatedNight = DraftLotteryEngine.revealNextPick(baseNight)
+            latestNight = updatedNight
+            if (current.activeOffSeasonSession != null) {
+                current.copy(activeOffSeasonSession = current.activeOffSeasonSession.copy(draftLotteryNight = updatedNight))
+            } else {
+                current.copy(latestCompletedOffSeason = target.copy(draftLotteryNight = updatedNight))
+            }
+        }
+        return latestNight
+    }
+
+    fun skipDraftLotteryNight(): DraftLotteryNightSession? {
+        var latestNight: DraftLotteryNightSession? = null
+        _uiState.update { current ->
+            val target = current.activeOffSeasonSession ?: current.latestCompletedOffSeason ?: return@update current
+            val baseNight = target.draftLotteryNight ?: DraftLotteryEngine.buildNightSessionFromResults(
+                year = target.year,
+                lotteryResults = target.lotteryResults,
+                franchises = current.franchises,
+                generationalProspectName = target.tankAThonEvent?.prospectName,
+                flattenedOddsApplied = target.tankAThonEvent?.chosenOption == TankAThonChoice.FLATTEN_ODDS,
+                autoRevealAll = false
+            )
+            val updatedNight = DraftLotteryEngine.revealAllRemainingPicks(baseNight)
+            latestNight = updatedNight
+            if (current.activeOffSeasonSession != null) {
+                current.copy(activeOffSeasonSession = current.activeOffSeasonSession.copy(draftLotteryNight = updatedNight))
+            } else {
+                current.copy(latestCompletedOffSeason = target.copy(draftLotteryNight = updatedNight))
+            }
+        }
+        return latestNight
+    }
+
+    fun respinDraftLotteryNight(randomSeed: Long = System.nanoTime()): Pair<Boolean, String> {
+        val state = _uiState.value
+        val session = state.activeOffSeasonSession
+            ?: return false to "Re-spinning ping-pong balls requires an active offseason lottery."
+        if (session.draftPicks.isNotEmpty() || session.isDraftCompleted) {
+            return false to "Draft lottery order is locked once rookie picks begin."
+        }
+        val outcome = DraftLotteryEngine.runLiveLotteryNightDraw(
+            session = session,
+            franchises = state.franchises,
+            flattenedOdds = session.tankAThonEvent?.chosenOption == TankAThonChoice.FLATTEN_ODDS,
+            randomSeed = randomSeed
+        )
+        val (lotState, lotFranchises, lotNews) = LeagueReceivershipEngine.applyDraftLotteryConflictIfTop3(
+            state = state.receivershipState.copy(
+                lotteryConflictAppliedYears = state.receivershipState.lotteryConflictAppliedYears - state.currentYear
+            ),
+            franchises = state.franchises,
+            lotteryResults = outcome.lotteryResults,
+            seasonYear = state.currentYear
+        )
+        val winner = outcome.lotteryResults.firstOrNull { it.finalDraftPick == 1 }
+        val headline = winner?.let {
+            "DRAFT LOTTERY HOPPER RESET: ${it.pickOwnerFranchiseName} captures #1 overall (${it.lotteryOddsPct}% odds)!"
+        } ?: "Draft Lottery ping-pong hopper reset."
+
+        _uiState.update { current ->
+            current.copy(
+                franchises = lotFranchises,
+                receivershipState = lotState,
+                activeOffSeasonSession = outcome.updatedSession,
+                recentNews = (lotNews + listOf(headline) + current.recentNews).take(20)
+            )
+        }
+        return true to headline
+    }
+
+    fun confirmDraftLotteryNight() {
+        val state = _uiState.value
+        val activeSession = state.activeOffSeasonSession
+        val target = activeSession ?: state.latestCompletedOffSeason
+        val winner = target?.lotteryResults?.firstOrNull { it.finalDraftPick == 1 }
+        val headline = winner?.let {
+            "DRAFT LOTTERY NIGHT CERTIFIED (${target.year}): ${it.pickOwnerFranchiseName} clinches #1 Overall Pick!"
+        } ?: "Draft Lottery Order certified."
+
+        _uiState.update { current ->
+            val updatedActive = current.activeOffSeasonSession?.let { sess ->
+                val revealedNight = (sess.draftLotteryNight ?: DraftLotteryEngine.buildNightSessionFromResults(
+                    year = sess.year,
+                    lotteryResults = sess.lotteryResults,
+                    franchises = current.franchises
+                )).let { DraftLotteryEngine.revealAllRemainingPicks(it).copy(isConfirmed = true) }
+                sess.copy(draftLotteryNight = revealedNight)
+            }
+            val updatedReview = if (updatedActive == null) {
+                current.latestCompletedOffSeason?.let { sess ->
+                    val revealedNight = (sess.draftLotteryNight ?: DraftLotteryEngine.buildNightSessionFromResults(
+                        year = sess.year,
+                        lotteryResults = sess.lotteryResults,
+                        franchises = current.franchises
+                    )).let { DraftLotteryEngine.revealAllRemainingPicks(it).copy(isConfirmed = true) }
+                    sess.copy(draftLotteryNight = revealedNight)
+                }
+            } else current.latestCompletedOffSeason
+
+            current.copy(
+                showDraftLotteryNightModal = false,
+                activeOffSeasonSession = updatedActive,
+                latestCompletedOffSeason = updatedReview,
+                recentNews = if (activeSession != null) (listOf(headline) + current.recentNews).take(20) else current.recentNews
+            )
+        }
+        if (activeSession != null) {
+            recordFanReaction(
+                category = FanDecisionCategory.EXPANSION_TRADE,
+                decisionTitle = "Annual Draft Lottery Night (${activeSession.year})",
+                decisionSummary = headline,
+                casualDelta = 2,
+                dieHardDelta = 1
+            )
+            persistCurrentState()
+        }
     }
 
     fun resolveGenerationalRivalPoach(matchAndRetain: Boolean): Pair<Boolean, String> {
@@ -4693,7 +4861,8 @@ class LeagueViewModel(
                 franchises = franchises,
                 rivalries = rivalries,
                 cities = state.cities,
-                sportType = state.sportType
+                sportType = state.sportType,
+                byeWeeksPerTeam = state.ruleBook.byeWeeksPerTeam
             )
         }
         val nextActive = if (state.seasonPhase == SeasonPhase.PRE_SEASON && state.currentWeek <= 1) {
@@ -4703,7 +4872,8 @@ class LeagueViewModel(
                 franchises = franchises,
                 rivalries = rivalries,
                 cities = state.cities,
-                sportType = state.sportType
+                sportType = state.sportType,
+                byeWeeksPerTeam = state.ruleBook.byeWeeksPerTeam
             ).copy(
                 approvalStatus = ScheduleApprovalStatus.APPROVED_BY_BOARD,
                 lastVoteSummary = "Realigned ${state.currentYear} schedule prioritized for new divisions."
@@ -8756,7 +8926,8 @@ class LeagueViewModel(
             franchises = initialFranchises,
             rivalries = initialRivalries,
             cities = initialCities,
-            sportType = sport
+            sportType = sport,
+            byeWeeksPerTeam = initialRules.byeWeeksPerTeam
         ).copy(
             approvalStatus = ScheduleApprovalStatus.APPROVED_BY_BOARD,
             lastVoteSummary = "Inaugural $startYear charter schedule ($regWeeks weeks) ratified."
@@ -10051,7 +10222,8 @@ class LeagueViewModel(
 
     private fun ensureUpcomingSchedulePlan(state: LeagueUiState): SeasonScheduleState {
         val targetYear = state.currentYear + 1
-        val targetWeeks = state.ruleBook.regularSeasonWeeks.coerceIn(14, 22)
+        val targetWeeks = state.ruleBook.regularSeasonWeeks.coerceIn(14, 24)
+        val targetByes = state.ruleBook.byeWeeksPerTeam.coerceIn(0, 2)
         val currentUpcoming = state.seasonScheduleState.upcomingPlan
         val effectiveUpcoming = when {
             currentUpcoming == null || currentUpcoming.slots.isEmpty() || currentUpcoming.targetYear != targetYear -> {
@@ -10061,16 +10233,18 @@ class LeagueViewModel(
                     franchises = state.franchises,
                     rivalries = state.rivalries,
                     cities = state.cities,
-                    sportType = state.sportType
+                    sportType = state.sportType,
+                    byeWeeksPerTeam = targetByes
                 )
             }
-            currentUpcoming.regularSeasonWeeks != targetWeeks -> {
+            currentUpcoming.regularSeasonWeeks != targetWeeks || currentUpcoming.byeWeeksPerTeam != targetByes -> {
                 ScheduleCalendarEngine.resizeScheduleForSeasonLength(
                     plan = currentUpcoming,
                     newRegularSeasonWeeks = targetWeeks,
                     franchises = state.franchises,
                     rivalries = state.rivalries,
-                    unionAgreement = state.unionAgreement
+                    unionAgreement = state.unionAgreement,
+                    newByeWeeksPerTeam = targetByes
                 )
             }
             else -> ScheduleCalendarEngine.validateAndRecompute(currentUpcoming, state.franchises, state.unionAgreement)
@@ -10104,7 +10278,8 @@ class LeagueViewModel(
             franchises = state.franchises,
             rivalries = state.rivalries,
             cities = state.cities,
-            sportType = state.sportType
+            sportType = state.sportType,
+            byeWeeksPerTeam = state.ruleBook.byeWeeksPerTeam
         )
         val validated = ScheduleCalendarEngine.validateAndRecompute(fresh, state.franchises, state.unionAgreement)
         _uiState.update {
@@ -10329,7 +10504,7 @@ class LeagueViewModel(
         forceCommissionerOverride: Boolean = false
     ): BoardVoteResult {
         val stateNow = _uiState.value
-        val clampedWeeks = targetWeeks.coerceIn(14, 22)
+        val clampedWeeks = targetWeeks.coerceIn(14, 24)
         val currentWeeks = stateNow.ruleBook.regularSeasonWeeks
 
         val rawVote = OwnerGovernanceEngine.evaluateSeasonExpansionVote(
@@ -10702,7 +10877,8 @@ class LeagueViewModel(
                 franchises = finalFranchises,
                 rivalries = syncedRivalries,
                 cities = outcome.updatedCities,
-                sportType = currentState.sportType
+                sportType = currentState.sportType,
+                byeWeeksPerTeam = updatedRuleBook.byeWeeksPerTeam
             )
         }
         val newValuation = currentState.leagueValuationMillions +
@@ -10959,7 +11135,8 @@ class LeagueViewModel(
                 franchises = finalFranchises,
                 rivalries = syncedRivalries,
                 cities = outcome.updatedCities,
-                sportType = currentState.sportType
+                sportType = currentState.sportType,
+                byeWeeksPerTeam = currentState.ruleBook.byeWeeksPerTeam
             )
         }
         val newValuation = currentState.leagueValuationMillions +

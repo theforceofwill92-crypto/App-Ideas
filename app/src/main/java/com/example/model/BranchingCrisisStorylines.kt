@@ -208,7 +208,7 @@ object EndorsementCrisisEngine {
 
         // Check Stage 1 mid-season trigger: ONLY when apparel or beverage sponsor is active and future clashes are not prevented
         val contract = eligibleSponsorContract(leagueSponsors)
-        val regSpan = regularSeasonWeeks.coerceIn(14, 22)
+        val regSpan = regularSeasonWeeks.coerceIn(14, 24)
         val midWindowStart = (regSpan / 3).coerceAtLeast(4)
         val midWindowEnd = (regSpan - 2).coerceAtLeast(midWindowStart)
         val canTriggerMidSeason = forceTriggerStage1 || (allowAutoTriggerStage1 && week in midWindowStart..midWindowEnd && week >= midWindowStart + 1)
@@ -684,7 +684,7 @@ object RsnCrisisEngine {
         }
 
         // Stage 1: Mid-season payment default on 5 small-market clubs
-        val regSpan = regularSeasonWeeks.coerceIn(14, 22)
+        val regSpan = regularSeasonWeeks.coerceIn(14, 24)
         val midStart = (regSpan / 3 + 2).coerceAtLeast(6)
         val midEnd = (regSpan - 2).coerceAtLeast(midStart)
         val canTriggerMidSeason = forceTriggerStage1 || (allowAutoTriggerStage1 && !avoidSameWeekOverlap && week in midStart..midEnd)

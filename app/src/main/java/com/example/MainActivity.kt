@@ -127,7 +127,23 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                     }
                 )
             }
-            if (uiState.showHallOfCommissionersModal) {
+            if (uiState.showDraftLotteryNightModal) {
+            val activeNight = uiState.activeOffSeasonSession?.draftLotteryNight
+                ?: uiState.latestCompletedOffSeason?.draftLotteryNight
+            if (activeNight != null) {
+                DraftLotteryNightModal(
+                    nightSession = activeNight,
+                    isReviewMode = uiState.activeOffSeasonSession == null,
+                    onRevealNext = { viewModel.revealNextDraftLotteryPick() },
+                    onSkipAll = { viewModel.skipDraftLotteryNight() },
+                    onRespinLottery = { viewModel.respinDraftLotteryNight() },
+                    onConfirmAndClose = { viewModel.confirmDraftLotteryNight() },
+                    onDismiss = { viewModel.openDraftLotteryNight(false) }
+                )
+            }
+        }
+
+        if (uiState.showHallOfCommissionersModal) {
                 HallOfCommissionersModal(
                     entries = hallOfCommissioners,
                     activeCommissionerName = uiState.commissionerName,

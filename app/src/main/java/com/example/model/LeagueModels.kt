@@ -1725,9 +1725,13 @@ data class LeagueRuleBook(
     val enabledConferences: Set<Conference> = setOf(Conference.EASTERN, Conference.WESTERN),
     val enabledDivisions: Set<Division> = Division.values().filter { !it.conference.isContinentalInternational }.toSet(),
     val regularSeasonWeeks: Int = 14,
+    val byeWeeksPerTeam: Int = 1,
     val integrityScore: Int = 85, // 0-100
     val competitiveParityScore: Int = 82 // 0-100
 ) {
+    val gamesPerTeam: Int
+        get() = (regularSeasonWeeks - byeWeeksPerTeam.coerceIn(0, 2)).coerceAtLeast(1)
+
     val enactedRulesCount: Int
         get() = rules.count { it.isEnacted }
 
@@ -2998,7 +3002,8 @@ data class OffSeasonSession(
     val finalParityScore: Int = 86,
     val teamMovements: List<TeamParityMovement> = emptyList(),
     val tankAThonEvent: TankAThonFrenzyEvent? = null,
-    val coachTurnovers: List<CoachTurnoverRecord> = emptyList()
+    val coachTurnovers: List<CoachTurnoverRecord> = emptyList(),
+    val draftLotteryNight: DraftLotteryNightSession? = null
 )
 
 enum class TankAThonChoice(
@@ -3629,12 +3634,21 @@ object OffSeasonEngine {
         )
 
         val resolution = updatedLotteryAndSlots.second
+        val updatedNight = DraftLotteryEngine.buildNightSessionFromResults(
+            year = session.year,
+            lotteryResults = updatedLotteryAndSlots.first,
+            franchises = updatedFranchises,
+            generationalProspectName = baseEvent?.prospectName ?: prospect?.name,
+            flattenedOddsApplied = choice == TankAThonChoice.FLATTEN_ODDS,
+            autoRevealAll = session.draftLotteryNight?.isConfirmed == true
+        )
         val updatedSession = session.copy(
             lotteryResults = updatedLotteryAndSlots.first,
             draftOrderSlots = resolution?.slots ?: session.draftOrderSlots,
             draftOrderFranchiseIds = resolution?.slots?.map { it.ownerFranchiseId } ?: session.draftOrderFranchiseIds,
             tradedPickAdjustments = resolution?.tradeAdjustments ?: session.tradedPickAdjustments,
-            tankAThonEvent = resolvedEvent
+            tankAThonEvent = resolvedEvent,
+            draftLotteryNight = updatedNight
         )
 
         val headline = "TANK-A-THON FRENZY RULING: ${choice.title} enacted for $prospectLabel (${choice.badge})."
@@ -3876,6 +3890,15 @@ object OffSeasonEngine {
 
         val coachCarouselPreview = HeadCoachEngine.runOffseasonCoachingCarousel(franchises, year)
 
+        val initialNight = DraftLotteryEngine.buildNightSessionFromResults(
+            year = year,
+            lotteryResults = draftOrderResolution.updatedLotteryResults,
+            franchises = franchises,
+            generationalProspectName = generationalProspect?.name,
+            flattenedOddsApplied = false,
+            autoRevealAll = autoCompleteDraft
+        )
+
         val baseSession = OffSeasonSession(
             year = year,
             currentStep = OffSeasonStep.AWARDS_SHOW,
@@ -3897,7 +3920,8 @@ object OffSeasonEngine {
             finalParityScore = initialParity,
             teamMovements = emptyList(),
             tankAThonEvent = tankAThonEvent,
-            coachTurnovers = coachCarouselPreview.turnoverRecords
+            coachTurnovers = coachCarouselPreview.turnoverRecords,
+            draftLotteryNight = initialNight
         )
 
         val computedSession = if (autoCompleteDraft) {

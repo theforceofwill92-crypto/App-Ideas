@@ -375,6 +375,7 @@ class LeagueRepository(
             put("instantReplayEnabled", ruleBook.instantReplayEnabled)
             put("shotClockFastPace", ruleBook.shotClockFastPace)
             put("regularSeasonWeeks", ruleBook.regularSeasonWeeks)
+            put("byeWeeksPerTeam", ruleBook.byeWeeksPerTeam)
             val enactedObj = JSONObject()
             ruleBook.rules.forEach { r ->
                 enactedObj.put(r.id, r.isEnacted)
@@ -1587,7 +1588,8 @@ class LeagueRepository(
             }.getOrDefault(baseRuleBook.draftParity)
             val replay = obj.optBoolean("instantReplayEnabled", baseRuleBook.instantReplayEnabled)
             val shotClock = obj.optBoolean("shotClockFastPace", baseRuleBook.shotClockFastPace)
-            val regularSeasonWeeks = obj.optInt("regularSeasonWeeks", baseRuleBook.regularSeasonWeeks).coerceIn(14, 22)
+            val regularSeasonWeeks = obj.optInt("regularSeasonWeeks", baseRuleBook.regularSeasonWeeks).coerceIn(14, 24)
+            val byeWeeksPerTeam = obj.optInt("byeWeeksPerTeam", baseRuleBook.byeWeeksPerTeam).coerceIn(0, 2)
             val enactedObj = obj.optJSONObject("rulesEnactedMap")
             val sourceRules = baseRuleBook.rules.ifEmpty { InitialLeagueData.getDefaultLeagueRules() }
             val mappedDefaultRules = if (enactedObj != null) {
@@ -2814,6 +2816,8 @@ class LeagueRepository(
         fun planToJson(plan: SeasonSchedulePlan): JSONObject = JSONObject().apply {
             put("targetYear", plan.targetYear)
             put("regularSeasonWeeks", plan.regularSeasonWeeks)
+            put("byeWeeksPerTeam", plan.byeWeeksPerTeam)
+            put("overriddenAutoIntlByeSlots", JSONArray(plan.overriddenAutoIntlByeSlots.toList()))
             put("approvalStatus", plan.approvalStatus.name)
             put("lastVoteSummary", plan.lastVoteSummary)
             put("hasValidationErrors", plan.hasValidationErrors)
@@ -2953,16 +2957,25 @@ class LeagueRepository(
                         warnArr.optString(i)?.takeIf { it.isNotBlank() }?.let { warnings.add(it) }
                     }
                 }
+                val overriddenArr = obj.optJSONArray("overriddenAutoIntlByeSlots")
+                val overriddenSet = mutableSetOf<String>()
+                if (overriddenArr != null) {
+                    for (i in 0 until overriddenArr.length()) {
+                        overriddenArr.optString(i)?.takeIf { it.isNotBlank() }?.let { overriddenSet.add(it) }
+                    }
+                }
                 return SeasonSchedulePlan(
                     targetYear = obj.optInt("targetYear", 2026),
-                    regularSeasonWeeks = obj.optInt("regularSeasonWeeks", 14).coerceIn(14, 22),
+                    regularSeasonWeeks = obj.optInt("regularSeasonWeeks", 14).coerceIn(14, 24),
                     slots = normalizedSlots,
                     approvalStatus = runCatching {
                         ScheduleApprovalStatus.valueOf(obj.optString("approvalStatus"))
                     }.getOrDefault(ScheduleApprovalStatus.DRAFT_IN_PROGRESS),
                     lastVoteSummary = obj.optString("lastVoteSummary", ""),
                     conflictWarnings = warnings,
-                    hasValidationErrors = obj.optBoolean("hasValidationErrors", false)
+                    hasValidationErrors = obj.optBoolean("hasValidationErrors", false),
+                    byeWeeksPerTeam = obj.optInt("byeWeeksPerTeam", 0).coerceIn(0, 2),
+                    overriddenAutoIntlByeSlots = overriddenSet
                 )
             }
 

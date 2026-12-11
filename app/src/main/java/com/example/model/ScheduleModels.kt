@@ -133,6 +133,12 @@ data class InternationalVenue(
 
     val fullVenueLabel: String
         get() = "$cityName ($venueName)"
+
+    val continentBloc: String
+        get() = TravelFatigueMarketEngine.inferContinentBloc(cityName, country)
+
+    val isNonNorthAmerica: Boolean
+        get() = continentBloc != TravelFatigueMarketEngine.CONTINENT_NORTH_AMERICA
 }
 
 object InternationalVenueCatalog {
@@ -347,8 +353,13 @@ data class SeasonSchedulePlan(
     val approvalStatus: ScheduleApprovalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS,
     val lastVoteSummary: String = "Draft pending submission to Board of Governors.",
     val conflictWarnings: List<String> = emptyList(),
-    val hasValidationErrors: Boolean = false
+    val hasValidationErrors: Boolean = false,
+    val byeWeeksPerTeam: Int = 0,
+    val overriddenAutoIntlByeSlots: Set<String> = emptySet()
 ) {
+    val gamesPerTeam: Int
+        get() = (regularSeasonWeeks - byeWeeksPerTeam.coerceIn(0, 2)).coerceAtLeast(1)
+
     val isApproved: Boolean
         get() = approvalStatus == ScheduleApprovalStatus.APPROVED_BY_BOARD ||
             approvalStatus == ScheduleApprovalStatus.APPROVED_BY_OVERRIDE
@@ -370,6 +381,43 @@ data class SeasonSchedulePlan(
 
     fun slotsForWeek(week: Int): List<ScheduledGameSlot> =
         slots.filter { it.week == week }
+
+    fun playingTeamIdsForWeek(week: Int): Set<String> =
+        slots.asSequence()
+            .filter { it.week == week }
+            .flatMap { sequenceOf(it.homeTeamId, it.awayTeamId) }
+            .toSet()
+
+    fun byeTeamIdsForWeek(week: Int, franchises: List<Franchise>): List<String> {
+        if (week !in 1..regularSeasonWeeks || slotsForWeek(week).isEmpty()) return emptyList()
+        val playing = playingTeamIdsForWeek(week)
+        return franchises.map { it.id }.filter { it !in playing }
+    }
+
+    fun byeTeamsForWeek(week: Int, franchises: List<Franchise>): List<Franchise> {
+        if (week !in 1..regularSeasonWeeks || slotsForWeek(week).isEmpty()) return emptyList()
+        val playing = playingTeamIdsForWeek(week)
+        return franchises.filter { it.id !in playing }
+    }
+
+    fun byeWeeksForTeam(teamId: String): List<Int> =
+        (1..regularSeasonWeeks).filter { wk ->
+            val wkSlots = slotsForWeek(wk)
+            wkSlots.isNotEmpty() && wkSlots.none { it.homeTeamId == teamId || it.awayTeamId == teamId }
+        }
+
+    fun isPostInternationalBye(teamId: String, week: Int): Boolean {
+        if (week <= 1) return false
+        val playedNonNaIntlPrevWeek = slots.any { slot ->
+            slot.week == week - 1 &&
+                slot.isInternationalGame &&
+                (slot.homeTeamId == teamId || slot.awayTeamId == teamId) &&
+                (InternationalVenueCatalog.findById(slot.internationalVenueId)?.isNonNorthAmerica == true) &&
+                "${slot.id}_$teamId" !in overriddenAutoIntlByeSlots
+        }
+        if (!playedNonNaIntlPrevWeek) return false
+        return slotsForWeek(week).none { it.homeTeamId == teamId || it.awayTeamId == teamId }
+    }
 }
 
 data class NetworkFlexDemand(
@@ -427,14 +475,14 @@ object ScheduleCalendarEngine {
     val ALLOWED_SEASON_LENGTHS: List<Int> = listOf(14, 16, 18, 20, 22)
 
     fun allStarWeekFor(regularSeasonWeeks: Int): Int {
-        val clamped = regularSeasonWeeks.coerceIn(14, 22)
+        val clamped = regularSeasonWeeks.coerceIn(14, 24)
         return (clamped / 2).coerceIn(4, clamped - 2)
     }
 
-    fun totalWeeksFor(regularSeasonWeeks: Int): Int = regularSeasonWeeks.coerceIn(14, 22) + 2
+    fun totalWeeksFor(regularSeasonWeeks: Int): Int = regularSeasonWeeks.coerceIn(14, 24) + 2
 
     fun recommendedWeekForHoliday(tentpole: HolidayTentpole, regularSeasonWeeks: Int): Int {
-        val clamped = regularSeasonWeeks.coerceIn(14, 22)
+        val clamped = regularSeasonWeeks.coerceIn(14, 24)
         return when (tentpole) {
             HolidayTentpole.NONE -> 1
             HolidayTentpole.OPENING_NIGHT -> 1
@@ -443,37 +491,107 @@ object ScheduleCalendarEngine {
         }
     }
 
+    fun validByeWeeksRange(regularSeasonWeeks: Int): IntRange {
+        val weeks = regularSeasonWeeks.coerceIn(14, 24)
+        val firstAllowed = 5
+        val lastAllowed = (weeks - 3).coerceAtLeast(firstAllowed)
+        return firstAllowed..lastAllowed
+    }
+
+    private fun Franchise.isBigMarketForBye(): Boolean =
+        normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG
+
+    private fun Franchise.isGenerationalForBye(): Boolean =
+        roster.any { it.isGenerational } || permanentGenerationalHypeBonus > 0
+
+    fun generateScheduleWithByes(
+        targetYear: Int,
+        gamesPerTeam: Int,
+        byeWeeksPerTeam: Int = 1,
+        franchises: List<Franchise>,
+        rivalries: List<TeamRivalry>,
+        cities: List<MarketCity>,
+        sportType: SportType
+    ): SeasonSchedulePlan {
+        val normalizedByes = byeWeeksPerTeam.coerceIn(0, 2)
+        val totalCalendarWeeks = (gamesPerTeam + normalizedByes).coerceIn(14, 24)
+        return generateFullSeasonSchedule(
+            targetYear = targetYear,
+            regularSeasonWeeks = totalCalendarWeeks,
+            franchises = franchises,
+            rivalries = rivalries,
+            cities = cities,
+            sportType = sportType,
+            byeWeeksPerTeam = normalizedByes
+        )
+    }
+
     fun generateFullSeasonSchedule(
         targetYear: Int,
         regularSeasonWeeks: Int,
         franchises: List<Franchise>,
         rivalries: List<TeamRivalry>,
         cities: List<MarketCity>,
-        sportType: SportType
+        sportType: SportType,
+        byeWeeksPerTeam: Int = 0
     ): SeasonSchedulePlan {
-        val weeks = regularSeasonWeeks.coerceIn(14, 22)
+        val weeks = regularSeasonWeeks.coerceIn(14, 24)
+        val clampedByes = byeWeeksPerTeam.coerceIn(0, 2)
         if (franchises.size < 2) {
             return SeasonSchedulePlan(
                 targetYear = targetYear,
                 regularSeasonWeeks = weeks,
                 slots = emptyList(),
-                approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS
+                approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS,
+                byeWeeksPerTeam = clampedByes
             )
+        }
+
+        val defaultIntlWeek = (allStarWeekFor(weeks) - 2).coerceIn(5, (weeks - 4).coerceAtLeast(5))
+        val defaultIntlPair = if (clampedByes > 0) {
+            pickInternationalPairForAutoBye(franchises, rivalries)
+        } else null
+
+        val forcedByesByWeek: Map<Int, Set<String>> = if (clampedByes > 0 && defaultIntlPair != null) {
+            val autoByeWk = defaultIntlWeek + 1
+            if (autoByeWk in validByeWeeksRange(weeks)) {
+                mapOf(autoByeWk to setOf(defaultIntlPair.first, defaultIntlPair.second))
+            } else emptyMap()
+        } else emptyMap()
+
+        val pinnedMatchByWeek: Map<Int, Pair<String, String>> = if (clampedByes > 0 && defaultIntlPair != null) {
+            mapOf(defaultIntlWeek to defaultIntlPair)
+        } else emptyMap()
+
+        val byeSchedule = if (clampedByes > 0) {
+            computeBalancedByeAssignments(
+                weeks = weeks,
+                byeWeeksPerTeam = clampedByes,
+                franchises = franchises,
+                forcedByesByWeek = forcedByesByWeek,
+                targetYear = targetYear
+            )
+        } else {
+            emptyMap()
         }
 
         val allSlots = generatePrioritizedSeasonSlots(
             targetYear = targetYear,
             weeks = weeks,
-            franchises = franchises
+            franchises = franchises,
+            byeSchedule = byeSchedule,
+            pinnedMatchByWeek = pinnedMatchByWeek
         )
 
-        // Seed 2 automatic Holiday Marquee Rivalry games + 1 International Showcase game
+        // Seed 2 automatic Holiday Marquee Rivalry games + 1 non-NorthAmerica International Showcase game
         val seededSlots = seedSignatureMarqueeSlates(
             slots = allSlots,
             regularSeasonWeeks = weeks,
             franchises = franchises,
             rivalries = rivalries,
-            sportType = sportType
+            sportType = sportType,
+            preferredIntlWeek = if (clampedByes > 0) defaultIntlWeek else null,
+            preferredIntlPair = if (clampedByes > 0) defaultIntlPair else null
         )
 
         return validateAndRecompute(
@@ -482,11 +600,203 @@ object ScheduleCalendarEngine {
                 regularSeasonWeeks = weeks,
                 slots = seededSlots,
                 approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS,
-                lastVoteSummary = "Draft generated ($weeks weeks): 2x same-division matchups prioritized, then conference & interleague."
+                lastVoteSummary = if (clampedByes > 0) {
+                    "Draft generated ($weeks weeks • ${weeks - clampedByes}G + $clampedByes Bye): balanced middle-season byes & auto post-Intl rest."
+                } else {
+                    "Draft generated ($weeks weeks): 2x same-division matchups prioritized, then conference & interleague."
+                },
+                byeWeeksPerTeam = clampedByes
             ),
             franchises = franchises,
             unionAgreement = LaborUnionAgreement()
         )
+    }
+
+    private fun pickInternationalPairForAutoBye(
+        franchises: List<Franchise>,
+        rivalries: List<TeamRivalry>
+    ): Pair<String, String>? {
+        if (franchises.size < 2) return null
+        val nonBigPair = franchises.filter { !it.isBigMarketForBye() && !it.isGenerationalForBye() }
+        if (nonBigPair.size >= 2) {
+            return nonBigPair[0].id to nonBigPair[1].id
+        }
+        val first = franchises.minByOrNull { (if (it.isBigMarketForBye()) 2 else 0) + (if (it.isGenerationalForBye()) 2 else 0) }
+            ?: franchises[0]
+        val second = franchises
+            .filter { it.id != first.id }
+            .minByOrNull { (if (it.isBigMarketForBye()) 2 else 0) + (if (it.isGenerationalForBye()) 2 else 0) }
+            ?: franchises[1]
+        return first.id to second.id
+    }
+
+    private fun computeBalancedByeAssignments(
+        weeks: Int,
+        byeWeeksPerTeam: Int,
+        franchises: List<Franchise>,
+        forcedByesByWeek: Map<Int, Set<String>> = emptyMap(),
+        targetYear: Int = 2026
+    ): Map<Int, Set<String>> {
+        val clampedByes = byeWeeksPerTeam.coerceIn(0, 2)
+        if (clampedByes == 0 || franchises.size < 4) return emptyMap()
+        val validWeeks = validByeWeeksRange(weeks).toList()
+        if (validWeeks.isEmpty()) return emptyMap()
+
+        val teamById = franchises.associateBy { it.id }
+        val totalTeams = franchises.size
+        val isEvenTeamCount = totalTeams % 2 == 0
+        val totalSlotsNeeded = totalTeams * clampedByes
+
+        // Pick active bye weeks spaced evenly across valid middle weeks, always respecting forced weeks
+        val forcedWeeks = forcedByesByWeek.keys.filter { it in validWeeks }
+        val unitSize = if (isEvenTeamCount) 2 else 1
+        val totalUnitsNeeded = (totalSlotsNeeded + unitSize - 1) / unitSize
+        val targetActiveWeekCount = minOf(maxOf(totalUnitsNeeded, forcedWeeks.size), validWeeks.size)
+
+        val selectedActiveWeeks = mutableSetOf<Int>()
+        selectedActiveWeeks.addAll(forcedWeeks)
+        if (selectedActiveWeeks.size < targetActiveWeekCount) {
+            val remainingSlots = targetActiveWeekCount - selectedActiveWeeks.size
+            val candidatePool = validWeeks.filter { it !in selectedActiveWeeks }
+            if (candidatePool.isNotEmpty() && remainingSlots > 0) {
+                for (i in 0 until remainingSlots) {
+                    val idx = if (remainingSlots == 1) {
+                        candidatePool.size / 2
+                    } else {
+                        ((i * (candidatePool.size - 1).coerceAtLeast(0)) / (remainingSlots - 1).coerceAtLeast(1))
+                            .coerceIn(0, candidatePool.lastIndex)
+                    }
+                    var pickIdx = idx
+                    while (candidatePool[pickIdx] in selectedActiveWeeks && pickIdx < candidatePool.lastIndex) {
+                        pickIdx++
+                    }
+                    while (candidatePool[pickIdx] in selectedActiveWeeks && pickIdx > 0) {
+                        pickIdx--
+                    }
+                    selectedActiveWeeks.add(candidatePool[pickIdx])
+                }
+            }
+        }
+        val activeWeeksSorted = selectedActiveWeeks.sorted()
+
+        val weekCapacity = mutableMapOf<Int, Int>().withDefault { 0 }
+        activeWeeksSorted.forEach { w ->
+            val forcedCount = forcedByesByWeek[w]?.size ?: 0
+            val roundedForced = if (isEvenTeamCount && forcedCount % 2 != 0) forcedCount + 1 else forcedCount
+            weekCapacity[w] = maxOf(unitSize, roundedForced)
+        }
+        var currentTotalCap = weekCapacity.values.sum()
+        var expandCursor = 0
+        while (currentTotalCap < totalSlotsNeeded && activeWeeksSorted.isNotEmpty()) {
+            val w = activeWeeksSorted[expandCursor % activeWeeksSorted.size]
+            val delta = minOf(unitSize, if (isEvenTeamCount) 2 else (totalSlotsNeeded - currentTotalCap))
+            weekCapacity[w] = weekCapacity.getValue(w) + delta
+            currentTotalCap += delta
+            expandCursor++
+        }
+        // If total capacity slightly overshoots totalSlotsNeeded due to even rounding, trim evenly from unforced weeks
+        var shrinkCursor = activeWeeksSorted.lastIndex
+        while (currentTotalCap > totalSlotsNeeded && shrinkCursor >= 0) {
+            val w = activeWeeksSorted[shrinkCursor]
+            val forcedCount = forcedByesByWeek[w]?.size ?: 0
+            val curr = weekCapacity.getValue(w)
+            if (curr - unitSize >= forcedCount && curr - unitSize >= 0) {
+                weekCapacity[w] = curr - unitSize
+                currentTotalCap -= unitSize
+            }
+            shrinkCursor--
+        }
+
+        val assignedByWeek = mutableMapOf<Int, MutableSet<String>>()
+        activeWeeksSorted.forEach { assignedByWeek[it] = mutableSetOf() }
+        val assignedWeeksForTeam = mutableMapOf<String, MutableList<Int>>()
+        franchises.forEach { assignedWeeksForTeam[it.id] = mutableListOf() }
+
+        // 1. Place forced automatic post-international bye teams first
+        forcedByesByWeek.forEach { (wk, forcedIds) ->
+            if (wk in validWeeks) {
+                val bucket = assignedByWeek.getOrPut(wk) { mutableSetOf() }
+                forcedIds.forEach { id ->
+                    if (id in teamById && assignedWeeksForTeam[id]!!.size < clampedByes) {
+                        bucket.add(id)
+                        assignedWeeksForTeam[id]!!.add(wk)
+                    }
+                }
+            }
+        }
+
+        // 2. Assign remaining bye round slots using MRV (Big-Market & Generational teams first)
+        val splitPoint = validWeeks[validWeeks.size / 2]
+        for (round in 0 until clampedByes) {
+            val teamsNeedingRound = franchises
+                .filter { assignedWeeksForTeam[it.id]!!.size <= round }
+                .sortedWith(
+                    compareByDescending<Franchise> { it.isBigMarketForBye() }
+                        .thenByDescending { it.isGenerationalForBye() }
+                        .thenBy { ((it.id.hashCode() + targetYear + round * 13) and 0x7FFFFFFF) }
+                )
+
+            for (team in teamsNeedingRound) {
+                val alreadyAssigned = assignedWeeksForTeam[team.id]!!
+                val candidates = activeWeeksSorted.filter { w ->
+                    w !in alreadyAssigned &&
+                        assignedByWeek.getValue(w).size < weekCapacity.getValue(w)
+                }.ifEmpty {
+                    validWeeks.filter { w -> w !in alreadyAssigned }
+                }
+                if (candidates.isEmpty()) continue
+
+                val isBig = team.isBigMarketForBye()
+                val isGen = team.isGenerationalForBye()
+
+                val bestWeek = candidates.minByOrNull { w ->
+                    val existingInWeek = assignedByWeek.getValue(w).mapNotNull { teamById[it] }
+                    val bigCollision = if (isBig && existingInWeek.any { it.isBigMarketForBye() }) 1_000_000 else 0
+                    val genCollision = if (isGen && existingInWeek.any { it.isGenerationalForBye() }) 1_000_000 else 0
+                    val sameTeamClosePenalty = alreadyAssigned.minOfOrNull { prevW ->
+                        val dist = abs(w - prevW)
+                        when {
+                            dist <= 1 -> 50_000
+                            dist == 2 -> 12_000
+                            dist == 3 -> 2_000
+                            else -> 0
+                        }
+                    } ?: 0
+                    val halfBalancePenalty = if (clampedByes == 2) {
+                        if (alreadyAssigned.isEmpty() && round == 0 && w >= splitPoint) 400
+                        else if (round == 1 && alreadyAssigned.any { it < splitPoint } && w < splitPoint) 6_000
+                        else if (round == 1 && alreadyAssigned.any { it >= splitPoint } && w >= splitPoint) 6_000
+                        else 0
+                    } else 0
+                    val fillRatioPenalty = assignedByWeek.getValue(w).size * 150
+                    bigCollision + genCollision + sameTeamClosePenalty + halfBalancePenalty + fillRatioPenalty
+                } ?: continue
+
+                assignedByWeek.getOrPut(bestWeek) { mutableSetOf() }.add(team.id)
+                alreadyAssigned.add(bestWeek)
+            }
+        }
+
+        // Guarantee even count in every week when totalTeams is even
+        if (isEvenTeamCount) {
+            val oddWeeks = assignedByWeek.entries.filter { it.value.size % 2 != 0 }.map { it.key }.sorted()
+            var pairIdx = 0
+            while (pairIdx + 1 < oddWeeks.size) {
+                val wFrom = oddWeeks[pairIdx + 1]
+                val wTo = oddWeeks[pairIdx]
+                val candidateTeam = assignedByWeek[wFrom]?.firstOrNull { tid ->
+                    tid !in assignedByWeek.getValue(wTo) &&
+                        forcedByesByWeek[wFrom]?.contains(tid) != true
+                }
+                if (candidateTeam != null) {
+                    assignedByWeek[wFrom]?.remove(candidateTeam)
+                    assignedByWeek[wTo]?.add(candidateTeam)
+                }
+                pairIdx += 2
+            }
+        }
+
+        return assignedByWeek.filterValues { it.isNotEmpty() }.mapValues { it.value.toSet() }
     }
 
     private fun generatePrioritizedSeasonSlots(
@@ -494,15 +804,14 @@ object ScheduleCalendarEngine {
         weeks: Int,
         franchises: List<Franchise>,
         startWeek: Int = 1,
-        existingSlots: List<ScheduledGameSlot> = emptyList()
+        existingSlots: List<ScheduledGameSlot> = emptyList(),
+        byeSchedule: Map<Int, Set<String>> = emptyMap(),
+        pinnedMatchByWeek: Map<Int, Pair<String, String>> = emptyMap()
     ): List<ScheduledGameSlot> {
-        val ids = franchises.map { it.id }.toMutableList()
-        if (ids.size < 2) return emptyList()
+        val allIds = franchises.map { it.id }
+        if (allIds.size < 2) return emptyList()
 
         val teamById = franchises.associateBy { it.id }
-        val hasBye = ids.size % 2 != 0
-        if (hasBye) ids.add("BYE")
-        val n = ids.size
 
         val pairPlayCount = mutableMapOf<Pair<String, String>, Int>()
         val lastPlayedWeek = mutableMapOf<Pair<String, String>, Int>()
@@ -555,11 +864,24 @@ object ScheduleCalendarEngine {
 
         val allSlots = mutableListOf<ScheduledGameSlot>()
         for (week in startWeek..weeks) {
+            val preAssignedByes = byeSchedule[week].orEmpty()
+            val weekActiveIds = allIds.filter { it !in preAssignedByes }.toMutableList()
+            val pinned = pinnedMatchByWeek[week]?.takeIf { (pA, pB) ->
+                pA in weekActiveIds && pB in weekActiveIds && pA != pB
+            }
+            if (pinned != null) {
+                weekActiveIds.remove(pinned.first)
+                weekActiveIds.remove(pinned.second)
+            }
+
+            if (weekActiveIds.size % 2 != 0) weekActiveIds.add("BYE")
+            val n = weekActiveIds.size
+
             // Build candidate pairs sorted by priority score
             val candidatePairs = mutableListOf<Triple<String, String, Long>>()
             for (i in 0 until n) {
                 for (j in i + 1 until n) {
-                    candidatePairs.add(Triple(ids[i], ids[j], scoreEdge(ids[i], ids[j], week)))
+                    candidatePairs.add(Triple(weekActiveIds[i], weekActiveIds[j], scoreEdge(weekActiveIds[i], weekActiveIds[j], week)))
                 }
             }
             candidatePairs.sortByDescending { it.third }
@@ -602,11 +924,15 @@ object ScheduleCalendarEngine {
                 }
             }
 
-            val weekPairs = matching.filter { it.first != "BYE" && it.second != "BYE" }
+            val weekPairs = (listOfNotNull(pinned) + matching.filter { it.first != "BYE" && it.second != "BYE" })
             matching.firstOrNull { it.first == "BYE" || it.second == "BYE" }?.let { byePair ->
                 val byeTeam = if (byePair.first == "BYE") byePair.second else byePair.first
                 byeCount[byeTeam] = byeCount.getValue(byeTeam) + 1
                 lastByeWeek[byeTeam] = week
+            }
+            preAssignedByes.forEach { tid ->
+                byeCount[tid] = byeCount.getValue(tid) + 1
+                lastByeWeek[tid] = week
             }
 
             // Order marquee games first for broadcast assignment (same division/conference highlight -> Prime Time)
@@ -673,7 +999,9 @@ object ScheduleCalendarEngine {
         regularSeasonWeeks: Int,
         franchises: List<Franchise>,
         rivalries: List<TeamRivalry>,
-        sportType: SportType
+        sportType: SportType,
+        preferredIntlWeek: Int? = null,
+        preferredIntlPair: Pair<String, String>? = null
     ): List<ScheduledGameSlot> {
         val mutable = slots.toMutableList()
         val topRivalry = rivalries.maxByOrNull { it.intensity }
@@ -731,15 +1059,20 @@ object ScheduleCalendarEngine {
             )
         }
 
-        // 3. International Showcase Game
-        val intlWeek = (allStarWeekFor(regularSeasonWeeks) - 2).coerceIn(2, regularSeasonWeeks - 1)
+        // 3. International Showcase Game (Non-NorthAmerica continent bloc by default)
+        val intlWeek = preferredIntlWeek ?: (allStarWeekFor(regularSeasonWeeks) - 2).coerceIn(2, regularSeasonWeeks - 1)
         val defaultVenue = when (sportType) {
-            SportType.FOOTBALL, SportType.SOCCER -> InternationalVenueCatalog.allVenues[0] // London
-            SportType.BASKETBALL -> InternationalVenueCatalog.allVenues[3] // Paris
-            SportType.BASEBALL -> InternationalVenueCatalog.allVenues[4] // Tokyo Dome Showcase
-            SportType.HOCKEY -> InternationalVenueCatalog.allVenues[7] // Montreal / International
+            SportType.FOOTBALL, SportType.SOCCER -> InternationalVenueCatalog.allVenues[0] // London (Europe)
+            SportType.BASKETBALL -> InternationalVenueCatalog.allVenues[3] // Paris (Europe)
+            SportType.BASEBALL -> InternationalVenueCatalog.allVenues[1] // Tokyo Dome (AsiaOceania)
+            SportType.HOCKEY -> InternationalVenueCatalog.allVenues[4] // Munich (Europe)
         }
-        val intlIdx = mutable.indexOfFirst { it.week == intlWeek && !it.isHolidayGame }
+        val intlIdx = preferredIntlPair?.let { (pA, pB) ->
+            mutable.indexOfFirst { s ->
+                s.week == intlWeek &&
+                    ((s.homeTeamId == pA && s.awayTeamId == pB) || (s.homeTeamId == pB && s.awayTeamId == pA))
+            }.takeIf { it >= 0 }
+        } ?: mutable.indexOfFirst { it.week == intlWeek && !it.isHolidayGame }
             .takeIf { it >= 0 } ?: mutable.indexOfFirst { it.week == intlWeek }
         if (intlIdx >= 0) {
             val slot = mutable[intlIdx]
@@ -757,11 +1090,37 @@ object ScheduleCalendarEngine {
         newRegularSeasonWeeks: Int,
         franchises: List<Franchise>,
         rivalries: List<TeamRivalry>,
-        unionAgreement: LaborUnionAgreement
+        unionAgreement: LaborUnionAgreement,
+        newByeWeeksPerTeam: Int? = null
     ): SeasonSchedulePlan {
-        val targetWeeks = newRegularSeasonWeeks.coerceIn(14, 22)
-        if (targetWeeks == plan.regularSeasonWeeks && plan.slots.isNotEmpty()) {
+        val targetWeeks = newRegularSeasonWeeks.coerceIn(14, 24)
+        val effectiveByes = (newByeWeeksPerTeam ?: plan.byeWeeksPerTeam).coerceIn(0, 2)
+        if (targetWeeks == plan.regularSeasonWeeks &&
+            effectiveByes == plan.byeWeeksPerTeam &&
+            plan.slots.isNotEmpty()
+        ) {
             return validateAndRecompute(plan, franchises, unionAgreement)
+        }
+
+        if (effectiveByes > 0 && effectiveByes != plan.byeWeeksPerTeam) {
+            val reg = generateFullSeasonSchedule(
+                targetYear = plan.targetYear,
+                regularSeasonWeeks = targetWeeks,
+                franchises = franchises,
+                rivalries = rivalries,
+                cities = emptyList(),
+                sportType = SportType.BASKETBALL,
+                byeWeeksPerTeam = effectiveByes
+            )
+            val resetStatus = if (plan.isApproved) ScheduleApprovalStatus.DRAFT_IN_PROGRESS else plan.approvalStatus
+            return validateAndRecompute(
+                plan = reg.copy(
+                    approvalStatus = resetStatus,
+                    lastVoteSummary = "Calendar updated to $targetWeeks weeks ($effectiveByes Bye Weeks/team) — submit for Board approval."
+                ),
+                franchises = franchises,
+                unionAgreement = unionAgreement
+            )
         }
 
         val kept = plan.slots.filter { it.week <= targetWeeks }.toMutableList()
@@ -797,6 +1156,7 @@ object ScheduleCalendarEngine {
         return validateAndRecompute(
             plan = plan.copy(
                 regularSeasonWeeks = targetWeeks,
+                byeWeeksPerTeam = effectiveByes,
                 slots = kept,
                 approvalStatus = resetStatus,
                 lastVoteSummary = "Calendar resized to $targetWeeks regular season weeks — submit for Board approval."
@@ -998,9 +1358,22 @@ object ScheduleCalendarEngine {
                 }
             }
         }
+        val overriddenKeys = plan.overriddenAutoIntlByeSlots.toMutableSet()
+        listOf(source.homeTeamId, source.awayTeamId).forEach { tid ->
+            if (plan.isPostInternationalBye(tid, clampedWeek)) {
+                plan.slots.firstOrNull { s ->
+                    s.week == clampedWeek - 1 &&
+                        s.isInternationalGame &&
+                        (s.homeTeamId == tid || s.awayTeamId == tid)
+                }?.let { intlSlot ->
+                    overriddenKeys.add("${intlSlot.id}_$tid")
+                }
+            }
+        }
         return validateAndRecompute(
             plan = plan.copy(
                 slots = updated,
+                overriddenAutoIntlByeSlots = overriddenKeys,
                 approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS
             ),
             franchises = franchises,
@@ -1057,7 +1430,8 @@ object ScheduleCalendarEngine {
         unionAgreement: LaborUnionAgreement
     ): SeasonSchedulePlan {
         val venue = InternationalVenueCatalog.findById(venueId)
-        val updated = plan.slots.map { slot ->
+        val targetSlot = plan.slots.firstOrNull { it.id == slotId }
+        val updatedSlots = plan.slots.map { slot ->
             if (slot.id == slotId) {
                 slot.copy(
                     internationalVenueId = venue?.id,
@@ -1065,13 +1439,133 @@ object ScheduleCalendarEngine {
                 )
             } else slot
         }
+        var workingPlan = plan.copy(
+            slots = updatedSlots,
+            approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS
+        )
+
+        // Automatic International Bye: when a non-NorthAmerica showcase is placed, assign both clubs
+        // a bye week immediately afterward (week + 1) unless already overridden or outside regular slate
+        if (targetSlot != null &&
+            venue != null &&
+            venue.isNonNorthAmerica &&
+            plan.byeWeeksPerTeam > 0
+        ) {
+            val autoByeWeek = targetSlot.week + 1
+            val validWindow = validByeWeeksRange(plan.regularSeasonWeeks)
+            if (autoByeWeek in validWindow) {
+                val nonOverridden = listOf(targetSlot.homeTeamId, targetSlot.awayTeamId).filter { tid ->
+                    "${targetSlot.id}_$tid" !in plan.overriddenAutoIntlByeSlots
+                }
+                if (nonOverridden.isNotEmpty()) {
+                    workingPlan = applyAutoPostIntlByeAssignment(
+                        plan = workingPlan,
+                        intlSlot = targetSlot.copy(
+                            internationalVenueId = venue.id,
+                            internationalVenueLabel = venue.fullVenueLabel
+                        ),
+                        autoByeWeek = autoByeWeek,
+                        franchises = franchises
+                    )
+                }
+            }
+        }
+
         return validateAndRecompute(
-            plan = plan.copy(
-                slots = updated,
-                approvalStatus = ScheduleApprovalStatus.DRAFT_IN_PROGRESS
-            ),
+            plan = workingPlan,
             franchises = franchises,
             unionAgreement = unionAgreement
+        )
+    }
+
+    private fun applyAutoPostIntlByeAssignment(
+        plan: SeasonSchedulePlan,
+        intlSlot: ScheduledGameSlot,
+        autoByeWeek: Int,
+        franchises: List<Franchise>
+    ): SeasonSchedulePlan {
+        val weeks = plan.regularSeasonWeeks
+        val byePerTeam = plan.byeWeeksPerTeam.coerceIn(1, 2)
+        val homeId = intlSlot.homeTeamId
+        val awayId = intlSlot.awayTeamId
+
+        // Preserve any other active international / holiday showcase pins across weeks
+        val forcedByes = mutableMapOf<Int, MutableSet<String>>()
+        forcedByes.getOrPut(autoByeWeek) { mutableSetOf() }.addAll(listOf(homeId, awayId))
+
+        // Preserve auto-byes of existing non-NA international games if they don't conflict with intlSlot week
+        plan.slots.filter {
+            it.id != intlSlot.id &&
+                it.isInternationalGame &&
+                (InternationalVenueCatalog.findById(it.internationalVenueId)?.isNonNorthAmerica == true)
+        }.forEach { otherIntl ->
+            val wk = otherIntl.week + 1
+            if (wk in validByeWeeksRange(weeks) && wk != intlSlot.week) {
+                val bucket = forcedByes.getOrPut(wk) { mutableSetOf() }
+                if ("${otherIntl.id}_${otherIntl.homeTeamId}" !in plan.overriddenAutoIntlByeSlots) {
+                    bucket.add(otherIntl.homeTeamId)
+                }
+                if ("${otherIntl.id}_${otherIntl.awayTeamId}" !in plan.overriddenAutoIntlByeSlots) {
+                    bucket.add(otherIntl.awayTeamId)
+                }
+            }
+        }
+
+        val pinnedMatchByWeek = mutableMapOf<Int, Pair<String, String>>()
+        pinnedMatchByWeek[intlSlot.week] = homeId to awayId
+
+        val balancedByes = computeBalancedByeAssignments(
+            weeks = weeks,
+            byeWeeksPerTeam = byePerTeam,
+            franchises = franchises,
+            forcedByesByWeek = forcedByes.mapValues { it.value.toSet() },
+            targetYear = plan.targetYear
+        )
+
+        val rebuiltSlots = generatePrioritizedSeasonSlots(
+            targetYear = plan.targetYear,
+            weeks = weeks,
+            franchises = franchises,
+            byeSchedule = balancedByes,
+            pinnedMatchByWeek = pinnedMatchByWeek
+        ).toMutableList()
+
+        // Re-apply special slot metadata (Intl venue + Holidays) onto matching slots
+        val intlIdx = rebuiltSlots.indexOfFirst {
+            it.week == intlSlot.week &&
+                ((it.homeTeamId == homeId && it.awayTeamId == awayId) ||
+                    (it.homeTeamId == awayId && it.awayTeamId == homeId))
+        }
+        if (intlIdx >= 0) {
+            rebuiltSlots[intlIdx] = rebuiltSlots[intlIdx].copy(
+                homeTeamId = homeId,
+                awayTeamId = awayId,
+                internationalVenueId = intlSlot.internationalVenueId,
+                internationalVenueLabel = intlSlot.internationalVenueLabel,
+                holidayTentpole = intlSlot.holidayTentpole,
+                isMarqueeRivalry = intlSlot.isMarqueeRivalry,
+                rivalryTitle = intlSlot.rivalryTitle
+            )
+        }
+        // Carry over prior Holiday marquees onto week slots cleanly
+        plan.slots.filter { it.id != intlSlot.id && it.isHolidayGame }.forEach { hol ->
+            val idx = rebuiltSlots.indexOfFirst {
+                it.week == hol.week && !it.isHolidayGame &&
+                    ((it.homeTeamId == hol.homeTeamId && it.awayTeamId == hol.awayTeamId) ||
+                        (it.homeTeamId == hol.awayTeamId && it.awayTeamId == hol.homeTeamId))
+            }.takeIf { it >= 0 } ?: rebuiltSlots.indexOfFirst { it.week == hol.week && !it.isHolidayGame }
+            if (idx >= 0) {
+                rebuiltSlots[idx] = rebuiltSlots[idx].copy(
+                    holidayTentpole = hol.holidayTentpole,
+                    isMarqueeRivalry = hol.isMarqueeRivalry,
+                    rivalryTitle = hol.rivalryTitle
+                )
+            }
+        }
+
+        return plan.copy(
+            slots = rebuiltSlots,
+            lastVoteSummary = "International Showcase set at ${intlSlot.internationalVenueLabel}: both teams automatically assigned Week $autoByeWeek Bye."
         )
     }
 
@@ -1173,7 +1667,7 @@ object ScheduleCalendarEngine {
     }
 
     fun isWithinFlexWindow(week: Int, regularSeasonWeeks: Int): Boolean {
-        val reg = regularSeasonWeeks.coerceIn(14, 22)
+        val reg = regularSeasonWeeks.coerceIn(14, 24)
         val startFlexWeek = (reg - FLEX_WINDOW_WEEKS + 1).coerceAtLeast(1)
         return week in startFlexWeek..reg
     }
@@ -1242,7 +1736,7 @@ object ScheduleCalendarEngine {
             id = "flex_${currentYear}_w${currentWeek}_${natSlot.id}_${regSlot.id}",
             seasonYear = currentYear,
             week = currentWeek,
-            regularSeasonWeeks = regularSeasonWeeks.coerceIn(14, 22),
+            regularSeasonWeeks = regularSeasonWeeks.coerceIn(14, 24),
             nationalSlotId = natSlot.id,
             nationalBroadcastSlot = natSlot.broadcastSlot,
             nationalHomeTeamId = natSlot.homeTeamId,
