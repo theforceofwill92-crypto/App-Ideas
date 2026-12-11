@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.*
 import com.example.ui.components.TeamBadge
+import com.example.ui.components.TeamsOnByePillStrip
 import com.example.ui.theme.*
 import com.example.viewmodel.LeagueUiState
 import com.example.viewmodel.LeagueViewModel
@@ -474,6 +475,17 @@ fun ScheduleCalendarEditorContent(
                 2 -> plan.slots.filter { it.isInternationalGame }.ifEmpty { plan.slotsForWeek(selectedWeek) }
                 else -> plan.slotsForWeek(selectedWeek)
             }
+        }
+
+        val byeTeams = remember(plan, filterMode, selectedWeek, franchises) {
+            if (filterMode == 0) plan.byeTeamsForWeek(selectedWeek, franchises) else emptyList()
+        }
+        if (filterMode == 0 && byeTeams.isNotEmpty()) {
+            TeamsOnByePillStrip(
+                week = selectedWeek,
+                byeTeams = byeTeams,
+                schedulePlan = plan
+            )
         }
 
         displayedSlots.forEach { slot ->

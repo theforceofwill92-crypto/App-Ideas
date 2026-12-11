@@ -713,8 +713,12 @@ data class RosterPlayer(
     val isGenerational: Boolean = false,
     val mediaHype: Int = 55,
     val isRookieContract: Boolean = false,
-    val morale: Int = 78
+    val morale: Int = 78,
+    val jerseyNumber: Int = 0
 ) {
+    val displayJerseyTag: String
+        get() = if (jerseyNumber > 0) "#$jerseyNumber" else "#--"
+
     val isFlightRiskMorale: Boolean
         get() = !isRetired && morale < 40
 

@@ -48,12 +48,40 @@ object InjuryEngine {
             .sortedWith(compareBy<RosterPlayer> { it.activeInjury?.isOnInjuredReserve == true }.thenBy { it.depthOrder }.thenByDescending { it.overallRating })
     }
 
+    fun getFranchiseStarPlayers(franchise: Franchise): List<RosterPlayer> {
+        if (franchise.roster.isEmpty()) return emptyList()
+        val topTwoIds = franchise.roster
+            .sortedByDescending { it.overallRating }
+            .take(2)
+            .filter { it.overallRating >= 78 }
+            .map { it.id }
+            .toSet()
+        return franchise.roster
+            .filter { it.overallRating >= MedicalInsuranceEngine.STAR_PLAYER_OVR_THRESHOLD || it.isGenerational || it.id in topTwoIds }
+            .sortedByDescending { it.overallRating }
+    }
+
+    fun calculateStarAvailabilityPenalty(franchise: Franchise): Int {
+        val stars = getFranchiseStarPlayers(franchise)
+        if (stars.isEmpty()) return 0
+        var penalty = 0
+        stars.forEach { star ->
+            if (star.isUnavailableForGame) {
+                penalty += if (star.overallRating >= 88 || star.isGenerational) 3 else 2
+            } else if (star.isInjured && (star.activeInjury?.type?.ovrPenalty ?: 0) <= -5) {
+                penalty += 1
+            }
+        }
+        return penalty.coerceIn(0, 8)
+    }
+
     /**
      * Computes live team match rating from the current 5-man Starting Depth Chart:
      * - Healthy starter contributes full OVR
      * - Playing hurt (Day-to-Day / Moderate) applies clinical OVR penalty (-3..-8)
      * - Leaving a Medically OUT / IR starter unadjusted creates a severe 56 OVR hole penalty
      * - Promoting a healthy backup recovers strength relative to the backup's real OVR
+     * - Losing marquee stars (84+ OVR / top-2 core) imposes additional star-gravity penalty
      */
     fun calculateDepthChartEffectiveRating(franchise: Franchise): Int {
         val conditioningBonus = franchise.facilities.conditioningOvrBonus
@@ -77,7 +105,8 @@ object InjuryEngine {
         }.average()
 
         val lineupDelta = (activeUnitAvg - baselineTop5).roundToInt()
-        return (franchise.rosterRating + lineupDelta + conditioningBonus).coerceIn(52, 99)
+        val starPenalty = calculateStarAvailabilityPenalty(franchise)
+        return (franchise.rosterRating + lineupDelta + conditioningBonus - starPenalty).coerceIn(52, 99)
     }
 
     fun advanceWeeklyRecovery(
@@ -138,7 +167,8 @@ object InjuryEngine {
         injuryFrequency: InjuryFrequencyRule = InjuryFrequencyRule.STANDARD_REALISTIC,
         gameLength: GameLengthRule = GameLengthRule.STANDARD_48,
         committeeInjuryMultiplier: Double = 1.0,
-        flexedTeamIds: Set<String> = emptySet()
+        flexedTeamIds: Set<String> = emptySet(),
+        insuranceAggravationReductionPct: Int = 0
     ): InjurySimulationResult {
         if (injuryFrequency == InjuryFrequencyRule.INJURIES_OFF || injuryFrequency.chanceMultiplier <= 0.0) {
             return InjurySimulationResult(
@@ -169,14 +199,17 @@ object InjuryEngine {
                 val activeParticipants = getActiveStarters(team).filter { !it.isUnavailableForGame }
                 if (activeParticipants.isEmpty()) return@forEachIndexed
 
-                // Aggravation chance if playing hurt (28% base), otherwise ~10% base; reduced by Training Center & scaled by League Settings (+10% for flexed teams)
+                // Aggravation chance if playing hurt (28% base), otherwise ~10% base; reduced by Training Center, Insurance Shield & scaled by League Settings
                 val hobbledStarter = activeParticipants.firstOrNull { it.isInjured }
                 val isFlexed = teamId in flexedTeamIds || match.isFlexedGame
-                val (baseChance, hobbledChance) = computeMatchInjuryChances(
+                val (baseChance, rawHobbledChance) = computeMatchInjuryChances(
                     team = team,
                     ruleMultiplier = ruleMultiplier,
                     isFlexedTeam = isFlexed
                 )
+                val hobbledChance = (rawHobbledChance * (100 - insuranceAggravationReductionPct.coerceIn(0, 50)) / 100.0)
+                    .roundToInt()
+                    .coerceIn(2, 95)
                 val injuryOccurs = if (hobbledStarter != null && random.nextInt(100) < hobbledChance) {
                     true
                 } else {

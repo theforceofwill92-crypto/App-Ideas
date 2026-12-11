@@ -529,8 +529,10 @@ fun OffSeasonSummitScreen(
                             sponsorRulesBlockedUntilYear = if (uiState.prDamageControlState.isSponsorRulePassingBlocked(uiState.currentYear)) {
                                 uiState.prDamageControlState.sponsorRulesBlockedUntilYear
                             } else 0,
+                            byeWeeksPerTeam = uiState.ruleBook.byeWeeksPerTeam,
                             isReviewMode = isReviewMode,
                             onVoteRule = { ruleId, approve -> viewModel.voteOnSponsorRuleDemand(ruleId, approve) },
+                            onVoteSecondByeWeek = { approve -> viewModel.voteMandateSecondByeWeek(approve) },
                             onVotePlayoffFormat = { format -> viewModel.votePlayoffSeriesFormatInCommittee(format) },
                             onToggleAsymmetricRules = { enabled -> viewModel.toggleAsymmetricConferenceRules(enabled) },
                             onSelectHostBid = { bidId -> viewModel.selectSuperBowlHostBid(bidId) },
@@ -645,65 +647,6 @@ private fun YearlyAwardsShowPanel(
 
             if (ceremony.mvpFinalists.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
-
-            Button(
-                onClick = onLaunchLotteryNight,
-                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("btn_launch_lottery_night")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Casino,
-                    contentDescription = "Launch Live Draft Lottery Night",
-                    tint = Color.Black,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (draftLotteryNight?.isConfirmed == true) {
-                        "Replay Draft Lottery Broadcast & Reactions"
-                    } else {
-                        "Launch Live Draft Lottery Night (Ping-Pong Reveal)"
-                    },
-                    color = Color.Black,
-                    fontWeight = FontWeight.Black
-                )
-            }
-
-            draftLotteryNight?.latestRevealedDraw?.let { latestDraw ->
-                Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    color = CyanAccent.copy(alpha = 0.1f),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "BROADCAST STATUS • ${draftLotteryNight.revealedCount}/${draftLotteryNight.totalPicks} REVEALED • BALLS [${latestDraw.winningCombinationCode}]",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            color = CyanAccent
-                        )
-                        latestDraw.reactionItems.firstOrNull()?.let { reaction ->
-                            Text(
-                                text = "${reaction.franchiseName} (${reaction.speakerRole}): ${reaction.quote}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "MVP BALLOT FINALISTS & VOTE SHARE",
                     style = MaterialTheme.typography.labelSmall,
@@ -1183,6 +1126,65 @@ private fun DraftLotteryPanel(
                     isReviewMode = isReviewMode,
                     onSelectChoice = onResolveTankAThon
                 )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = onLaunchLotteryNight,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("btn_launch_lottery_night")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Casino,
+                    contentDescription = "Launch Live Draft Lottery Night",
+                    tint = Color.Black,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (draftLotteryNight?.isConfirmed == true) {
+                        "Replay Draft Lottery Broadcast & Reactions"
+                    } else {
+                        "Launch Live Draft Lottery Night (Ping-Pong Reveal)"
+                    },
+                    color = Color.Black,
+                    fontWeight = FontWeight.Black
+                )
+            }
+
+            draftLotteryNight?.latestRevealedDraw?.let { latestDraw ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    color = CyanAccent.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "BROADCAST STATUS • ${draftLotteryNight.revealedCount}/${draftLotteryNight.totalPicks} REVEALED • BALLS [${latestDraw.winningCombinationCode}]",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = CyanAccent
+                        )
+                        latestDraw.reactionItems.firstOrNull()?.let { reaction ->
+                            Text(
+                                text = "${reaction.franchiseName} (${reaction.speakerRole}): ${reaction.quote}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -2946,8 +2948,10 @@ private fun OffSeasonSponsorRulesCommitteePanel(
     extendedNettingCrisisState: ExtendedNettingCrisisState = ExtendedNettingCrisisState(),
     currentYear: Int = 2026,
     sponsorRulesBlockedUntilYear: Int = 0,
+    byeWeeksPerTeam: Int = 1,
     isReviewMode: Boolean,
     onVoteRule: (ruleId: String, approve: Boolean) -> Unit,
+    onVoteSecondByeWeek: (approve: Boolean) -> Unit = {},
     onVotePlayoffFormat: (PlayoffSeriesFormat) -> Unit,
     onToggleAsymmetricRules: (Boolean) -> Unit,
     onSelectHostBid: (String) -> Unit,
@@ -3318,6 +3322,97 @@ private fun OffSeasonSponsorRulesCommitteePanel(
             }
 
             if (!isReviewMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.3.dp,
+                        if (byeWeeksPerTeam >= 2) EmeraldAccent.copy(alpha = 0.65f) else CyanAccent.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("card_offseason_mandate_2nd_bye_week")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "CALENDAR & WELFARE VOTE",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = if (byeWeeksPerTeam >= 2) EmeraldAccent else CyanAccent
+                            )
+                            Surface(
+                                color = (if (byeWeeksPerTeam >= 2) EmeraldAccent else GoldPrimary).copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = if (byeWeeksPerTeam >= 2) "2 BYES ENACTED" else "1 BYE ACTIVE",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = if (byeWeeksPerTeam >= 2) EmeraldAccent else GoldPrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Mandate 2nd Bye Week",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            text = "+12 Union Happiness • +\$12M Annual TV Inventory Bonus • 0.88x League Injury Rate • -4 Purist Sentiment",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (byeWeeksPerTeam < 2) {
+                                Button(
+                                    onClick = { onVoteSecondByeWeek(true) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_enact_2nd_bye_week")
+                                ) {
+                                    Text("Enact 2nd Bye", color = Color.Black, fontWeight = FontWeight.Black)
+                                }
+                                OutlinedButton(
+                                    onClick = { onVoteSecondByeWeek(false) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_table_2nd_bye_week")
+                                ) {
+                                    Text("Keep 1 Bye", fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onVoteSecondByeWeek(false) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_repeal_2nd_bye_week")
+                                ) {
+                                    Text("Repeal Back to 1 Bye Week", color = CrimsonAlert, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 com.example.ui.components.PlayoffFormatCommitteeCard(
                     playoffSystemState = playoffSystemState,
                     onVoteFormat = onVotePlayoffFormat,

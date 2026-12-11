@@ -1073,6 +1073,13 @@ class LeagueRepository(
                     put("integrityDelta", p.integrityDelta)
                     put("parityDelta", p.parityDelta)
                     put("fanAppealDelta", p.fanAppealDelta)
+                    put("unionHappinessDelta", p.unionHappinessDelta)
+                    put("annualTvBonusMillions", p.annualTvBonusMillions)
+                    put("dieHardFanSentimentDelta", p.dieHardFanSentimentDelta)
+                    put("casualFanSentimentDelta", p.casualFanSentimentDelta)
+                    if (p.targetByeWeeksPerTeam != null) {
+                        put("targetByeWeeksPerTeam", p.targetByeWeeksPerTeam)
+                    }
                     put("status", p.status.name)
                     put("committeeVotesFor", p.committeeVotesFor)
                     put("committeeVotesAgainst", p.committeeVotesAgainst)
@@ -1147,6 +1154,11 @@ class LeagueRepository(
                         integrityDelta = o.optInt("integrityDelta", 0),
                         parityDelta = o.optInt("parityDelta", 0),
                         fanAppealDelta = o.optInt("fanAppealDelta", 0),
+                        unionHappinessDelta = o.optInt("unionHappinessDelta", 0),
+                        annualTvBonusMillions = o.optLong("annualTvBonusMillions", 0L),
+                        dieHardFanSentimentDelta = o.optInt("dieHardFanSentimentDelta", 0),
+                        casualFanSentimentDelta = o.optInt("casualFanSentimentDelta", 0),
+                        targetByeWeeksPerTeam = if (o.has("targetByeWeeksPerTeam")) o.optInt("targetByeWeeksPerTeam") else null,
                         status = runCatching {
                             SportRuleProposalStatus.valueOf(o.optString("status"))
                         }.getOrDefault(SportRuleProposalStatus.PROPOSED_DOCKET),
@@ -1155,6 +1167,12 @@ class LeagueRepository(
                         committeeReviewNote = o.optString("committeeReviewNote", ""),
                         isCustomProposal = o.optBoolean("isCustomProposal", false)
                     )
+                }.let { loaded ->
+                    if (loaded.none { it.id == RuleCommitteeEngine.MANDATE_SECOND_BYE_WEEK_RULE_ID }) {
+                        loaded + RuleCommitteeEngine.mandateSecondByeWeekProposal(expectedSport)
+                    } else {
+                        loaded
+                    }
                 }
             } else base.proposals
 
@@ -1784,6 +1802,7 @@ class LeagueRepository(
                             put("mediaHype", p.mediaHype)
                             put("isRookieContract", p.isRookieContract)
                             put("morale", p.morale)
+                            put("jerseyNumber", p.jerseyNumber)
                             put("seasonLogs", serializeSeasonLogsJsonArray(p.seasonLogs))
                             put("milestones", serializeMilestonesJsonArray(p.milestones))
                         }
@@ -2049,7 +2068,8 @@ class LeagueRepository(
                                         isGenerational = pObj.optBoolean("isGenerational", false),
                                         mediaHype = pObj.optInt("mediaHype", 55),
                                         isRookieContract = pObj.optBoolean("isRookieContract", false),
-                                        morale = pObj.optInt("morale", 78).coerceIn(0, 100)
+                                        morale = pObj.optInt("morale", 78).coerceIn(0, 100),
+                                        jerseyNumber = pObj.optInt("jerseyNumber", 0).coerceIn(0, 99)
                                     )
                                 }
                             } else {
@@ -7647,6 +7667,203 @@ class LeagueRepository(
                     "Board of Governors quarterly meeting cycle initialized (Q1–Q4)."
                 )
             )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveMedicalInsuranceState(state: MedicalInsuranceState) {
+        val claimsArr = JSONArray()
+        state.claims.take(60).forEach { c ->
+            claimsArr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("injuryId", c.injuryId)
+                    put("seasonYear", c.seasonYear)
+                    put("weekNumber", c.weekNumber)
+                    put("franchiseId", c.franchiseId)
+                    put("franchiseName", c.franchiseName)
+                    put("playerId", c.playerId)
+                    put("playerName", c.playerName)
+                    put("playerOverall", c.playerOverall)
+                    put("salaryMillions", c.salaryMillions)
+                    put("injuryDisplayName", c.injuryDisplayName)
+                    put("severityLabel", c.severityLabel)
+                    put("weeksOut", c.weeksOut)
+                    put("coverageTier", c.coverageTier.name)
+                    put("payoutMillions", c.payoutMillions)
+                    put("isStarPlayer", c.isStarPlayer)
+                    put("isAutoClaim", c.isAutoClaim)
+                }
+            )
+        }
+        val root = JSONObject().apply {
+            put("selectedTier", state.selectedTier.name)
+            put("autoFileClaims", state.autoFileClaims)
+            put("totalPayoutsCollectedMillions", state.totalPayoutsCollectedMillions)
+            put("totalPremiumsPaidMillions", state.totalPremiumsPaidMillions)
+            put("lastMedicalHeadline", state.lastMedicalHeadline)
+            put("claims", claimsArr)
+        }
+        settingsPrefs.edit { putString("medical_insurance_state_json", root.toString()) }
+    }
+
+    fun loadMedicalInsuranceState(): MedicalInsuranceState? {
+        val raw = settingsPrefs.getString("medical_insurance_state_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val claimsArr = root.optJSONArray("claims") ?: JSONArray()
+            val claims = (0 until claimsArr.length()).mapNotNull { i ->
+                val o = claimsArr.optJSONObject(i) ?: return@mapNotNull null
+                InsuranceClaimRecord(
+                    id = o.optString("id"),
+                    injuryId = o.optString("injuryId"),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    weekNumber = o.optInt("weekNumber", 1),
+                    franchiseId = o.optString("franchiseId"),
+                    franchiseName = o.optString("franchiseName"),
+                    playerId = o.optString("playerId"),
+                    playerName = o.optString("playerName"),
+                    playerOverall = o.optInt("playerOverall", 75),
+                    salaryMillions = o.optLong("salaryMillions", 10L),
+                    injuryDisplayName = o.optString("injuryDisplayName"),
+                    severityLabel = o.optString("severityLabel"),
+                    weeksOut = o.optInt("weeksOut", 1),
+                    coverageTier = runCatching {
+                        MedicalInsuranceTier.valueOf(o.optString("coverageTier"))
+                    }.getOrDefault(MedicalInsuranceTier.STANDARD_LEAGUE_POOL),
+                    payoutMillions = o.optLong("payoutMillions", 1L),
+                    isStarPlayer = o.optBoolean("isStarPlayer", false),
+                    isAutoClaim = o.optBoolean("isAutoClaim", true)
+                )
+            }
+            MedicalInsuranceState(
+                selectedTier = runCatching {
+                    MedicalInsuranceTier.valueOf(root.optString("selectedTier"))
+                }.getOrDefault(MedicalInsuranceTier.STANDARD_LEAGUE_POOL),
+                autoFileClaims = root.optBoolean("autoFileClaims", true),
+                claims = claims,
+                totalPayoutsCollectedMillions = root.optLong("totalPayoutsCollectedMillions", 0L),
+                totalPremiumsPaidMillions = root.optLong("totalPremiumsPaidMillions", 0L),
+                lastMedicalHeadline = root.optString(
+                    "lastMedicalHeadline",
+                    "League Medical Pool active — qualifying star & long-term injuries covered."
+                )
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveTrophyCabinetHistory(
+        champions: List<ChampionshipTrophyRecord>,
+        retiredJerseys: List<RetiredJerseyRecord>
+    ) {
+        val champsArr = JSONArray()
+        champions.take(80).forEach { rec ->
+            champsArr.put(
+                JSONObject().apply {
+                    put("id", rec.id)
+                    put("seasonYear", rec.seasonYear)
+                    put("sportType", rec.sportType.name)
+                    put("championFranchiseId", rec.championFranchiseId)
+                    put("championTeamName", rec.championTeamName)
+                    put("runnerUpFranchiseId", rec.runnerUpFranchiseId)
+                    put("runnerUpTeamName", rec.runnerUpTeamName)
+                    put("teamColorHex", rec.teamColorHex)
+                    put("secondaryColorHex", rec.secondaryColorHex)
+                    put("regularSeasonRecord", rec.regularSeasonRecord)
+                    put("seriesSummary", rec.seriesSummary)
+                    rec.finalsMvpPlayerId?.let { put("finalsMvpPlayerId", it) }
+                    put("finalsMvpName", rec.finalsMvpName)
+                    put("finalsMvpStatsSummary", rec.finalsMvpStatsSummary)
+                    put("headline", rec.headline)
+                    put("valuationMillions", rec.valuationMillions)
+                }
+            )
+        }
+        val jerseysArr = JSONArray()
+        retiredJerseys.take(160).forEach { j ->
+            jerseysArr.put(
+                JSONObject().apply {
+                    put("id", j.id)
+                    put("jerseyNumber", j.jerseyNumber)
+                    put("playerId", j.playerId)
+                    put("playerName", j.playerName)
+                    put("position", j.position)
+                    put("peakOverall", j.peakOverall)
+                    put("franchiseId", j.franchiseId)
+                    put("franchiseName", j.franchiseName)
+                    put("teamColorHex", j.teamColorHex)
+                    put("secondaryColorHex", j.secondaryColorHex)
+                    put("retiredYear", j.retiredYear)
+                    put("championshipsWon", j.championshipsWon)
+                    put("seasonsPlayed", j.seasonsPlayed)
+                    put("accoladeSummary", j.accoladeSummary)
+                    put("ceremonyHeadline", j.ceremonyHeadline)
+                    put("isHallOfFamer", j.isHallOfFamer)
+                    put("isAutoRetired", j.isAutoRetired)
+                }
+            )
+        }
+        val root = JSONObject().apply {
+            put("champions", champsArr)
+            put("retiredJerseys", jerseysArr)
+        }
+        settingsPrefs.edit { putString("trophy_cabinet_history_json", root.toString()) }
+    }
+
+    fun loadTrophyCabinetHistory(): Pair<List<ChampionshipTrophyRecord>, List<RetiredJerseyRecord>>? {
+        val raw = settingsPrefs.getString("trophy_cabinet_history_json", null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val champsArr = root.optJSONArray("champions") ?: JSONArray()
+            val champs = (0 until champsArr.length()).mapNotNull { i ->
+                val o = champsArr.optJSONObject(i) ?: return@mapNotNull null
+                ChampionshipTrophyRecord(
+                    id = o.optString("id"),
+                    seasonYear = o.optInt("seasonYear", 2026),
+                    sportType = runCatching { SportType.valueOf(o.optString("sportType")) }
+                        .getOrDefault(SportType.BASKETBALL),
+                    championFranchiseId = o.optString("championFranchiseId"),
+                    championTeamName = o.optString("championTeamName"),
+                    runnerUpFranchiseId = o.optString("runnerUpFranchiseId"),
+                    runnerUpTeamName = o.optString("runnerUpTeamName"),
+                    teamColorHex = o.optLong("teamColorHex", 0xFFEAB308L),
+                    secondaryColorHex = o.optLong("secondaryColorHex", 0xFF1E293BL),
+                    regularSeasonRecord = o.optString("regularSeasonRecord", ""),
+                    seriesSummary = o.optString("seriesSummary", ""),
+                    finalsMvpPlayerId = o.optString("finalsMvpPlayerId", "").takeIf { it.isNotBlank() },
+                    finalsMvpName = o.optString("finalsMvpName", "Finals MVP"),
+                    finalsMvpStatsSummary = o.optString("finalsMvpStatsSummary", ""),
+                    headline = o.optString("headline", ""),
+                    valuationMillions = o.optLong("valuationMillions", 420L)
+                )
+            }
+            val jerseysArr = root.optJSONArray("retiredJerseys") ?: JSONArray()
+            val jerseys = (0 until jerseysArr.length()).mapNotNull { i ->
+                val o = jerseysArr.optJSONObject(i) ?: return@mapNotNull null
+                RetiredJerseyRecord(
+                    id = o.optString("id"),
+                    jerseyNumber = o.optInt("jerseyNumber", 1).coerceIn(1, 99),
+                    playerId = o.optString("playerId"),
+                    playerName = o.optString("playerName"),
+                    position = o.optString("position", "G"),
+                    peakOverall = o.optInt("peakOverall", 85),
+                    franchiseId = o.optString("franchiseId"),
+                    franchiseName = o.optString("franchiseName"),
+                    teamColorHex = o.optLong("teamColorHex", 0xFF1D428AL),
+                    secondaryColorHex = o.optLong("secondaryColorHex", 0xFFF59E0BL),
+                    retiredYear = o.optInt("retiredYear", 2026),
+                    championshipsWon = o.optInt("championshipsWon", 0),
+                    seasonsPlayed = o.optInt("seasonsPlayed", 1),
+                    accoladeSummary = o.optString("accoladeSummary", ""),
+                    ceremonyHeadline = o.optString("ceremonyHeadline", ""),
+                    isHallOfFamer = o.optBoolean("isHallOfFamer", false),
+                    isAutoRetired = o.optBoolean("isAutoRetired", true)
+                )
+            }
+            champs to jerseys
         } catch (_: Exception) {
             null
         }

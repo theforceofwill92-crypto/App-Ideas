@@ -58,6 +58,19 @@ fun DepthChartScreen(
     val totalLeagueHoles = remember(uiState.franchises) {
         uiState.franchises.sumOf { it.unresolvedStarterHolesCount }
     }
+    val medicalImpacts = remember(uiState.franchises) {
+        uiState.franchises.map { MedicalInsuranceEngine.evaluateFranchiseMedicalImpact(it) }
+    }
+    val selectedImpact = remember(medicalImpacts, selectedFranchise) {
+        medicalImpacts.find { it.franchiseId == selectedFranchise?.id }
+    }
+    val pendingInsuranceClaims = remember(uiState.medicalInsuranceState, uiState.franchises) {
+        MedicalInsuranceEngine.findPendingEligibleClaims(uiState.medicalInsuranceState, uiState.franchises)
+    }
+
+    var selectedMedicalTab by remember { mutableIntStateOf(0) }
+    var reportFilter by remember { mutableIntStateOf(0) } // 0: All, 1: Stars, 2: Out/IR, 3: Day-to-Day
+    var statusFeedback by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         modifier = Modifier
@@ -69,14 +82,14 @@ fun DepthChartScreen(
                 title = {
                     Column {
                         Text(
-                            text = "MEDICAL CENTER & LINEUPS",
+                            text = "MEDICAL CENTER & INSURANCE",
                             style = MaterialTheme.typography.labelSmall,
                             color = GoldPrimary,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 1.sp
                         )
                         Text(
-                            text = "Depth Charts & Injuries",
+                            text = "Injuries, Stars & Payouts",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black
                         )
@@ -124,76 +137,139 @@ fun DepthChartScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .testTag("depth_chart_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // League Medical Summary Strip
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("league_medical_summary_card")
-                        .border(
-                            1.2.dp,
-                            if (totalLeagueHoles > 0) CrimsonAlert.copy(alpha = 0.7f) else GoldPrimary.copy(alpha = 0.45f),
-                            RoundedCornerShape(14.dp)
-                        ),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (totalLeagueHoles > 0) CrimsonAlert.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Row(
+            TabRow(
+                selectedTabIndex = selectedMedicalTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = GoldPrimary
+            ) {
+                Tab(
+                    selected = selectedMedicalTab == 0,
+                    onClick = { selectedMedicalTab = 0 },
+                    text = { Text("Lineups & Stars", fontWeight = FontWeight.Bold, maxLines = 1) },
+                    modifier = Modifier.testTag("tab_medical_lineups")
+                )
+                Tab(
+                    selected = selectedMedicalTab == 1,
+                    onClick = { selectedMedicalTab = 1 },
+                    text = {
+                        Text(
+                            "Report ($totalLeagueInjured)",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier.testTag("tab_medical_report")
+                )
+                Tab(
+                    selected = selectedMedicalTab == 2,
+                    onClick = { selectedMedicalTab = 2 },
+                    text = {
+                        Text(
+                            "Insurance (${uiState.medicalInsuranceState.claims.size})",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    },
+                    modifier = Modifier.testTag("tab_medical_insurance")
+                )
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("depth_chart_list"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (statusFeedback != null) {
+                    item {
+                        Surface(
+                            color = EmeraldAccent.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = statusFeedback!!,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldAccent,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+
+                // League Medical Summary Strip
+                item {
+                    val totalStarsOut = medicalImpacts.sumOf { it.starsOutCount }
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .testTag("league_medical_summary_card")
+                            .border(
+                                1.2.dp,
+                                if (totalLeagueHoles > 0 || totalStarsOut > 0) CrimsonAlert.copy(alpha = 0.7f) else GoldPrimary.copy(alpha = 0.45f),
+                                RoundedCornerShape(14.dp)
+                            ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (totalLeagueHoles > 0) CrimsonAlert.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(if (totalLeagueHoles > 0) CrimsonAlert.copy(alpha = 0.2f) else EmeraldAccent.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.LocalHospital,
-                                    contentDescription = "League Medical Status",
-                                    tint = if (totalLeagueHoles > 0) CrimsonAlert else EmeraldAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = if (totalLeagueHoles > 0) {
-                                        "$totalLeagueHoles Unadjusted Injured Starter(s)"
-                                    } else if (totalLeagueInjured > 0) {
-                                        "$totalLeagueInjured League Player(s) On Injury Report"
-                                    } else {
-                                        "All Starting Lineups Medically Cleared"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Week ${uiState.currentWeek} • Bench rest accelerates minor recovery",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(if (totalLeagueHoles > 0) CrimsonAlert.copy(alpha = 0.2f) else EmeraldAccent.copy(alpha = 0.2f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocalHospital,
+                                        contentDescription = "League Medical Status",
+                                        tint = if (totalLeagueHoles > 0) CrimsonAlert else EmeraldAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = if (totalLeagueHoles > 0) {
+                                            "$totalLeagueHoles Unadjusted Injured Starter(s)"
+                                        } else if (totalLeagueInjured > 0) {
+                                            "$totalLeagueInjured Player(s) Injured • $totalStarsOut Star(s) Out"
+                                        } else {
+                                            "All Starting Lineups & Stars Cleared"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Week ${uiState.currentWeek} • ${uiState.medicalInsuranceState.selectedTier.title} (\$${uiState.medicalInsuranceState.totalPayoutsCollectedMillions}M collected)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
+
+                if (selectedMedicalTab == 0) {
 
             // Franchise Selector Ribbon
             item {
@@ -344,6 +420,68 @@ fun DepthChartScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(bottom = 3.dp)
                                         )
+                                    }
+                                }
+                            }
+
+                            if (selectedImpact != null && selectedImpact.starStatuses.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("star_availability_strip_${selectedFranchise.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "STAR PLAYER AVAILABILITY",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Black,
+                                                color = CyanAccent,
+                                                fontSize = 10.sp
+                                            )
+                                            Text(
+                                                text = selectedImpact.starAvailabilityStatus,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = when {
+                                                    selectedImpact.starsOutCount > 0 -> CrimsonAlert
+                                                    selectedImpact.starsHobbledCount > 0 -> AmberWarning
+                                                    else -> EmeraldAccent
+                                                }
+                                            )
+                                        }
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(selectedImpact.starStatuses, key = { it.playerId }) { star ->
+                                                val sColor = when {
+                                                    star.isUnavailable -> CrimsonAlert
+                                                    star.isPlayingHurt -> AmberWarning
+                                                    else -> EmeraldAccent
+                                                }
+                                                Surface(
+                                                    color = sColor.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    border = BorderStroke(1.dp, sColor.copy(alpha = 0.45f))
+                                                ) {
+                                                    Text(
+                                                        text = "${star.playerName} (${star.overallRating}) • ${star.statusLabel}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = sColor,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -585,6 +723,430 @@ fun DepthChartScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
+                        }
+                    }
+                }
+            }
+                } else if (selectedMedicalTab == 1) {
+                    item {
+                        SectionHeader(title = "Team Performance & Star Impact")
+                    }
+                    items(medicalImpacts.sortedBy { it.ovrPenalty }, key = { it.franchiseId }) { impact ->
+                        val impactAccent = when {
+                            impact.ovrPenalty <= -5 || impact.starsOutCount > 0 -> CrimsonAlert
+                            impact.ovrPenalty < 0 || impact.starsHobbledCount > 0 -> AmberWarning
+                            else -> EmeraldAccent
+                        }
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_franchise_medical_impact_${impact.franchiseId}")
+                                .border(1.dp, impactAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(impact.teamColorHex))
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = impact.franchiseName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Surface(
+                                        color = impactAccent.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "EFF ${impact.effectiveOvr} (${if (impact.ovrPenalty >= 0) "+${impact.ovrPenalty}" else "${impact.ovrPenalty}"})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = impactAccent,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${impact.starAvailabilityStatus} • ${impact.performanceImpactNote}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionHeader(title = "League Medical Report Filter")
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            itemsIndexed(listOf("All Injured", "Stars", "OUT / IR", "Day-to-Day")) { idx, label ->
+                                FilterChip(
+                                    selected = reportFilter == idx,
+                                    onClick = { reportFilter = idx },
+                                    label = { Text(label, fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier.testTag("filter_medical_report_$idx")
+                                )
+                            }
+                        }
+                    }
+
+                    val activeInjuredEntries = uiState.franchises.flatMap { team ->
+                        team.roster.filter { it.isInjured }.map { team to it }
+                    }.filter { (team, player) ->
+                        when (reportFilter) {
+                            1 -> MedicalInsuranceEngine.isStarPlayer(player, team)
+                            2 -> player.isMedicallyOut || player.activeInjury?.isOnInjuredReserve == true
+                            3 -> !player.isMedicallyOut
+                            else -> true
+                        }
+                    }.sortedByDescending { it.second.overallRating }
+
+                    if (activeInjuredEntries.isEmpty()) {
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().testTag("empty_medical_report_filter"),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(
+                                    text = "No players match the selected injury report filter.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(activeInjuredEntries, key = { (_, p) -> "rep_${p.id}" }) { (team, player) ->
+                            val inj = player.activeInjury!!
+                            val isStar = MedicalInsuranceEngine.isStarPlayer(player, team)
+                            val accent = if (player.isMedicallyOut) CrimsonAlert else AmberWarning
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("card_active_injury_${player.id}")
+                                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${player.name} (${player.position}, ${player.overallRating} OVR)${if (isStar) " ★" else ""}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = player.healthStatusLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = accent
+                                        )
+                                    }
+                                    Text(
+                                        text = "${team.teamFullName} • ${inj.type.displayName} (${inj.weeksRemaining}W left)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Tab 2: Insurance Policies & Payouts
+                    item {
+                        val ins = uiState.medicalInsuranceState
+                        Card(
+                            modifier = Modifier.fillMaxWidth().testTag("insurance_summary_card"),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "LEAGUE INJURY INSURANCE LEDGER",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    color = GoldPrimary
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text("Payouts", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("+\$${ins.totalPayoutsCollectedMillions}M", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = EmeraldAccent)
+                                        }
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text("Premiums", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text("-\$${ins.totalPremiumsPaidMillions}M", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = AmberWarning)
+                                        }
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text("Net", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            val net = ins.netInsuranceBalanceMillions
+                                            Text(
+                                                text = "${if (net >= 0) "+" else ""}\$${net}M",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Black,
+                                                color = if (net >= 0) CyanAccent else CrimsonAlert
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Auto-File Eligible Claims Weekly", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = ins.lastMedicalHeadline,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = ins.autoFileClaims,
+                                        onCheckedChange = { viewModel.toggleAutoInsuranceClaims(it) },
+                                        modifier = Modifier.testTag("switch_auto_insurance_claims")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionHeader(title = "Coverage Policy Tiers")
+                    }
+
+                    items(MedicalInsuranceTier.values().toList(), key = { it.name }) { tier ->
+                        val isSelected = uiState.medicalInsuranceState.selectedTier == tier
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setMedicalInsuranceTier(tier)
+                                    statusFeedback = "Policy switched to ${tier.title}."
+                                }
+                                .border(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    if (isSelected) GoldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .testTag("card_insurance_tier_${tier.name}"),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) GoldPrimary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${tier.title} (${tier.badgeLabel})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = if (isSelected) GoldPrimary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "\$${tier.weeklyPremiumMillions}M/wk • ${(tier.reimbursementRate * 100).toInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = CyanAccent
+                                    )
+                                }
+                                Text(
+                                    text = tier.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectionHeader(title = "Pending Eligible Claims (${pendingInsuranceClaims.size})")
+                            if (pendingInsuranceClaims.isNotEmpty()) {
+                                Button(
+                                    onClick = {
+                                        val (_, msg) = viewModel.fileAllPendingInsuranceClaims()
+                                        statusFeedback = msg
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("btn_file_all_claims")
+                                ) {
+                                    Text("File All", color = Color.Black, fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+
+                    if (pendingInsuranceClaims.isEmpty()) {
+                        item {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "No unclaimed injuries currently qualify under ${uiState.medicalInsuranceState.selectedTier.title}.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(pendingInsuranceClaims, key = { (_, p, _) -> "pend_${p.id}" }) { (team, player, payout) ->
+                            val inj = player.activeInjury!!
+                            Card(
+                                modifier = Modifier.fillMaxWidth().testTag("card_pending_claim_${player.id}"),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${player.name} (${team.nickname})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "${inj.type.displayName} • ${inj.weeksRemaining}W left • Salary \$${player.salaryMillions}M",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val (_, msg) = viewModel.fileManualInjuryInsuranceClaim(team.id, player.id)
+                                            statusFeedback = msg
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("btn_file_claim_${player.id}")
+                                    ) {
+                                        Text("+\$${payout}M", color = Color.Black, fontWeight = FontWeight.Black)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionHeader(title = "Insurance Payout History (${uiState.medicalInsuranceState.claims.size})")
+                    }
+
+                    items(uiState.medicalInsuranceState.claims, key = { it.id }) { claim ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_insurance_claim_${claim.id}")
+                                .border(1.dp, EmeraldAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${claim.playerName}${if (claim.isStarPlayer) " ★" else ""} • ${claim.franchiseName}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Y${claim.seasonYear} W${claim.weekNumber} • ${claim.injuryDisplayName} (${claim.weeksOut}W) • ${claim.coverageTier.badgeLabel}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    color = EmeraldAccent.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = "+\$${claim.payoutMillions}M",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Black,
+                                        color = EmeraldAccent,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -38,6 +38,7 @@ import com.example.ui.components.DashboardSnackbarEffect
 import com.example.ui.components.DashboardSnackbarHost
 import com.example.ui.components.DebugEventTesterBottomSheet
 import com.example.ui.components.DilemmaDialog
+import com.example.ui.components.DraftLotteryNightModal
 import com.example.ui.components.EndorsementCrisisModal
 import com.example.ui.components.FranchiseManagementModal
 import com.example.ui.components.FranchiseSaleAuctionModal
@@ -127,23 +128,8 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                     }
                 )
             }
-            if (uiState.showDraftLotteryNightModal) {
-            val activeNight = uiState.activeOffSeasonSession?.draftLotteryNight
-                ?: uiState.latestCompletedOffSeason?.draftLotteryNight
-            if (activeNight != null) {
-                DraftLotteryNightModal(
-                    nightSession = activeNight,
-                    isReviewMode = uiState.activeOffSeasonSession == null,
-                    onRevealNext = { viewModel.revealNextDraftLotteryPick() },
-                    onSkipAll = { viewModel.skipDraftLotteryNight() },
-                    onRespinLottery = { viewModel.respinDraftLotteryNight() },
-                    onConfirmAndClose = { viewModel.confirmDraftLotteryNight() },
-                    onDismiss = { viewModel.openDraftLotteryNight(false) }
-                )
-            }
-        }
 
-        if (uiState.showHallOfCommissionersModal) {
+            if (uiState.showHallOfCommissionersModal) {
                 HallOfCommissionersModal(
                     entries = hallOfCommissioners,
                     activeCommissionerName = uiState.commissionerName,
@@ -163,6 +149,22 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             snackbarHostState = snackbarHostState,
             activeSnackbarAlert = activeSnackbarAlert
         )
+
+        if (uiState.showDraftLotteryNightModal) {
+            val activeNight = uiState.activeOffSeasonSession?.draftLotteryNight
+                ?: uiState.latestCompletedOffSeason?.draftLotteryNight
+            if (activeNight != null) {
+                DraftLotteryNightModal(
+                    nightSession = activeNight,
+                    isReviewMode = uiState.activeOffSeasonSession == null,
+                    onRevealNext = { viewModel.revealNextDraftLotteryPick() },
+                    onSkipAll = { viewModel.skipDraftLotteryNight() },
+                    onRespinLottery = { viewModel.respinDraftLotteryNight() },
+                    onConfirmAndClose = { viewModel.confirmDraftLotteryNight() },
+                    onDismiss = { viewModel.openDraftLotteryNight(false) }
+                )
+            }
+        }
 
         uiState.activeBoardVoteModal?.let { voteModal ->
             com.example.ui.components.BoardOfGovernorsVoteDialog(
@@ -656,6 +658,11 @@ private fun ActiveScreenContent(
 
     if (uiState.showRecordBookScreen) {
         RecordBookScreen(uiState = uiState, viewModel = viewModel)
+        return
+    }
+
+    if (uiState.showTrophyCabinetScreen) {
+        TrophyCabinetScreen(uiState = uiState, viewModel = viewModel)
         return
     }
 

@@ -199,7 +199,8 @@ fun DraftLotteryNightModal(
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .testTag("lottery_night_list"),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // 1. Ping-Pong Hopper Stage Card

@@ -29,7 +29,8 @@ object LeagueSimulationEngine {
         broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
         tvPayoutDeductionMillions: Double = 0.0,
         merchRevenueBoostPct: Int = 0,
-        luxuryBoxRevenueMultiplier: Double = 1.0
+        luxuryBoxRevenueMultiplier: Double = 1.0,
+        committeeTvBonusMillions: Long = 0L
     ): WeeklyRevenueBreakdown {
         val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
         val exclusivityMultiplier = if (activeBroadcast.hasExclusivity) {
@@ -38,7 +39,8 @@ object LeagueSimulationEngine {
             ((100 - activeBroadcast.exclusivityLostPenaltyPct.coerceIn(0, 50)) / 100.0)
         }
         val weeklyBroadcastDealsPayout = broadcastDeals.totalAnnualPayoutMillions.coerceAtLeast(0L).toDouble() / 16.0
-        val rawWeeklyBroadcastPayout = ((activeBroadcast.annualPayoutMillions / 16.0) * exclusivityMultiplier) + weeklyBroadcastDealsPayout + specialEventBonusMillions
+        val weeklyCommitteeTvPayout = committeeTvBonusMillions.coerceAtLeast(0L).toDouble() / 16.0
+        val rawWeeklyBroadcastPayout = ((activeBroadcast.annualPayoutMillions / 16.0) * exclusivityMultiplier) + weeklyBroadcastDealsPayout + weeklyCommitteeTvPayout + specialEventBonusMillions
         val appliedTvDeduction = tvPayoutDeductionMillions.coerceAtLeast(0.0)
         val weeklyBroadcastPayout = (rawWeeklyBroadcastPayout - appliedTvDeduction).coerceAtLeast(0.0)
         val weeklyNamingRightsRevenue = (franchises.sumOf {
@@ -147,13 +149,14 @@ object LeagueSimulationEngine {
         broadcastDeals: BroadcastDealsState = BroadcastDealsState(),
         merchRevenueBoostPct: Int = 0,
         rsnRevenueAdjustmentMillions: Long = 0L,
-        luxuryBoxRevenueMultiplier: Double = 1.0
+        luxuryBoxRevenueMultiplier: Double = 1.0,
+        committeeTvBonusMillions: Long = 0L
     ): AnnualRevenueAndCapProjection {
         val teamCount = franchises.size.coerceAtLeast(1)
         val stadiumCapMult = if (ticketConcessionCapActive) 0.80 else 1.0
         val totalNamingRights = (franchises.sumOf { it.stadium.namingRightsRevenue.coerceAtLeast(0L) } * stadiumCapMult).roundToLong()
         val totalLeagueSponsors = leagueSponsors.totalAnnualPayoutMillions.coerceAtLeast(0L)
-        val totalBroadcastDeals = broadcastDeals.totalAnnualPayoutMillions.coerceAtLeast(0L)
+        val totalBroadcastDeals = broadcastDeals.totalAnnualPayoutMillions.coerceAtLeast(0L) + committeeTvBonusMillions.coerceAtLeast(0L)
         val totalFranchiseAnnualRevenue = franchises.sumOf {
             it.calculateFinancialStatement(
                 activeBroadcast = activeBroadcast,
@@ -678,11 +681,21 @@ object LeagueSimulationEngine {
                 match.holidayTentpoleLabel?.let { it.uppercase() },
                 match.internationalVenueLabel?.let { "AT $it".uppercase() }
             ).joinToString(" • ")
+            val missingHomeStar = InjuryEngine.getFranchiseStarPlayers(home).firstOrNull { it.isUnavailableForGame && it.overallRating >= 84 }
+            val missingAwayStar = InjuryEngine.getFranchiseStarPlayers(away).firstOrNull { it.isUnavailableForGame && it.overallRating >= 84 }
+            val missingStarNote = when {
+                missingHomeStar != null && missingAwayStar != null -> " (Stars sidelined: ${missingHomeStar.name} & ${missingAwayStar.name})"
+                missingHomeStar != null && !homeWon -> " (${home.nickname} felt absence of injured ${missingHomeStar.name})"
+                missingAwayStar != null && homeWon -> " (${away.nickname} missed injured star ${missingAwayStar.name})"
+                missingHomeStar != null -> " (${home.nickname} prevailed despite ${missingHomeStar.name} OUT)"
+                missingAwayStar != null -> " (${away.nickname} prevailed despite ${missingAwayStar.name} OUT)"
+                else -> ""
+            }
             val storyPrefix = when {
-                specialBanner.isNotBlank() -> "$specialBanner: $winnerName defeat $loserName ($homeScore - $awayScore) before a sold-out showcase crowd!"
-                shootoutDecided -> "DECISIVE TIEBREAK: $winnerName prevail over $loserName via late shootout/OT reform ($homeScore - $awayScore)!"
-                clutchTriggered -> "COMEBACK CLASSIC: $winnerName storm back to stun $loserName ($homeScore - $awayScore) under new committee bylaws!"
-                else -> "$winnerName edge out $loserName in thrilling Week $week finish ($homeScore - $awayScore)!"
+                specialBanner.isNotBlank() -> "$specialBanner: $winnerName defeat $loserName ($homeScore - $awayScore) before a sold-out showcase crowd!$missingStarNote"
+                shootoutDecided -> "DECISIVE TIEBREAK: $winnerName prevail over $loserName via late shootout/OT reform ($homeScore - $awayScore)!$missingStarNote"
+                clutchTriggered -> "COMEBACK CLASSIC: $winnerName storm back to stun $loserName ($homeScore - $awayScore) under new committee bylaws!$missingStarNote"
+                else -> "$winnerName edge out $loserName in thrilling Week $week finish ($homeScore - $awayScore)!$missingStarNote"
             }
 
             val resolvedConfRuleNote = confRule?.let { "${home.conference.shortCode} Home Rules: ${it.ruleTitle}" }

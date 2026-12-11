@@ -87,6 +87,11 @@ data class SportRuleAmendment(
     val integrityDelta: Int = 0,
     val parityDelta: Int = 0,
     val fanAppealDelta: Int = 0,
+    val unionHappinessDelta: Int = 0,
+    val annualTvBonusMillions: Long = 0L,
+    val dieHardFanSentimentDelta: Int = 0,
+    val casualFanSentimentDelta: Int = 0,
+    val targetByeWeeksPerTeam: Int? = null,
     val status: SportRuleProposalStatus = SportRuleProposalStatus.PROPOSED_DOCKET,
     val committeeVotesFor: Int = 0,
     val committeeVotesAgainst: Int = 0,
@@ -98,6 +103,18 @@ data class SportRuleAmendment(
 
     val simImpactTags: List<String>
         get() = buildList {
+            if (targetByeWeeksPerTeam != null) {
+                add("$targetByeWeeksPerTeam Bye Wks")
+            }
+            if (annualTvBonusMillions > 0L) {
+                add("+\$${annualTvBonusMillions}M TV")
+            }
+            if (unionHappinessDelta != 0) {
+                add("${if (unionHappinessDelta > 0) "+" else ""}$unionHappinessDelta Union")
+            }
+            if (dieHardFanSentimentDelta != 0) {
+                add("${if (dieHardFanSentimentDelta > 0) "+" else ""}$dieHardFanSentimentDelta Purists")
+            }
             if (abs(scoringDeltaPerTeam) >= 0.05) {
                 val formatted = if (abs(scoringDeltaPerTeam) < 3.0 && sportType in listOf(SportType.SOCCER, SportType.HOCKEY)) {
                     val sign = if (scoringDeltaPerTeam > 0) "+" else ""
@@ -168,7 +185,8 @@ data class RuleCommitteeModifierSummary(
     val reboundStatMultiplier: Double,
     val totalIntegrityDelta: Int,
     val totalParityDelta: Int,
-    val totalFanAppealDelta: Int
+    val totalFanAppealDelta: Int,
+    val annualTvInventoryBonusMillions: Long = 0L
 ) {
     companion object {
         val NONE = RuleCommitteeModifierSummary(
@@ -187,7 +205,8 @@ data class RuleCommitteeModifierSummary(
             reboundStatMultiplier = 1.0,
             totalIntegrityDelta = 0,
             totalParityDelta = 0,
-            totalFanAppealDelta = 0
+            totalFanAppealDelta = 0,
+            annualTvInventoryBonusMillions = 0L
         )
     }
 }
@@ -207,6 +226,30 @@ data class RuleCommitteeState(
 }
 
 object RuleCommitteeEngine {
+
+    const val MANDATE_SECOND_BYE_WEEK_RULE_ID = "rc_mandate_2nd_bye_week"
+
+    fun mandateSecondByeWeekProposal(sportType: SportType): SportRuleAmendment = SportRuleAmendment(
+        id = MANDATE_SECOND_BYE_WEEK_RULE_ID,
+        sportType = sportType,
+        title = "Mandate 2nd Bye Week",
+        categoryLabel = "Calendar & Player Welfare",
+        sponsorName = "Union & Broadcast Partners",
+        focusLever = RuleCommitteeFocusLever.PLAYER_SAFETY,
+        summary = "Expands each club's regular-season bye allocation from 1 to 2 weeks, extending the national TV calendar while safeguarding star health.",
+        simulationEffectSummary = "Upgrades byeWeeksPerTeam to 2, grants +12 Union Happiness, unlocks +\$12M annual TV inventory bonus, cuts league-wide injury risk (0.88x), and costs -4 Purist Fan Sentiment.",
+        proPerspective = "Players Union hails recovery windows while networks monetize an extra broadcast week.",
+        contraPerspective = "Purist fans object to stretching the traditional calendar length (-4 Purist Sentiment).",
+        injuryRiskMultiplier = 0.88,
+        integrityDelta = 2,
+        parityDelta = 2,
+        fanAppealDelta = 1,
+        unionHappinessDelta = 12,
+        annualTvBonusMillions = 12L,
+        dieHardFanSentimentDelta = -4,
+        casualFanSentimentDelta = 2,
+        targetByeWeeksPerTeam = 2
+    )
 
     fun defaultMembersForSport(sportType: SportType): List<RuleCommitteeMember> {
         val sportLabel = when (sportType) {
@@ -359,7 +402,8 @@ object RuleCommitteeEngine {
                 injuryRiskMultiplier = 0.78,
                 integrityDelta = 3,
                 fanAppealDelta = 5
-            )
+            ),
+            mandateSecondByeWeekProposal(SportType.BASKETBALL)
         )
 
         SportType.FOOTBALL -> listOf(
@@ -465,7 +509,8 @@ object RuleCommitteeEngine {
                 integrityDelta = 9,
                 parityDelta = 2,
                 fanAppealDelta = 4
-            )
+            ),
+            mandateSecondByeWeekProposal(SportType.FOOTBALL)
         )
 
         SportType.SOCCER -> listOf(
@@ -568,7 +613,8 @@ object RuleCommitteeEngine {
                 defenseStatMultiplier = 1.15,
                 integrityDelta = 9,
                 parityDelta = 3
-            )
+            ),
+            mandateSecondByeWeekProposal(SportType.SOCCER)
         )
 
         SportType.BASEBALL -> listOf(
@@ -670,7 +716,8 @@ object RuleCommitteeEngine {
                 defenseStatMultiplier = 1.20,
                 parityDelta = 5,
                 fanAppealDelta = -2
-            )
+            ),
+            mandateSecondByeWeekProposal(SportType.BASEBALL)
         )
 
         SportType.HOCKEY -> listOf(
@@ -770,7 +817,8 @@ object RuleCommitteeEngine {
                 integrityDelta = 8,
                 parityDelta = 2,
                 fanAppealDelta = 4
-            )
+            ),
+            mandateSecondByeWeekProposal(SportType.HOCKEY)
         )
     }
 
@@ -808,6 +856,8 @@ object RuleCommitteeEngine {
         val rebMult = enacted.fold(1.0) { acc, item -> acc * item.reboundStatMultiplier }
             .coerceIn(0.85, 1.75)
 
+        val annualTvBonus = enacted.sumOf { it.annualTvBonusMillions }.coerceAtLeast(0L)
+
         return RuleCommitteeModifierSummary(
             sportType = sportType,
             activeRuleCount = enacted.size,
@@ -824,8 +874,27 @@ object RuleCommitteeEngine {
             reboundStatMultiplier = Math.round(rebMult * 100.0) / 100.0,
             totalIntegrityDelta = enacted.sumOf { it.integrityDelta },
             totalParityDelta = enacted.sumOf { it.parityDelta },
-            totalFanAppealDelta = enacted.sumOf { it.fanAppealDelta }
+            totalFanAppealDelta = enacted.sumOf { it.fanAppealDelta },
+            annualTvInventoryBonusMillions = annualTvBonus
         )
+    }
+
+    fun computeSimulationModifiers(
+        ruleBook: LeagueRuleBook,
+        sportType: SportType,
+        state: RuleCommitteeState
+    ): RuleCommitteeModifierSummary {
+        val base = computeSimulationModifiers(state = state, sportType = sportType)
+        val has2ndByeRule = ruleBook.byeWeeksPerTeam >= 2 &&
+            MANDATE_SECOND_BYE_WEEK_RULE_ID !in base.activeRuleIds
+        return if (has2ndByeRule) {
+            base.copy(
+                injuryRiskMultiplier = Math.round((base.injuryRiskMultiplier * 0.88).coerceIn(0.45, 1.85) * 100.0) / 100.0,
+                annualTvInventoryBonusMillions = base.annualTvInventoryBonusMillions + 12L
+            )
+        } else {
+            base
+        }
     }
 
     fun evaluateCommitteeReview(

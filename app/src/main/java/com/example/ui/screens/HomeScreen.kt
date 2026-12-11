@@ -53,6 +53,7 @@ import com.example.ui.components.HomeTradeDeadlineFrenzyCard
 import com.example.ui.components.LeagueNewsComponent
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StadiumUltimatumCard
+import com.example.ui.components.TeamsOnByePillStrip
 import com.example.ui.components.StarFlightRiskAlertCard
 import com.example.ui.components.TeamBadge
 import com.example.ui.theme.*
@@ -896,9 +897,13 @@ fun HomeScreen(
                     key = "depth_charts",
                     icon = Icons.Default.LocalHospital,
                     accent = depthAccent,
-                    title = "Depth Charts & Injury Watch",
-                    subtitle = if (totalHoles > 0) "$totalHoles starter hole(s) • $totalInjured injured" else "$totalInjured active injuries • Starters set",
-                    buttonLabel = "Lineups",
+                    title = "Medical Report, Lineups & Insurance",
+                    subtitle = if (totalHoles > 0) {
+                        "$totalHoles starter hole(s) • $totalInjured injured • \$${uiState.medicalInsuranceState.totalPayoutsCollectedMillions}M payouts"
+                    } else {
+                        "$totalInjured injured • ${uiState.medicalInsuranceState.selectedTier.badgeLabel} (\$${uiState.medicalInsuranceState.totalPayoutsCollectedMillions}M)"
+                    },
+                    buttonLabel = "Medical",
                     buttonTestTag = "btn_open_depth_charts",
                     rowTestTag = "banner_depth_charts",
                     onClick = { viewModel.openDepthChart() }
@@ -1115,6 +1120,17 @@ fun HomeScreen(
                     onClick = { viewModel.openRecordBook(true) }
                 ),
                 DeskHubActionSpec(
+                    key = "trophy_cabinet",
+                    icon = Icons.Default.MilitaryTech,
+                    accent = GoldPrimary,
+                    title = "Trophy Cabinet & Retired Jerseys",
+                    subtitle = "${uiState.championshipTrophyRecords.size.coerceAtLeast(uiState.valuationHistory.size)} Titles • ${uiState.retiredJerseys.size} Retired Numbers • Legacy Awards",
+                    buttonLabel = "Cabinet",
+                    buttonTestTag = "btn_open_trophy_cabinet",
+                    rowTestTag = "banner_trophy_cabinet",
+                    onClick = { viewModel.openTrophyCabinet(true) }
+                ),
+                DeskHubActionSpec(
                     key = "rivalries",
                     icon = Icons.Default.Whatshot,
                     accent = CrimsonAlert,
@@ -1167,11 +1183,30 @@ fun HomeScreen(
 
         // 9. Match Results Section
         if (uiState.currentWeekMatches.isNotEmpty()) {
+            val shownMatchesWeek = uiState.currentWeekMatches.firstOrNull()?.week
+                ?: if (uiState.seasonPhase == SeasonPhase.REGULAR_SEASON) (uiState.currentWeek - 1).coerceAtLeast(1) else uiState.currentWeek
+            val playingIds = uiState.currentWeekMatches.asSequence()
+                .flatMap { sequenceOf(it.homeTeamId, it.awayTeamId) }
+                .toSet()
+            val byeTeamsThisSlate = if (uiState.seasonPhase == SeasonPhase.REGULAR_SEASON) {
+                uiState.franchises.filter { it.id !in playingIds }
+            } else emptyList()
             item(key = "matches_header") {
                 SectionHeader(
-                    title = "Week ${if (uiState.seasonPhase == SeasonPhase.REGULAR_SEASON) (uiState.currentWeek - 1).coerceAtLeast(1) else uiState.currentWeek} Match Results",
+                    title = "Week $shownMatchesWeek Match Results",
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
+            }
+            if (byeTeamsThisSlate.isNotEmpty()) {
+                item(key = "matches_bye_strip") {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        TeamsOnByePillStrip(
+                            week = shownMatchesWeek,
+                            byeTeams = byeTeamsThisSlate,
+                            schedulePlan = uiState.seasonScheduleState.activeSeasonSchedule
+                        )
+                    }
+                }
             }
             items(uiState.currentWeekMatches, key = { it.id }) { match ->
                 val home = uiState.franchises.find { it.id == match.homeTeamId }
