@@ -247,6 +247,10 @@ fun CrisisDirectorStorylineBottomSheet(
         CrisisDirectorArcType.SCORCHED_EARTH_PODCAST -> Icons.Default.Mic
         CrisisDirectorArcType.MIDNIGHT_MOVING_VANS -> Icons.Default.LocalShipping
         CrisisDirectorArcType.RARE_DISASTER_MEDICAL_EMERGENCY -> Icons.Default.HealthAndSafety
+        CrisisDirectorArcType.REPLACEMENT_REFS -> Icons.Default.Sports
+        CrisisDirectorArcType.PARTY_YACHT_SCANDAL -> Icons.Default.DirectionsBoat
+        CrisisDirectorArcType.SUPERTEAM_TAMPERING -> Icons.Default.Groups
+        CrisisDirectorArcType.PED_RECORD_SCANDAL -> Icons.Default.Biotech
     }
     val stageTitle = when (arc.currentStage) {
         1 -> arc.arcType.act1Title

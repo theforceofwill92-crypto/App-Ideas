@@ -34,7 +34,9 @@ data class PlayerSeasonLogEntry(
     val gamesPlayed: Int,
     val stats: PlayerSeasonStatsSnapshot,
     val awards: List<String> = emptyList(),
-    val isRivalLeague: Boolean = false
+    val isRivalLeague: Boolean = false,
+    val isTaintedSeason: Boolean = false,
+    val taintReason: String? = null
 )
 
 enum class MilestoneType(val badge: String, val accentHex: Long) {

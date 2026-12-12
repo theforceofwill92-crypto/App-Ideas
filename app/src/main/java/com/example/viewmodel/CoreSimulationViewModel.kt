@@ -1454,9 +1454,16 @@ class CoreSimulationViewModel : ViewModel() {
                     seasonYear = state.currentYear,
                     weekNumber = week
                 )
+            val nextCbaYearsOnLockoutEnd = (nextState.unionAgreement.cbaYearsRemaining - 1).coerceAtLeast(0)
+            val cbaExpiredHeadline = if (nextCbaYearsOnLockoutEnd <= 0) {
+                "CBA EXPIRED (0 YEARS LEFT): Mandatory CBA Bargaining Summit convened before next season can begin!"
+            } else null
             nextState = nextState.copy(
                 franchises = lotConflictFranchises,
                 receivershipState = tribunalStateAfterLottery,
+                unionAgreement = nextState.unionAgreement.copy(cbaYearsRemaining = nextCbaYearsOnLockoutEnd),
+                cbaYearsLeft = nextCbaYearsOnLockoutEnd,
+                showCbaBargainingSummit = nextCbaYearsOnLockoutEnd <= 0 && tribunalStateAfterLottery.activeTribunal == null,
                 activeOffSeasonSession = offSeasonSession,
                 upcomingDraftClassYear = state.currentYear,
                 upcomingDraftClass = offSeasonSession.draftProspectPool,
@@ -1471,7 +1478,7 @@ class CoreSimulationViewModel : ViewModel() {
                 rsnCrisis = RsnCrisisEngine.evaluateOffseasonEntry(nextState.rsnCrisis),
                 retaliationCrisisState = RetaliationCrisisEngine.evaluateOffseasonEntry(nextState.retaliationCrisisState),
                 extendedNettingCrisisState = ExtendedNettingCrisisEngine.evaluateOffseasonEntry(nextState.extendedNettingCrisisState),
-                recentNews = (lotConflictHeadlines + listOfNotNull(tribunalHeadlineAfterLottery) + nextState.recentNews).take(20)
+                recentNews = (listOfNotNull(cbaExpiredHeadline) + lotConflictHeadlines + listOfNotNull(tribunalHeadlineAfterLottery) + nextState.recentNews).take(20)
             )
         }
 
@@ -2706,6 +2713,61 @@ class CoreSimulationViewModel : ViewModel() {
             )
         }
 
+        val canRollDirectorArc = resultState.crisisDirectorState.activeArc == null &&
+            !extendedNettingEval.triggeredStage1 &&
+            extendedNettingEval.updatedState.activeCrisis == null &&
+            midSeasonRetaliationTrigger.updatedState.activeCrisis == null &&
+            !rematchRetaliationOutcome.stage2Triggered &&
+            !midSeasonRetaliationTrigger.triggered &&
+            !updatedEndorsementCrisis.isModalActive &&
+            !updatedRsnCrisis.isModalActive &&
+            resultState.civicRiotCrisisState.activeCrisis == null &&
+            finalDilemmaForWeek == null &&
+            week in 6..13 &&
+            resultState.crisisDirectorState.completedArcYears.values.none { it == resultState.currentYear }
+
+        val (postDirectorCdState, directorHeadline) = if (canRollDirectorArc) {
+            val roll = kotlin.math.abs(resultState.currentYear * 31 + week * 17 + resultState.franchises.sumOf { it.wins }) % 100
+            if (roll < 10) {
+                val eligibleArcs = listOf(
+                    CrisisDirectorArcType.REPLACEMENT_REFS,
+                    CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+                    CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+                    CrisisDirectorArcType.PED_RECORD_SCANDAL
+                ).filter { arcType ->
+                    resultState.crisisDirectorState.completedArcYears[arcType.name] != resultState.currentYear
+                }
+                val chosen = eligibleArcs.getOrNull(roll % eligibleArcs.size.coerceAtLeast(1))
+                if (chosen != null) {
+                    CrisisDirectorEngine.triggerArc(
+                        state = resultState.crisisDirectorState,
+                        arcType = chosen,
+                        franchises = midSeasonRetaliationTrigger.updatedFranchises,
+                        cities = resultState.cities,
+                        seasonYear = resultState.currentYear,
+                        weekNumber = week,
+                        sportType = sport,
+                        seasonPlayedMatches = rematchRetaliationOutcome.updatedAllSeasonMatches
+                    )
+                } else resultState.crisisDirectorState to null
+            } else resultState.crisisDirectorState to null
+        } else {
+            resultState.crisisDirectorState to null
+        }
+        directorHeadline?.let { headline ->
+            scandalExtraHeadlines.add(0, headline)
+            emitDashboardSnackbar(
+                DashboardSnackbarEvent(
+                    id = "snack_cd_mid_${resultState.currentYear}_w$week",
+                    type = DashboardAlertType.CRISIS_ALERT,
+                    severity = DashboardAlertSeverity.CRITICAL,
+                    message = headline,
+                    actionLabel = "Resolve",
+                    targetRoute = DashboardSnackbarRoute.CRISIS_COMMAND
+                )
+            )
+        }
+
         resultState = resultState.copy(
             franchises = midSeasonRetaliationTrigger.updatedFranchises,
             currentWeekMatches = rematchRetaliationOutcome.updatedPlayedMatches,
@@ -2720,6 +2782,7 @@ class CoreSimulationViewModel : ViewModel() {
             leagueSponsors = postScandalLeagueSponsors,
             endorsementCrisis = updatedEndorsementCrisis,
             rsnCrisis = updatedRsnCrisis,
+            crisisDirectorState = postDirectorCdState,
             retaliationCrisisState = midSeasonRetaliationTrigger.updatedState,
             extendedNettingCrisisState = extendedNettingEval.updatedState,
             annualRandomEventState = annualEval.updatedAnnualState,
@@ -3897,7 +3960,11 @@ class CoreSimulationViewModel : ViewModel() {
                 globalBroadcastRevenueMillions = globalBroadcastOutcome?.tvCashMillions ?: 0L,
                 lastWorldSummary = worldTransition.headline
             ) ?: state.worldChampionshipState
-            val poConflictNews = listOfNotNull(civicRiotTrigger.headline, poTribunalHeadline, globalBroadcastOutcome?.headline, worldTransition?.headline) + poLotteryHeadlines + poReceivershipTick.headlines + poWinConflictHeadlines
+            val nextCbaYearsOnOffseason = (state.unionAgreement.cbaYearsRemaining - 1).coerceAtLeast(0)
+            val cbaExpiryHeadline = if (nextCbaYearsOnOffseason <= 0) {
+                "CBA EXPIRED (0 YEARS LEFT): Mandatory CBA Bargaining Summit convened before next season can open!"
+            } else null
+            val poConflictNews = listOfNotNull(cbaExpiryHeadline, civicRiotTrigger.headline, poTribunalHeadline, globalBroadcastOutcome?.headline, worldTransition?.headline) + poLotteryHeadlines + poReceivershipTick.headlines + poWinConflictHeadlines
             val preTrendState = state.copy(
                 currentWeek = nextWeek,
                 seasonPhase = SeasonPhase.OFF_SEASON,
@@ -3921,6 +3988,9 @@ class CoreSimulationViewModel : ViewModel() {
                 ownerApprovalRating = (state.ownerApprovalRating + poReceivershipTick.ownerApprovalDelta + (halftimeAutoOutcome?.ownerApprovalDelta ?: 0)).coerceIn(5, 100),
                 smallMarketApproval = finalsFactionApprovals.smallMarketApproval,
                 bigMarketApproval = finalsFactionApprovals.bigMarketApproval,
+                unionAgreement = state.unionAgreement.copy(cbaYearsRemaining = nextCbaYearsOnOffseason),
+                cbaYearsLeft = nextCbaYearsOnOffseason,
+                showCbaBargainingSummit = nextCbaYearsOnOffseason <= 0 && poTribunalState.activeTribunal == null,
                 receivershipState = poTribunalState,
                 playoffSystemState = nextSeasonHostState,
                 worldChampionshipState = completedWorldState,
@@ -4647,7 +4717,7 @@ class CoreSimulationViewModel : ViewModel() {
             luxuryBoxRevenueMultiplier = ExtendedNettingCrisisEngine.luxuryBoxRevenueMultiplier(state.ruleBook),
             committeeTvBonusMillions = committeeTvBonusRollover
         )
-        val decrementedCbaYears = (state.unionAgreement.cbaYearsRemaining - 1).coerceAtLeast(0)
+        val preservedCbaYears = state.cbaYearsLeft.coerceAtLeast(state.unionAgreement.cbaYearsRemaining).coerceAtLeast(0)
         val rsnCapPenalty = if (!state.rsnCrisis.salaryCapStabilized) state.rsnCrisis.salaryCapDropMillions else 0L
         val nextCapAfterCrises = if (rsnCapPenalty > 0L) {
             (state.unionAgreement.salaryCapMillions - rsnCapPenalty)
@@ -4664,7 +4734,7 @@ class CoreSimulationViewModel : ViewModel() {
             0
         }
         val rolledUnionAgreement = state.unionAgreement.copy(
-            cbaYearsRemaining = decrementedCbaYears,
+            cbaYearsRemaining = preservedCbaYears,
             salaryCapMillions = nextCapAfterCrises,
             unionSatisfaction = state.unionAgreement.unionSatisfaction.coerceIn(10, permanentUnionCeiling),
             consecutiveLockoutSeasons = nextConsecutiveLockouts
@@ -5011,6 +5081,9 @@ class CoreSimulationViewModel : ViewModel() {
                 seasonYear = nextYear
             ),
             unionAgreement = rolledUnionAgreement,
+            cbaYearsLeft = preservedCbaYears,
+            lockoutState = LockoutState(),
+            showCbaBargainingSummit = false,
             officiatingState = rolledOfficiatingState,
             leagueValuationMillions = state.leagueValuationMillions + offSeasonFacilityTick.totalLeagueValuationGainMillions + facilityAppreciationDelta,
             leagueIntegrityScore = (state.leagueIntegrityScore - stadiumRolloverCheck.totalLeaguePrDrain).coerceIn(0, 100),

@@ -239,6 +239,8 @@ data class MasterLeagueSchemaSnapshot(
     val playoffSeriesFormat: PlayoffSeriesFormat,
     val rivalLeagueActive: Boolean,
     val franchisesCount: Int,
+    val cbaYearsLeft: Int = 5,
+    val lockoutState: LockoutState = LockoutState(),
     val updatedAtTimestamp: Long = System.currentTimeMillis()
 )
 
@@ -253,7 +255,7 @@ object MASTER_LEAGUE_SCHEMA {
         "identity" to "Commissioner, League Name, Sport, Player Makeup, Era, Archetype",
         "calendar" to "Season Year, Current Week, Regular Season Length, Playoff Format",
         "economics" to "Salary Cap, Reserve Cash, Enterprise Valuation, Era Scale",
-        "governance" to "Owner Approval, Union Happiness, Fan Sentiment, Sponsor Trust",
+        "governance" to "Owner Approval, Union Happiness, Fan Sentiment, Sponsor Trust, CBA & Lockout",
         "topology" to "Enabled Conferences, Franchises, Active Rival League",
         "legacy" to "Hall of Commissioners Saved Runs"
     )
@@ -281,7 +283,9 @@ object MASTER_LEAGUE_SCHEMA {
         enabledConferences: Set<Conference>,
         playoffSeriesFormat: PlayoffSeriesFormat,
         rivalLeagueActive: Boolean,
-        franchisesCount: Int
+        franchisesCount: Int,
+        cbaYearsLeft: Int = 5,
+        lockoutState: LockoutState = LockoutState()
     ): MasterLeagueSchemaSnapshot = MasterLeagueSchemaSnapshot(
         schemaVersion = VERSION,
         runId = runId,
@@ -307,6 +311,8 @@ object MASTER_LEAGUE_SCHEMA {
         playoffSeriesFormat = playoffSeriesFormat,
         rivalLeagueActive = rivalLeagueActive,
         franchisesCount = franchisesCount,
+        cbaYearsLeft = cbaYearsLeft,
+        lockoutState = lockoutState,
         updatedAtTimestamp = System.currentTimeMillis()
     )
 }

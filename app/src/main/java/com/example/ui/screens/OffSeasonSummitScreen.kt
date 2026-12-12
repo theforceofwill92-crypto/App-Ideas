@@ -186,6 +186,65 @@ fun OffSeasonSummitScreen(
                 }
             }
 
+            // CBA Expiry / Lockout Gating Banner (blocks advancing season until ratified)
+            if (!isReviewMode && (uiState.cbaYearsLeft <= 0 || uiState.lockoutState.active)) {
+                item(key = "offseason_cba_summit_gate_banner") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_offseason_cba_gate"),
+                        colors = CardDefaults.cardColors(containerColor = CrimsonAlert.copy(alpha = 0.14f)),
+                        border = BorderStroke(1.5.dp, CrimsonAlert.copy(alpha = 0.75f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (uiState.lockoutState.active) {
+                                    "CBA LOCKOUT ACTIVE • ${uiState.lockoutState.stageTitle.uppercase()}"
+                                } else {
+                                    "CBA EXPIRED • 0 YEARS REMAINING"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = CrimsonAlert
+                            )
+                            Text(
+                                text = "Advancing to the next season is blocked until Owners and the Players Union ratify a new 5-Year Collective Bargaining Agreement.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Button(
+                                onClick = { viewModel.openCbaBargainingSummit(true) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CrimsonAlert,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_offseason_open_cba_summit")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Handshake,
+                                    contentDescription = "Open CBA Bargaining Summit",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Open CBA Bargaining Summit",
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Ceremonial Retirement Ready Banner (unlocked at seasonsCompleted >= 30)
             if (uiState.endOfCareerState.canAnnounceRetirement) {
                 item(key = "offseason_retirement_unlocked_banner") {
@@ -480,11 +539,13 @@ fun OffSeasonSummitScreen(
                             jobSecurityState = uiState.jobSecurityLegacyState,
                             realignmentState = uiState.realignmentPlayoffState,
                             openExpansionCitiesCount = openExpansionCitiesCount,
+                            isCbaRatificationRequired = uiState.cbaYearsLeft <= 0 || uiState.lockoutState.active,
                             isReviewMode = isReviewMode,
                             onOpenSchedule = { viewModel.setOffSeasonStep(OffSeasonStep.SCHEDULE_CALENDAR) },
                             onOpenAnnualReview = { viewModel.setOffSeasonStep(OffSeasonStep.ANNUAL_REVIEW) },
                             onOpenRealignmentPlayoffs = { viewModel.openRealignmentPlayoffsScreen(true) },
                             onOpenMultiTeamExpansion = { showMultiTeamSetupDialog = true },
+                            onOpenCbaSummit = { viewModel.openCbaBargainingSummit(true) },
                             onFinalize = { viewModel.finalizeAndInaugurateNewSeason() },
                             onClose = { viewModel.closeOffSeasonSummit() }
                         )
@@ -2530,11 +2591,13 @@ private fun SummaryParityPanel(
     jobSecurityState: JobSecurityLegacyState,
     realignmentState: RealignmentPlayoffState,
     openExpansionCitiesCount: Int,
+    isCbaRatificationRequired: Boolean,
     isReviewMode: Boolean,
     onOpenSchedule: () -> Unit,
     onOpenAnnualReview: () -> Unit,
     onOpenRealignmentPlayoffs: () -> Unit,
     onOpenMultiTeamExpansion: () -> Unit,
+    onOpenCbaSummit: () -> Unit,
     onFinalize: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -2905,22 +2968,44 @@ private fun SummaryParityPanel(
             }
 
             if (!isReviewMode) {
-                Button(
-                    onClick = onFinalize,
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("btn_finalize_offseason")
-                ) {
-                    Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = Color.Black)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Ratify Off-Season & Launch ${session.year + 1} Pre-Season",
-                        color = Color.Black,
-                        fontWeight = FontWeight.Black
-                    )
+                if (isCbaRatificationRequired) {
+                    Button(
+                        onClick = onOpenCbaSummit,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CrimsonAlert,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("btn_summary_open_cba_summit")
+                    ) {
+                        Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = Color.White)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "CBA Expired — Ratify 5-Year CBA to Unlock Next Season",
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onFinalize,
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("btn_finalize_offseason")
+                    ) {
+                        Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = Color.Black)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Ratify Off-Season & Launch ${session.year + 1} Pre-Season",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
                 }
             } else {
                 OutlinedButton(

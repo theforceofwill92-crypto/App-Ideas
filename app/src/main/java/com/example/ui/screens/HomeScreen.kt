@@ -1108,27 +1108,16 @@ fun HomeScreen(
             headerTestTag = "group_competition_lore",
             rows = listOf(
                 DeskHubActionSpec(
-                    key = "records",
+                    key = "league_archives",
                     icon = Icons.Default.EmojiEvents,
                     accent = GoldPrimary,
-                    title = "Record Book & Hall of Fame",
-                    subtitle = latestPotw?.let { "POTW W${it.week}: ${it.playerName} (${it.franchiseName})" }
-                        ?: "${uiState.recordBook.allRecordsCount} Records • ${uiState.hallOfFame.size} Immortals",
-                    buttonLabel = "Records",
+                    title = "League Archives: Records, HoF & Trophy Cabinet",
+                    subtitle = (latestPotw?.let { "POTW W${it.week}: ${it.playerName} • " } ?: "") +
+                        "${uiState.recordBook.allRecordsCount} Records • ${uiState.hallOfFame.size} HoF • ${uiState.championshipTrophyRecords.size.coerceAtLeast(uiState.valuationHistory.size)} Titles • ${uiState.retiredJerseys.size} Jerseys",
+                    buttonLabel = "Archives",
                     buttonTestTag = "btn_open_record_book",
                     rowTestTag = "banner_record_book",
                     onClick = { viewModel.openRecordBook(true) }
-                ),
-                DeskHubActionSpec(
-                    key = "trophy_cabinet",
-                    icon = Icons.Default.MilitaryTech,
-                    accent = GoldPrimary,
-                    title = "Trophy Cabinet & Retired Jerseys",
-                    subtitle = "${uiState.championshipTrophyRecords.size.coerceAtLeast(uiState.valuationHistory.size)} Titles • ${uiState.retiredJerseys.size} Retired Numbers • Legacy Awards",
-                    buttonLabel = "Cabinet",
-                    buttonTestTag = "btn_open_trophy_cabinet",
-                    rowTestTag = "banner_trophy_cabinet",
-                    onClick = { viewModel.openTrophyCabinet(true) }
                 ),
                 DeskHubActionSpec(
                     key = "rivalries",

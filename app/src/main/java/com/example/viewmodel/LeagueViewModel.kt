@@ -221,6 +221,7 @@ data class LeagueUiState(
     val pastAwardsCeremonies: List<YearlyAwardsCeremony> = emptyList(),
     val showRecordBookScreen: Boolean = false,
     val showTrophyCabinetScreen: Boolean = false,
+    val recordBookInitialSection: Int = 0,
     val championshipTrophyRecords: List<ChampionshipTrophyRecord> = emptyList(),
     val retiredJerseys: List<RetiredJerseyRecord> = emptyList(),
     val showDepthChartScreen: Boolean = false,
@@ -354,7 +355,12 @@ data class LeagueUiState(
     val showBoardroomMeetingScreen: Boolean = false,
     val showDraftLotteryNightModal: Boolean = false,
     val showDebugDrawer: Boolean = false,
-    val lastDebugActionStatus: String? = null
+    val lastDebugActionStatus: String? = null,
+    val cbaYearsLeft: Int = 5,
+    val lockoutState: LockoutState = LockoutState(),
+    val showCbaBargainingSummit: Boolean = false,
+    val cbaSelections: CbaBargainingSelections = CbaBargainingSelections(),
+    val lastCbaSummitMessage: String? = null
 ) {
     val activeCrisis: ActiveLeagueCrisis?
         get() = civicRiotCrisisState.activeCrisis?.takeIf { it.shouldPresentModalNow }
@@ -568,7 +574,7 @@ class LeagueViewModel(
                     playerRevenueSharePct = saved.playerRevenueSharePct,
                     salaryCapType = try { SalaryCapType.valueOf(saved.salaryCapType) } catch (e: Exception) { SalaryCapType.SOFT_CAP_LUXURY_TAX },
                     salaryCapMillions = saved.salaryCapMillions,
-                    cbaYearsRemaining = extCba?.cbaYearsRemaining ?: 3,
+                    cbaYearsRemaining = extCba?.cbaYearsRemaining ?: 5,
                     isLockoutActive = extCba?.isLockoutActive ?: false,
                     lockoutWeeksLost = extCba?.lockoutWeeksLost ?: 0,
                     lastLockoutSeasonYear = extCba?.lastLockoutSeasonYear ?: 0,
@@ -904,7 +910,13 @@ class LeagueViewModel(
                                 boardroomState = repository.loadQuarterlyBoardroomState() ?: finalized.boardroomState,
                                 ownerApprovalRating = computed.overallApproval,
                                 smallMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL }) computed.smallMarketApproval else (savedMarkets?.first ?: computed.smallMarketApproval),
-                                bigMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }) computed.bigMarketApproval else (savedMarkets?.second ?: computed.bigMarketApproval)
+                                bigMarketApproval = if (finalized.franchises.any { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }) computed.bigMarketApproval else (savedMarkets?.second ?: computed.bigMarketApproval),
+                                cbaYearsLeft = savedSchema?.cbaYearsLeft ?: extCba?.cbaYearsRemaining ?: union.cbaYearsRemaining,
+                                lockoutState = savedSchema?.lockoutState ?: LockoutState(
+                                    active = extCba?.isLockoutActive ?: union.isLockoutActive,
+                                    stage = extCba?.lockoutStage ?: if (union.isLockoutActive) 1 else 0,
+                                    consecutiveCanceledSeasons = extCba?.consecutiveLockoutSeasons ?: union.consecutiveLockoutSeasons
+                                )
                             )
                         }
                     }
@@ -1213,8 +1225,8 @@ class LeagueViewModel(
             repository.saveDashboardTrends(snapshotNow.dashboardTrends)
             prefWrites++
         }
-        if (prev == null || snapshotNow.unionAgreement !== prev.unionAgreement) {
-            repository.saveLaborCbaExtendedState(snapshotNow.unionAgreement)
+        if (prev == null || snapshotNow.unionAgreement !== prev.unionAgreement || snapshotNow.lockoutState !== prev.lockoutState) {
+            repository.saveLaborCbaExtendedState(snapshotNow.unionAgreement, snapshotNow.lockoutState.stage)
             prefWrites++
         }
         if (prev == null || snapshotNow.managedFranchiseId != prev.managedFranchiseId) {
@@ -1364,7 +1376,9 @@ class LeagueViewModel(
             snapshotNow.ruleBook.enabledConferences != prev.ruleBook.enabledConferences ||
             snapshotNow.playoffSystemState.seriesFormat !== prev.playoffSystemState.seriesFormat ||
             snapshotNow.rivalLeague.isActive != prev.rivalLeague.isActive ||
-            snapshotNow.franchises.size != prev.franchises.size
+            snapshotNow.franchises.size != prev.franchises.size ||
+            snapshotNow.cbaYearsLeft != prev.cbaYearsLeft ||
+            snapshotNow.lockoutState !== prev.lockoutState
         if (masterSchemaDirty) {
             masterLeagueLocalStore.saveActiveSchemaSnapshot(
                 MASTER_LEAGUE_SCHEMA.extractSnapshot(
@@ -1390,7 +1404,9 @@ class LeagueViewModel(
                     enabledConferences = snapshotNow.ruleBook.enabledConferences,
                     playoffSeriesFormat = snapshotNow.playoffSystemState.seriesFormat,
                     rivalLeagueActive = snapshotNow.rivalLeague.isActive,
-                    franchisesCount = snapshotNow.franchises.size
+                    franchisesCount = snapshotNow.franchises.size,
+                    cbaYearsLeft = snapshotNow.cbaYearsLeft,
+                    lockoutState = snapshotNow.lockoutState
                 )
             )
             prefWrites++
@@ -1782,12 +1798,25 @@ class LeagueViewModel(
         }
     }
 
-    fun openRecordBook(open: Boolean = true) {
-        _uiState.update { it.copy(showRecordBookScreen = open) }
+    fun openRecordBook(open: Boolean = true, initialSection: Int = 0) {
+        _uiState.update {
+            if (open) {
+                it.copy(
+                    showRecordBookScreen = true,
+                    showTrophyCabinetScreen = (initialSection == 1),
+                    recordBookInitialSection = initialSection.coerceIn(0, 1)
+                )
+            } else {
+                it.copy(
+                    showRecordBookScreen = false,
+                    showTrophyCabinetScreen = false
+                )
+            }
+        }
     }
 
     fun openTrophyCabinet(open: Boolean = true) {
-        _uiState.update { it.copy(showTrophyCabinetScreen = open) }
+        openRecordBook(open = open, initialSection = 1)
     }
 
     fun retireJerseyToRafters(franchiseId: String, playerId: String): Pair<Boolean, String> {
@@ -3000,7 +3029,18 @@ class LeagueViewModel(
     }
 
     fun finalizeAndInaugurateNewSeason() {
-        val nextState = coreSimulationViewModel.finalizeAndInaugurateNewSeason(_uiState.value)
+        val current = _uiState.value
+        if (current.cbaYearsLeft <= 0 || current.lockoutState.active) {
+            _uiState.update {
+                it.copy(
+                    showCbaBargainingSummit = true,
+                    lastCbaSummitMessage = "CBA Bargaining Summit mandatory: ratify a 5-year CBA before inaugurating the next season."
+                )
+            }
+            persistCurrentState()
+            return
+        }
+        val nextState = coreSimulationViewModel.finalizeAndInaugurateNewSeason(current)
         _uiState.value = nextState
         persistCurrentState()
     }
@@ -6906,6 +6946,13 @@ class LeagueViewModel(
                 leagueValuationMillions = newValuation,
                 franchises = updatedFranchises,
                 unionAgreement = updatedUnion,
+                cbaYearsLeft = updatedUnion.cbaYearsRemaining,
+                lockoutState = if (!updatedUnion.isLockoutActive) {
+                    LockoutState()
+                } else {
+                    it.lockoutState.copy(active = true, stage = it.lockoutState.stage.coerceAtLeast(1))
+                },
+                showCbaBargainingSummit = if (!updatedUnion.isLockoutActive && updatedUnion.cbaYearsRemaining > 0) false else it.showCbaBargainingSummit,
                 ruleBook = it.ruleBook.copy(
                     rules = updatedRules,
                     salaryCapStrictness = syncedStrictness
@@ -7264,6 +7311,9 @@ class LeagueViewModel(
             it.copy(
                 franchises = reactedFranchises,
                 unionAgreement = updatedAgreement,
+                cbaYearsLeft = 5,
+                lockoutState = LockoutState(),
+                showCbaBargainingSummit = false,
                 ruleBook = it.ruleBook.copy(rules = updatedRules),
                 competitiveParityScore = finalParity,
                 ownerApprovalRating = finalOwnerApproval,
@@ -9300,7 +9350,13 @@ class LeagueViewModel(
                 boardroomState = QuarterlyBoardroomState(),
                 showBoardroomMeetingScreen = false,
                 showDebugDrawer = false,
-                lastDebugActionStatus = null
+                lastDebugActionStatus = null,
+                cbaYearsLeft = 5,
+                lockoutState = LockoutState(),
+                showCbaBargainingSummit = false,
+                cbaSelections = CbaBargainingSelections(),
+                lastCbaSummitMessage = null,
+                recordBookInitialSection = 0
             )
         }.withSyncedMarketApprovals()
 
@@ -13875,7 +13931,11 @@ class LeagueViewModel(
             seasonYear = state.currentYear,
             weekNumber = state.currentWeek,
             sportType = state.sportType,
-            leagueName = state.leagueName
+            leagueName = state.leagueName,
+            ruleBook = state.ruleBook,
+            recordBook = state.recordBook,
+            playerCareers = state.playerCareers,
+            tradedPickLedger = state.tradedPickLedger
         )
         if (!outcome.success) return outcome
 
@@ -13915,6 +13975,10 @@ class LeagueViewModel(
                 freeAgentPool = outcome.updatedFreeAgentPool,
                 currentSeasonPlayedMatches = outcome.updatedSeasonPlayedMatches,
                 pendingExpansionRequests = outcome.updatedPendingExpansionRequests,
+                ruleBook = outcome.updatedRuleBook ?: current.ruleBook,
+                recordBook = outcome.updatedRecordBook ?: current.recordBook,
+                playerCareers = outcome.updatedPlayerCareers ?: current.playerCareers,
+                tradedPickLedger = outcome.updatedTradedPickLedger ?: current.tradedPickLedger,
                 rivalries = updatedRivalries,
                 currentWeekMatches = updatedMatches,
                 cashReservesMillions = nextCash,
@@ -14463,7 +14527,9 @@ class LeagueViewModel(
                 retaliationCrisisState = state.retaliationCrisisState,
                 receivershipState = state.receivershipState,
                 internationalOperationsState = state.internationalOperationsState,
-                activeDilemma = state.activeDilemma
+                activeDilemma = state.activeDilemma,
+                cbaYearsLeft = state.cbaYearsLeft,
+                lockoutState = state.lockoutState
             )
         )
 
@@ -14589,7 +14655,11 @@ class LeagueViewModel(
             DebugCrisisOption.SCORCHED_EARTH_PODCAST,
             DebugCrisisOption.MIDNIGHT_RELOCATION,
             DebugCrisisOption.DISASTER_DRAFT,
-            DebugCrisisOption.MEDICAL_EMERGENCY -> {
+            DebugCrisisOption.MEDICAL_EMERGENCY,
+            DebugCrisisOption.REPLACEMENT_REFS,
+            DebugCrisisOption.PARTY_YACHT_SCANDAL,
+            DebugCrisisOption.SUPERTEAM_TAMPERING,
+            DebugCrisisOption.PED_RECORD_SCANDAL -> {
                 val arcType = when (option) {
                     DebugCrisisOption.BRAWL_IN_STANDS -> CrisisDirectorArcType.BRAWL_IN_THE_STANDS
                     DebugCrisisOption.GAMBLING_SCANDAL -> CrisisDirectorArcType.SPORTS_GAMBLING_SCANDAL
@@ -14597,6 +14667,10 @@ class LeagueViewModel(
                     DebugCrisisOption.MIDNIGHT_RELOCATION -> CrisisDirectorArcType.MIDNIGHT_MOVING_VANS
                     DebugCrisisOption.DISASTER_DRAFT,
                     DebugCrisisOption.MEDICAL_EMERGENCY -> CrisisDirectorArcType.RARE_DISASTER_MEDICAL_EMERGENCY
+                    DebugCrisisOption.REPLACEMENT_REFS -> CrisisDirectorArcType.REPLACEMENT_REFS
+                    DebugCrisisOption.PARTY_YACHT_SCANDAL -> CrisisDirectorArcType.PARTY_YACHT_SCANDAL
+                    DebugCrisisOption.SUPERTEAM_TAMPERING -> CrisisDirectorArcType.SUPERTEAM_TAMPERING
+                    DebugCrisisOption.PED_RECORD_SCANDAL -> CrisisDirectorArcType.PED_RECORD_SCANDAL
                     else -> CrisisDirectorArcType.BRAWL_IN_THE_STANDS
                 }
                 val (nextCdRaw, headlineRaw) = CrisisDirectorEngine.triggerArc(
@@ -15508,5 +15582,250 @@ class LeagueViewModel(
         coreSimulationViewModel.syncFromLeagueState(_uiState.value)
         persistCurrentState()
         return outcome
+    }
+
+    // ── CBA Bargaining Summit & 3-Stage Lockout Engine ───────────────────────────
+
+    fun openCbaBargainingSummit(open: Boolean = true) {
+        _uiState.update {
+            it.copy(
+                showCbaBargainingSummit = open,
+                lastCbaSummitMessage = if (!open) null else it.lastCbaSummitMessage
+            )
+        }
+    }
+
+    fun updateCbaRevenueSplit(option: CbaRevenueSplitOption) {
+        _uiState.update {
+            it.copy(
+                cbaSelections = it.cbaSelections.copy(revenueSplit = option),
+                lastCbaSummitMessage = null
+            )
+        }
+    }
+
+    fun updateCbaCapStructure(option: CbaCapStructureOption) {
+        _uiState.update {
+            it.copy(
+                cbaSelections = it.cbaSelections.copy(capStructure = option),
+                lastCbaSummitMessage = null
+            )
+        }
+    }
+
+    fun updateCbaScheduleRest(option: CbaScheduleRestOption) {
+        _uiState.update {
+            it.copy(
+                cbaSelections = it.cbaSelections.copy(scheduleRest = option),
+                lastCbaSummitMessage = null
+            )
+        }
+    }
+
+    fun updateCbaDisciplineEndorsements(option: CbaDisciplineEndorsementsOption) {
+        _uiState.update {
+            it.copy(
+                cbaSelections = it.cbaSelections.copy(disciplineEndorsements = option),
+                lastCbaSummitMessage = null
+            )
+        }
+    }
+
+    fun ratifyFiveYearCbaSummit(): CbaRatificationOutcome {
+        val state = _uiState.value
+        val outcome = CbaBargainingEngine.ratifyFiveYearCba(
+            selections = state.cbaSelections,
+            smallMarketApproval = state.smallMarketApproval,
+            bigMarketApproval = state.bigMarketApproval,
+            currentOwnerApproval = state.ownerApprovalRating,
+            currentSponsorTrust = state.sponsorTrustScore,
+            currentUnion = state.unionAgreement,
+            currentRuleBook = state.ruleBook,
+            franchises = state.franchises,
+            lockoutState = state.lockoutState,
+            startingEra = state.startingEra
+        )
+        if (!outcome.ratified) {
+            _uiState.update { it.copy(lastCbaSummitMessage = outcome.headline) }
+            return outcome
+        }
+
+        val updatedScheduleState = if (state.ruleBook.byeWeeksPerTeam != outcome.updatedRuleBook.byeWeeksPerTeam) {
+            val nextYear = state.currentYear + 1
+            val nextSchedule = ScheduleCalendarEngine.generateFullSeasonSchedule(
+                targetYear = nextYear,
+                regularSeasonWeeks = outcome.updatedRuleBook.regularSeasonWeeks,
+                franchises = outcome.updatedFranchises,
+                rivalries = state.rivalries,
+                cities = state.cities,
+                sportType = state.sportType,
+                byeWeeksPerTeam = outcome.updatedRuleBook.byeWeeksPerTeam
+            )
+            state.seasonScheduleState.copy(upcomingPlan = nextSchedule)
+        } else {
+            state.seasonScheduleState
+        }
+
+        _uiState.update { current ->
+            current.copy(
+                unionAgreement = outcome.updatedUnion,
+                ruleBook = outcome.updatedRuleBook,
+                franchises = outcome.updatedFranchises,
+                smallMarketApproval = outcome.updatedSmallMarketApproval,
+                bigMarketApproval = outcome.updatedBigMarketApproval,
+                ownerApprovalRating = outcome.updatedOwnerApproval,
+                sponsorTrustScore = outcome.updatedSponsorTrustScore,
+                cashReservesMillions = (current.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(-500L),
+                cbaYearsLeft = outcome.cbaYearsLeft,
+                lockoutState = outcome.updatedLockoutState,
+                showCbaBargainingSummit = false,
+                lastCbaSummitMessage = null,
+                seasonScheduleState = updatedScheduleState,
+                recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+            )
+        }
+        notifyFinancialMilestones(state, _uiState.value)
+        recordDashboardTrend("CBA", "cba_summit_${state.currentYear}")
+        refreshJobSecurity(outcome.headline)
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun escalateLockoutInSummit(): LockoutEscalationOutcome {
+        val state = _uiState.value
+        val minCapFloor = (state.startingEra.initialSalaryCapMillions / 2L).coerceAtLeast(8L)
+        val outcome = CbaBargainingEngine.escalateLockoutStage(
+            lockoutState = state.lockoutState,
+            currentSalaryCapMillions = state.unionAgreement.salaryCapMillions,
+            currentLuxuryTaxMillions = state.unionAgreement.luxuryTaxThresholdMillions,
+            rivalLeagueIsActive = state.rivalLeague.isActive,
+            minCapFloorMillions = minCapFloor
+        )
+
+        val updatedFanSentiment = FanSentimentEngine.recordDecisionReaction(
+            currentState = state.fanSentimentState,
+            category = FanDecisionCategory.LABOR_CBA,
+            decisionTitle = outcome.nextLockoutState.stageTitle,
+            decisionSummary = outcome.headline,
+            casualDelta = outcome.fanSentimentDelta,
+            dieHardDelta = outcome.fanSentimentDelta,
+            franchiseName = state.leagueName,
+            cityName = "League HQ",
+            sportType = state.sportType,
+            seasonYear = state.currentYear,
+            weekNumber = state.currentWeek,
+            muteTabloidHeadlines = false
+        )
+        val updatedRivalLeague = if (outcome.rivalHypeDelta != 0 && state.rivalLeague.isActive) {
+            state.rivalLeague.copy(
+                hype = (state.rivalLeague.hype + outcome.rivalHypeDelta).coerceIn(0, 100)
+            )
+        } else state.rivalLeague
+
+        if (outcome.triggersCatastrophicFiring) {
+            _uiState.update { current ->
+                current.copy(
+                    lockoutState = outcome.nextLockoutState,
+                    unionAgreement = current.unionAgreement.copy(
+                        isLockoutActive = true,
+                        salaryCapMillions = outcome.nextSalaryCapMillions,
+                        luxuryTaxThresholdMillions = outcome.updatedLuxuryTaxMillions,
+                        consecutiveLockoutSeasons = outcome.nextLockoutState.consecutiveCanceledSeasons
+                    ),
+                    fanSentimentState = updatedFanSentiment,
+                    rivalLeague = updatedRivalLeague,
+                    showCbaBargainingSummit = false,
+                    lastCbaSummitMessage = outcome.headline,
+                    recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+                )
+            }
+            evaluateAndApplyFiringConditionsIfNeeded()
+            coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+            persistCurrentState()
+            return outcome
+        }
+
+        if (!outcome.seasonCanceled) {
+            _uiState.update { current ->
+                current.copy(
+                    lockoutState = outcome.nextLockoutState,
+                    unionAgreement = current.unionAgreement.copy(
+                        isLockoutActive = true,
+                        salaryCapMillions = outcome.nextSalaryCapMillions,
+                        luxuryTaxThresholdMillions = outcome.updatedLuxuryTaxMillions
+                    ),
+                    cashReservesMillions = (current.cashReservesMillions + outcome.cashDeltaMillions).coerceAtLeast(-500L),
+                    fanSentimentState = updatedFanSentiment,
+                    rivalLeague = updatedRivalLeague,
+                    lastCbaSummitMessage = outcome.headline,
+                    recentNews = (listOf(outcome.headline) + current.recentNews).take(20)
+                )
+            }
+            notifyFinancialMilestones(state, _uiState.value)
+            refreshJobSecurity(outcome.headline)
+            coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+            persistCurrentState()
+            return outcome
+        }
+
+        // Stage 3: Cancel entire season & playoffs (year + 1, skip championship, -30 Fans, -15% Cap)
+        val preparedForCanceledRollover = state.copy(
+            lockoutState = outcome.nextLockoutState,
+            cbaYearsLeft = 0,
+            unionAgreement = state.unionAgreement.copy(
+                isLockoutActive = true,
+                cbaYearsRemaining = 0,
+                salaryCapMillions = outcome.nextSalaryCapMillions,
+                luxuryTaxThresholdMillions = outcome.updatedLuxuryTaxMillions,
+                consecutiveLockoutSeasons = outcome.nextLockoutState.consecutiveCanceledSeasons
+            ),
+            fanSentimentState = updatedFanSentiment,
+            rivalLeague = updatedRivalLeague,
+            seasonChampion = null,
+            seasonRunnerUp = null
+        )
+        val rolled = coreSimulationViewModel.finalizeAndInaugurateNewSeason(preparedForCanceledRollover)
+        _uiState.value = rolled.copy(
+            cbaYearsLeft = 0,
+            lockoutState = outcome.nextLockoutState,
+            showCbaBargainingSummit = true,
+            showOffSeasonScreen = false,
+            seasonChampion = null,
+            seasonRunnerUp = null,
+            unionAgreement = rolled.unionAgreement.copy(
+                isLockoutActive = true,
+                cbaYearsRemaining = 0,
+                salaryCapMillions = outcome.nextSalaryCapMillions,
+                luxuryTaxThresholdMillions = outcome.updatedLuxuryTaxMillions,
+                consecutiveLockoutSeasons = outcome.nextLockoutState.consecutiveCanceledSeasons
+            ),
+            fanSentimentState = updatedFanSentiment,
+            lastCbaSummitMessage = outcome.headline,
+            recentNews = (listOf(outcome.headline) + rolled.recentNews).take(20)
+        )
+        notifyFinancialMilestones(state, _uiState.value)
+        refreshJobSecurity(outcome.headline)
+        evaluateAndApplyFiringConditionsIfNeeded()
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
+        return outcome
+    }
+
+    fun debugTriggerCbaSummit() {
+        val status = "Opened CBA Bargaining Summit (cbaYearsLeft = 0)."
+        _uiState.update { current ->
+            current.copy(
+                cbaYearsLeft = 0,
+                unionAgreement = current.unionAgreement.copy(cbaYearsRemaining = 0),
+                showCbaBargainingSummit = true,
+                showDebugDrawer = false,
+                showLeagueSettingsScreen = false,
+                lastCbaSummitMessage = null,
+                lastDebugActionStatus = status
+            )
+        }
+        coreSimulationViewModel.syncFromLeagueState(_uiState.value)
+        persistCurrentState()
     }
 }

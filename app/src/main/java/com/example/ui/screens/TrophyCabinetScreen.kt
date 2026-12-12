@@ -54,7 +54,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,295 +68,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.AnnualAwardType
 import com.example.model.CommissionerAwardCategory
 import com.example.model.ChampionshipTrophyRecord
 import com.example.model.DynastyStreakRecord
 import com.example.model.RetiredJerseyRecord
-import com.example.model.TrophyCabinetEngine
+import com.example.model.WeeklyPlayerAward
+import com.example.model.YearlyAwardsCeremony
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.RoyalBlueAccent
 import com.example.viewmodel.LeagueUiState
 import com.example.viewmodel.LeagueViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrophyCabinetScreen(
     uiState: LeagueUiState,
     viewModel: LeagueViewModel
 ) {
-    BackHandler { viewModel.openTrophyCabinet(false) }
-
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0: Champions, 1: Dynasties, 2: Awards, 3: Retired Jerseys
-    var selectedChampionFranchiseId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showRafterCeremonyPanel by rememberSaveable { mutableStateOf(true) }
-    var rafterActionFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-
-    val hydratedChampions = remember(
-        uiState.championshipTrophyRecords,
-        uiState.valuationHistory,
-        uiState.pastAwardsCeremonies,
-        uiState.franchises,
-        uiState.sportType
-    ) {
-        if (uiState.championshipTrophyRecords.isNotEmpty()) {
-            uiState.championshipTrophyRecords.sortedByDescending { it.seasonYear }
-        } else {
-            TrophyCabinetEngine.hydrateHistoricalChampionsIfEmpty(
-                existing = emptyList(),
-                valuationHistory = uiState.valuationHistory,
-                pastCeremonies = uiState.pastAwardsCeremonies,
-                franchises = uiState.franchises,
-                sportType = uiState.sportType
-            )
-        }
-    }
-
-    val filteredChampions = remember(hydratedChampions, selectedChampionFranchiseId) {
-        if (selectedChampionFranchiseId == null) hydratedChampions
-        else hydratedChampions.filter { it.championFranchiseId == selectedChampionFranchiseId }
-    }
-
-    val dynastyStreaks = remember(hydratedChampions, uiState.franchises) {
-        TrophyCabinetEngine.computeDynastyStreaks(
-            champions = hydratedChampions,
-            franchises = uiState.franchises
-        )
-    }
-
-    val commissionerAwards = remember(
-        uiState.pastAwardsCeremonies,
-        uiState.jobSecurityLegacyState,
-        uiState.hallOfFame,
-        uiState.currentYear
-    ) {
-        TrophyCabinetEngine.buildCommissionerAwardsTimeline(
-            pastCeremonies = uiState.pastAwardsCeremonies,
-            jobSecurityLegacyState = uiState.jobSecurityLegacyState,
-            hallOfFame = uiState.hallOfFame,
-            currentYear = uiState.currentYear
-        )
-    }
-
-    val rafterCandidates = remember(
-        uiState.franchises,
-        uiState.hallOfFame,
-        uiState.playerCareers,
-        uiState.careerPlayerStats,
-        uiState.retiredJerseys
-    ) {
-        TrophyCabinetEngine.buildRafterEligibilityCandidates(
-            franchises = uiState.franchises,
-            hallOfFame = uiState.hallOfFame,
-            playerCareers = uiState.playerCareers,
-            careerStats = uiState.careerPlayerStats,
-            retiredJerseys = uiState.retiredJerseys
-        )
-    }
-
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("trophy_cabinet_screen"),
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "HISTORICAL ARCHIVES & RAFTERS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GoldPrimary,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        )
-                        Text(
-                            text = "League Trophy Cabinet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = { viewModel.openTrophyCabinet(false) },
-                        modifier = Modifier
-                            .testTag("btn_close_trophy_cabinet")
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = GoldPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // KPI Summary Hero Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("trophy_cabinet_hero_card")
-                    .border(1.2.dp, GoldPrimary.copy(alpha = 0.65f), RoundedCornerShape(16.dp)),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(GoldPrimary.copy(alpha = 0.18f), RoyalBlueAccent.copy(alpha = 0.12f))
-                            )
-                        )
-                        .padding(14.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(GoldPrimary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.EmojiEvents,
-                                    contentDescription = "Trophy Cabinet Crest",
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${uiState.leagueName} • ${uiState.sportType.displayName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = GoldPrimary,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${uiState.commissionerName} Legacy • ${uiState.jobSecurityLegacyState.legacyTier.title}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            TrophyKpiChip(
-                                label = "Titles",
-                                value = "${hydratedChampions.size}",
-                                accent = GoldPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TrophyKpiChip(
-                                label = "Dynasties",
-                                value = "${dynastyStreaks.size}",
-                                accent = EmeraldAccent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TrophyKpiChip(
-                                label = "Awards",
-                                value = "${commissionerAwards.size}",
-                                accent = CyanAccent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TrophyKpiChip(
-                                label = "Jerseys",
-                                value = "${uiState.retiredJerseys.size}",
-                                accent = RoyalBlueAccent,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = GoldPrimary
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Champions", fontWeight = FontWeight.Bold, maxLines = 1) },
-                    modifier = Modifier.testTag("tab_trophy_champions")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Dynasties", fontWeight = FontWeight.Bold, maxLines = 1) },
-                    modifier = Modifier.testTag("tab_trophy_dynasties")
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = { Text("Awards", fontWeight = FontWeight.Bold, maxLines = 1) },
-                    modifier = Modifier.testTag("tab_trophy_awards")
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    text = { Text("Jerseys", fontWeight = FontWeight.Bold, maxLines = 1) },
-                    modifier = Modifier.testTag("tab_trophy_jerseys")
-                )
-            }
-
-            when (selectedTab) {
-                0 -> ChampionsTabContent(
-                    champions = filteredChampions,
-                    franchises = uiState.franchises,
-                    selectedFranchiseId = selectedChampionFranchiseId,
-                    onSelectFranchise = { fId ->
-                        selectedChampionFranchiseId = if (selectedChampionFranchiseId == fId) null else fId
-                    },
-                    onInspectFinalsMvp = { playerId, playerName ->
-                        viewModel.openPlayerCareerModal(playerId, playerName)
-                    }
-                )
-                1 -> DynastiesTabContent(dynasties = dynastyStreaks)
-                2 -> CommissionerAwardsTabContent(awards = commissionerAwards)
-                else -> RetiredJerseysTabContent(
-                    retiredJerseys = uiState.retiredJerseys,
-                    candidates = rafterCandidates,
-                    showCeremonyPanel = showRafterCeremonyPanel,
-                    feedback = rafterActionFeedback,
-                    onToggleCeremonyPanel = { showRafterCeremonyPanel = !showRafterCeremonyPanel },
-                    onRetireJersey = { franchiseId, playerId ->
-                        rafterActionFeedback = viewModel.retireJerseyToRafters(franchiseId, playerId)
-                    },
-                    onInspectPlayer = { playerId, playerName ->
-                        viewModel.openPlayerCareerModal(playerId, playerName)
-                    }
-                )
-            }
-        }
-    }
+    RecordBookScreen(
+        uiState = uiState,
+        viewModel = viewModel,
+        initialSection = 1,
+        rootTestTag = "trophy_cabinet_screen"
+    )
 }
 
 @Composable
-private fun TrophyKpiChip(
+internal fun TrophyKpiChip(
     label: String,
     value: String,
     accent: Color,
@@ -370,27 +109,31 @@ private fun TrophyKpiChip(
         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall,
+                fontSize = 13.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Black,
-                color = accent
+                color = accent,
+                maxLines = 1
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-private fun ChampionsTabContent(
+internal fun ChampionsTabContent(
     champions: List<ChampionshipTrophyRecord>,
     franchises: List<com.example.model.Franchise>,
     selectedFranchiseId: String?,
@@ -583,7 +326,7 @@ private fun ChampionBannerCard(
 }
 
 @Composable
-private fun DynastiesTabContent(dynasties: List<DynastyStreakRecord>) {
+internal fun DynastiesTabContent(dynasties: List<DynastyStreakRecord>) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -687,36 +430,82 @@ private fun DynastiesTabContent(dynasties: List<DynastyStreakRecord>) {
     }
 }
 
+private enum class HonorsFilterMode(val label: String) {
+    ALL("All"),
+    COMMISSIONER("Commissioner & Legacy"),
+    GALA("Annual Gala"),
+    POTW("Weekly POTW")
+}
+
 @Composable
-private fun CommissionerAwardsTabContent(awards: List<com.example.model.CommissionerAwardRecord>) {
+internal fun CommissionerAwardsTabContent(
+    awards: List<com.example.model.CommissionerAwardRecord>,
+    pastCeremonies: List<YearlyAwardsCeremony> = emptyList(),
+    weeklyAwards: List<WeeklyPlayerAward> = emptyList(),
+    onInspectPlayer: (String?, String) -> Unit = { _, _ -> }
+) {
+    var selectedMode by rememberSaveable { mutableStateOf(HonorsFilterMode.ALL) }
     var selectedCategory by rememberSaveable { mutableStateOf<CommissionerAwardCategory?>(null) }
-    val filtered = remember(awards, selectedCategory) {
+    val filteredAwards = remember(awards, selectedCategory) {
         if (selectedCategory == null) awards else awards.filter { it.category == selectedCategory }
     }
+    val totalCount = awards.size + pastCeremonies.size + weeklyAwards.size
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("trophy_awards_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "awards_filters") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SectionHeader(title = "Commissioner Honors & League Awards")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionHeader(title = "League Awards & Weekly Honors")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item(key = "award_filter_all") {
                         FilterChip(
-                            selected = selectedCategory == null,
-                            onClick = { selectedCategory = null },
-                            label = { Text("All (${awards.size})") }
+                            selected = selectedMode == HonorsFilterMode.ALL && selectedCategory == null,
+                            onClick = {
+                                selectedMode = HonorsFilterMode.ALL
+                                selectedCategory = null
+                            },
+                            label = { Text("All ($totalCount)", maxLines = 1) },
+                            modifier = Modifier.testTag("chip_awards_all")
+                        )
+                    }
+                    item(key = "award_filter_gala") {
+                        FilterChip(
+                            selected = selectedMode == HonorsFilterMode.GALA,
+                            onClick = {
+                                selectedMode = if (selectedMode == HonorsFilterMode.GALA) HonorsFilterMode.ALL else HonorsFilterMode.GALA
+                                selectedCategory = null
+                            },
+                            label = { Text("Gala (${pastCeremonies.size})", maxLines = 1) },
+                            modifier = Modifier.testTag("chip_awards_gala")
+                        )
+                    }
+                    item(key = "award_filter_potw") {
+                        FilterChip(
+                            selected = selectedMode == HonorsFilterMode.POTW,
+                            onClick = {
+                                selectedMode = if (selectedMode == HonorsFilterMode.POTW) HonorsFilterMode.ALL else HonorsFilterMode.POTW
+                                selectedCategory = null
+                            },
+                            label = { Text("POTW (${weeklyAwards.size})", maxLines = 1) },
+                            modifier = Modifier.testTag("chip_awards_potw")
                         )
                     }
                     items(CommissionerAwardCategory.values(), key = { it.name }) { cat ->
                         FilterChip(
-                            selected = selectedCategory == cat,
+                            selected = selectedMode == HonorsFilterMode.COMMISSIONER && selectedCategory == cat,
                             onClick = {
-                                selectedCategory = if (selectedCategory == cat) null else cat
+                                if (selectedMode == HonorsFilterMode.COMMISSIONER && selectedCategory == cat) {
+                                    selectedMode = HonorsFilterMode.ALL
+                                    selectedCategory = null
+                                } else {
+                                    selectedMode = HonorsFilterMode.COMMISSIONER
+                                    selectedCategory = cat
+                                }
                             },
                             label = { Text(cat.label) }
                         )
@@ -725,71 +514,122 @@ private fun CommissionerAwardsTabContent(awards: List<com.example.model.Commissi
             }
         }
 
-        if (filtered.isEmpty()) {
-            item(key = "awards_empty") {
-                EmptyCabinetCard(
-                    icon = Icons.Default.WorkspacePremium,
-                    title = "No Honors Logged in This Filter",
-                    description = "Complete seasons, ratify annual commissioner reviews, and unlock executive legacy plaques to populate this timeline."
-                )
-            }
-        } else {
-            items(filtered, key = { it.id }) { award ->
-                val badgeColor = Color(award.category.badgeColorHex)
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("card_comm_award_${award.id}")
-                        .border(1.dp, badgeColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+        val showComm = selectedMode == HonorsFilterMode.ALL || selectedMode == HonorsFilterMode.COMMISSIONER
+        val showGala = selectedMode == HonorsFilterMode.ALL || selectedMode == HonorsFilterMode.GALA
+        val showPotw = selectedMode == HonorsFilterMode.ALL || selectedMode == HonorsFilterMode.POTW
+
+        if (showComm) {
+            if (filteredAwards.isEmpty() && selectedMode == HonorsFilterMode.COMMISSIONER) {
+                item(key = "awards_empty") {
+                    EmptyCabinetCard(
+                        icon = Icons.Default.WorkspacePremium,
+                        title = "No Honors Logged in This Filter",
+                        description = "Complete seasons, ratify annual commissioner reviews, and unlock executive legacy plaques to populate this timeline."
+                    )
+                }
+            } else {
+                items(filteredAwards, key = { it.id }) { award ->
+                    val badgeColor = Color(award.category.badgeColorHex)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_comm_award_${award.id}")
+                            .border(1.dp, badgeColor.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        shape = RoundedCornerShape(14.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = "${award.seasonYear} • ${award.awardType.uppercase()}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeColor,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.7.sp
-                            )
-                            Surface(
-                                color = badgeColor.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = award.gradeOrValue,
+                                    text = "${award.seasonYear} • ${award.awardType.uppercase()}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Black,
                                     color = badgeColor,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.7.sp
                                 )
+                                Surface(
+                                    color = badgeColor.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = award.gradeOrValue,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black,
+                                        color = badgeColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
+                            Text(
+                                text = award.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = "${award.recipientName} • ${award.teamOrContext}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = award.detailSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = award.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Black
-                        )
-                        Text(
-                            text = "${award.recipientName} • ${award.teamOrContext}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = award.detailSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
+                }
+            }
+        }
+
+        if (showGala && pastCeremonies.isNotEmpty()) {
+            item(key = "gala_section_header") {
+                SectionHeader(title = "Annual Awards Show Archives")
+            }
+            items(pastCeremonies, key = { "ceremony_${it.year}" }) { ceremony ->
+                YearlyAwardsArchiveCard(
+                    ceremony = ceremony,
+                    onPlayerClick = { name -> onInspectPlayer(null, name) }
+                )
+            }
+        } else if (selectedMode == HonorsFilterMode.GALA) {
+            item(key = "gala_empty") {
+                EmptyCabinetCard(
+                    icon = Icons.Default.EmojiEvents,
+                    title = "No Annual Gala Archives Yet",
+                    description = "Conclude your first post-season Awards Ceremony to archive MVP, DPOY & Coach of the Year winners here."
+                )
+            }
+        }
+
+        if (showPotw) {
+            item(key = "potw_section_header") {
+                SectionHeader(title = "Player of the Week Honors Log (${weeklyAwards.size})")
+            }
+            if (weeklyAwards.isEmpty()) {
+                item(key = "potw_empty") {
+                    EmptyCabinetCard(
+                        icon = Icons.Default.Star,
+                        title = "No Weekly Honors Awarded Yet",
+                        description = "Each simulated regular season or playoff week crowns the highest-impact Player of the Week."
+                    )
+                }
+            } else {
+                items(
+                    items = weeklyAwards,
+                    key = { "potw_${it.seasonYear}_${it.week}_${it.playerId}" }
+                ) { award ->
+                    WeeklyAwardRowCard(
+                        award = award,
+                        onClick = { onInspectPlayer(award.playerId, award.playerName) }
+                    )
                 }
             }
         }
@@ -797,7 +637,7 @@ private fun CommissionerAwardsTabContent(awards: List<com.example.model.Commissi
 }
 
 @Composable
-private fun RetiredJerseysTabContent(
+internal fun RetiredJerseysTabContent(
     retiredJerseys: List<RetiredJerseyRecord>,
     candidates: List<com.example.model.RafterEligibilityCandidate>,
     showCeremonyPanel: Boolean,

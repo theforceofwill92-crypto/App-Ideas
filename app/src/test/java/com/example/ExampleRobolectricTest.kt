@@ -2366,15 +2366,17 @@ class ExampleRobolectricTest {
     assertEquals(com.example.model.GameLengthRule.SHORTENED_36, vm.uiState.value.ruleBook.gameLength)
     val shortWeekBefore = vm.uiState.value.franchises.sumOf { it.pointsFor }
     clearBlockingModalsAndAdvanceWeek(vm)
+    val shortPlayingTeams = (vm.uiState.value.currentWeekMatches.count { it.isPlayed } * 2).coerceAtLeast(1)
     val shortWeekAvgScore = (vm.uiState.value.franchises.sumOf { it.pointsFor } - shortWeekBefore) /
-      vm.uiState.value.franchises.size.toDouble()
+      shortPlayingTeams.toDouble()
 
     vm.updateGameLength(com.example.model.GameLengthRule.MARATHON_60)
     assertEquals(com.example.model.GameLengthRule.MARATHON_60, vm.uiState.value.ruleBook.gameLength)
     val longWeekBefore = vm.uiState.value.franchises.sumOf { it.pointsFor }
     clearBlockingModalsAndAdvanceWeek(vm)
+    val longPlayingTeams = (vm.uiState.value.currentWeekMatches.count { it.isPlayed } * 2).coerceAtLeast(1)
     val longWeekAvgScore = (vm.uiState.value.franchises.sumOf { it.pointsFor } - longWeekBefore) /
-      vm.uiState.value.franchises.size.toDouble()
+      longPlayingTeams.toDouble()
 
     assertTrue(
       "60-min MARATHON games (avg $longWeekAvgScore) must score substantially higher than 36-min SHORTENED games (avg $shortWeekAvgScore)",
@@ -3196,6 +3198,8 @@ class ExampleRobolectricTest {
         cur.seasonScheduleState.activeFlexDemand != null ||
         cur.endorsementCrisis.isModalActive ||
         cur.rsnCrisis.isModalActive ||
+        cur.activeCrisis != null ||
+        cur.crisisDirectorState.activeArc != null ||
         cur.receivershipState.activeTakeoverCrisis != null ||
         cur.receivershipState.activeBlockbusterVeto != null ||
         cur.receivershipState.activeSaleAuction != null ||
@@ -3204,9 +3208,19 @@ class ExampleRobolectricTest {
         simVm.seedStandaloneLeagueState(
           cur.copy(
             activeDilemma = null,
-            seasonScheduleState = cur.seasonScheduleState.copy(activeFlexDemand = null),
+            seasonScheduleState = cur.seasonScheduleState.copy(
+              activeFlexDemand = null,
+              flexEvaluatedWeeks = cur.seasonScheduleState.flexEvaluatedWeeks + setOfNotNull(
+                cur.seasonScheduleState.activeFlexDemand?.let { "${it.seasonYear}_w${it.week}" },
+                "${cur.currentYear}_w${cur.currentWeek}"
+              )
+            ),
             endorsementCrisis = cur.endorsementCrisis.copy(activeStage = null),
             rsnCrisis = cur.rsnCrisis.copy(activeStage = null),
+            retaliationCrisisState = cur.retaliationCrisisState.copy(activeCrisis = null),
+            extendedNettingCrisisState = cur.extendedNettingCrisisState.copy(activeCrisis = null),
+            civicRiotCrisisState = cur.civicRiotCrisisState.copy(activeCrisis = null),
+            crisisDirectorState = cur.crisisDirectorState.copy(activeArc = null),
             receivershipState = cur.receivershipState.copy(
               activeTakeoverCrisis = null,
               activeBlockbusterVeto = null,
@@ -3224,12 +3238,13 @@ class ExampleRobolectricTest {
     org.junit.Assert.assertNotNull("Revenue breakdown should be populated after simulated weeks", simVm.simulationState.value.lastRevenueBreakdown)
     assertTrue("Financial snapshots should accumulate during season progression", simVm.simulationState.value.financialSnapshots.isNotEmpty())
 
-    // Season Rollover decrements CBA years remaining
+    // Entering OFF_SEASON decrements CBA years remaining (5 -> 4); rollover preserves active term
     val initialCbaYears = offSeasonState.unionAgreement.cbaYearsRemaining
+    assertEquals(4, initialCbaYears)
     val nextSeasonState = simVm.finalizeAndInaugurateNewSeason(offSeasonState)
     assertEquals(2027, nextSeasonState.currentYear)
     assertEquals(com.example.model.SeasonPhase.PRE_SEASON, nextSeasonState.seasonPhase)
-    assertEquals((initialCbaYears - 1).coerceAtLeast(0), nextSeasonState.unionAgreement.cbaYearsRemaining)
+    assertEquals(initialCbaYears, nextSeasonState.unionAgreement.cbaYearsRemaining)
 
     // Advance from Pre-Season to Regular Season Week 1
     val regLaunch = simVm.advanceWeek(nextSeasonState)
@@ -3308,6 +3323,26 @@ class ExampleRobolectricTest {
           else -> com.example.model.RsnCrisisPath.FORCE_BIG_MARKET_REVENUE_SHARING
         }
         vm.resolveRsnCrisisChoice(choice)
+      }
+      cur.retaliationCrisisState.activeCrisis?.takeIf { it.shouldPresentModalNow }?.let { crisis ->
+        com.example.model.RetaliationCrisisChoiceId.entries.firstOrNull { it.stage == crisis.stage }?.let {
+          vm.resolveRetaliationCrisisChoice(it)
+        }
+      }
+      cur.extendedNettingCrisisState.activeCrisis?.takeIf { it.shouldPresentModalNow }?.let { crisis ->
+        com.example.model.ExtendedNettingCrisisChoiceId.entries.firstOrNull { it.stage == crisis.stage }?.let {
+          vm.resolveExtendedNettingCrisisChoice(it)
+        }
+      }
+      cur.civicRiotCrisisState.activeCrisis?.takeIf { it.shouldPresentModalNow }?.let { crisis ->
+        com.example.model.CivicRiotCrisisChoiceId.entries.firstOrNull { it.stage == crisis.stage }?.let {
+          vm.resolveCivicRiotCrisisChoice(it)
+        }
+      }
+      cur.crisisDirectorState.activeArc?.let { arc ->
+        com.example.model.CrisisDirectorChoiceId.entries.firstOrNull {
+          it.arcType == arc.arcType && it.stageNumber == arc.currentStage
+        }?.let { vm.resolveCrisisDirectorChoice(it) }
       }
     }
     val weekBefore = vm.uiState.value.currentWeek

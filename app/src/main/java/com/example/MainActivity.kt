@@ -30,6 +30,7 @@ import com.example.data.DatabaseModule
 import com.example.model.DashboardSnackbarEvent
 import com.example.model.OffSeasonStep
 import com.example.ui.components.BlockbusterTradeVetoModal
+import com.example.ui.components.CbaBargainingSummitModal
 import com.example.ui.components.ChampionshipCivicRiotsModal
 import com.example.ui.components.ExtendedStadiumNettingModal
 import com.example.ui.components.CommissionerFiredGameOverScreen
@@ -504,6 +505,35 @@ fun MainAppContent(viewModel: LeagueViewModel) {
             )
         }
 
+        if (uiState.showCbaBargainingSummit &&
+            !uiState.endOfCareerState.isFired &&
+            !uiState.receivershipState.isFiredForConflictOfInterest
+        ) {
+            val minCapFloor = (uiState.startingEra.initialSalaryCapMillions / 2L).coerceAtLeast(8L)
+            CbaBargainingSummitModal(
+                seasonYear = uiState.currentYear,
+                cbaYearsLeft = uiState.cbaYearsLeft,
+                lockoutState = uiState.lockoutState,
+                selections = uiState.cbaSelections,
+                smallMarketApproval = uiState.smallMarketApproval,
+                bigMarketApproval = uiState.bigMarketApproval,
+                unionHappiness = uiState.unionAgreement.unionSatisfaction,
+                currentSalaryCapMillions = uiState.unionAgreement.salaryCapMillions,
+                minCapFloorMillions = minCapFloor,
+                cashReservesMillions = uiState.cashReservesMillions,
+                sponsorTrustScore = uiState.sponsorTrustScore,
+                rivalLeagueIsActive = uiState.rivalLeague.isActive,
+                lastFeedbackMessage = uiState.lastCbaSummitMessage,
+                onSelectRevenueSplit = { viewModel.updateCbaRevenueSplit(it) },
+                onSelectCapStructure = { viewModel.updateCbaCapStructure(it) },
+                onSelectScheduleRest = { viewModel.updateCbaScheduleRest(it) },
+                onSelectDisciplineEndorsements = { viewModel.updateCbaDisciplineEndorsements(it) },
+                onRatifyFiveYearCba = { viewModel.ratifyFiveYearCbaSummit() },
+                onEscalateLockout = { viewModel.escalateLockoutInSummit() },
+                onDismiss = { viewModel.openCbaBargainingSummit(false) }
+            )
+        }
+
         if (uiState.showDebugDrawer) {
             val inspectorJson = remember(
                 uiState.currentYear,
@@ -525,7 +555,9 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 uiState.receivershipState,
                 uiState.internationalOperationsState,
                 uiState.activeDilemma,
-                uiState.endOfCareerState.seasonsCompleted
+                uiState.endOfCareerState.seasonsCompleted,
+                uiState.cbaYearsLeft,
+                uiState.lockoutState
             ) {
                 viewModel.buildDebugStateInspectorJson(uiState)
             }
@@ -541,6 +573,7 @@ fun MainAppContent(viewModel: LeagueViewModel) {
                 onTriggerCrossBorderEvent = { viewModel.debugTriggerCrossBorderCurrencyOrVisaEvent() },
                 onSetAllApprovalsToFifteen = { viewModel.debugSetAllApprovalMetersToFifteenAndTestMutiny() },
                 onFastForwardToSeason30Offseason = { viewModel.debugFastForwardToSeason30Offseason() },
+                onTriggerCbaSummit = { viewModel.debugTriggerCbaSummit() },
                 onClearActiveCrisis = { viewModel.clearAllActiveCrisesForDebug() },
                 onDismiss = { viewModel.openDebugDrawer(false) }
             )
@@ -656,13 +689,12 @@ private fun ActiveScreenContent(
         return
     }
 
-    if (uiState.showRecordBookScreen) {
-        RecordBookScreen(uiState = uiState, viewModel = viewModel)
-        return
-    }
-
-    if (uiState.showTrophyCabinetScreen) {
-        TrophyCabinetScreen(uiState = uiState, viewModel = viewModel)
+    if (uiState.showRecordBookScreen || uiState.showTrophyCabinetScreen) {
+        RecordBookScreen(
+            uiState = uiState,
+            viewModel = viewModel,
+            initialSection = if (uiState.showTrophyCabinetScreen) 1 else uiState.recordBookInitialSection
+        )
         return
     }
 

@@ -84,6 +84,30 @@ enum class DebugCrisisOption(
         label = "Live Broadcast Cardiac/Medical Crisis",
         categoryBadge = "SOLEMN",
         description = "On-air medical emergency activating Solemn League Protocol & player safety trust."
+    ),
+    REPLACEMENT_REFS(
+        id = "replacement_refs",
+        label = "Referee Lockout & Blown Call",
+        categoryBadge = "OFFICIATING",
+        description = "Ref union strike -> Prime-time blown call -> Centralized Replay Command Center."
+    ),
+    PARTY_YACHT_SCANDAL(
+        id = "party_yacht_scandal",
+        label = "Bye-Week Tabloid Scandal",
+        categoryBadge = "TABLOID PR",
+        description = "8 contender stars on luxury yacht -> Sponsor freeze -> Personal Conduct Policy."
+    ),
+    SUPERTEAM_TAMPERING(
+        id = "superteam_tampering",
+        label = "Free-Agency Collusion Coup",
+        categoryBadge = "TAMPERING",
+        description = "3 stars unite on pay cuts -> Fine $10M & strip 1st-round pick -> Supermax/2nd-Apron."
+    ),
+    PED_RECORD_SCANDAL(
+        id = "ped_record_scandal",
+        label = "PED Leak & Record-Book Taint",
+        categoryBadge = "INTEGRITY",
+        description = "Bio-lab raid names 18 stars -> Flag Career Card TAINTED & void record -> Blood passport."
     );
 
     companion object {
@@ -121,7 +145,9 @@ data class DebugStateInspectorInput(
     val retaliationCrisisState: RetaliationCrisisState,
     val receivershipState: LeagueReceivershipState,
     val internationalOperationsState: InternationalOperationsState,
-    val activeDilemma: CommissionerDilemma?
+    val activeDilemma: CommissionerDilemma?,
+    val cbaYearsLeft: Int = 5,
+    val lockoutState: LockoutState = LockoutState()
 )
 
 object DebugStateInspectorFormatter {
@@ -137,6 +163,12 @@ object DebugStateInspectorFormatter {
                 put("leagueCashMillions", input.cashReservesMillions)
                 put("seasonsCompleted", input.seasonsCompleted)
                 put("canAnnounceRetirement", input.canAnnounceRetirement)
+                put("cbaYearsLeft", input.cbaYearsLeft)
+            })
+            put("lockoutState", JSONObject().apply {
+                put("active", input.lockoutState.active)
+                put("stage", input.lockoutState.stage)
+                put("consecutiveCanceledSeasons", input.lockoutState.consecutiveCanceledSeasons)
             })
             put("activeCrisis", buildActiveCrisisJson(input))
             put("rivalLeague", JSONObject().apply {

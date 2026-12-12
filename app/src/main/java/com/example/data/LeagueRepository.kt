@@ -1541,6 +1541,7 @@ class LeagueRepository(
             put("instantReplayEnabled", ruleBook.instantReplayEnabled)
             put("shotClockFastPace", ruleBook.shotClockFastPace)
             put("regularSeasonWeeks", ruleBook.regularSeasonWeeks)
+            put("byeWeeksPerTeam", ruleBook.byeWeeksPerTeam)
             val enactedObj = JSONObject()
             val defaultRuleIds = InitialLeagueData.getDefaultLeagueRules().map { it.id }.toSet()
             val customRulesArr = JSONArray()
@@ -4088,7 +4089,8 @@ class LeagueRepository(
         val luxuryTaxThresholdMillions: Long = 102L,
         val rookieScaleMultiplierPct: Int = 100,
         val maxContractCapPct: Int = 30,
-        val consecutiveLockoutSeasons: Int = 0
+        val consecutiveLockoutSeasons: Int = 0,
+        val lockoutStage: Int = 0
     )
 
     fun saveManagedFranchiseId(franchiseId: String?) {
@@ -4099,13 +4101,14 @@ class LeagueRepository(
         return settingsPrefs.getString("managed_franchise_id", null)?.takeIf { it.isNotBlank() }
     }
 
-    fun saveLaborCbaExtendedState(union: LaborUnionAgreement) {
+    fun saveLaborCbaExtendedState(union: LaborUnionAgreement, lockoutStage: Int = 0) {
         val root = JSONObject().apply {
             put("cbaYearsRemaining", union.cbaYearsRemaining)
             put("isLockoutActive", union.isLockoutActive)
             put("lockoutWeeksLost", union.lockoutWeeksLost)
             put("lastLockoutSeasonYear", union.lastLockoutSeasonYear)
             put("consecutiveLockoutSeasons", union.consecutiveLockoutSeasons)
+            put("lockoutStage", lockoutStage.coerceIn(0, 3))
             put("negotiatedRosterRule", union.negotiatedRosterRule.name)
             put("mandatoryPrivateCharterFlights", union.mandatoryPrivateCharterFlights)
             put("maxBackToBackGamesLimit", union.maxBackToBackGamesLimit)
@@ -4126,12 +4129,14 @@ class LeagueRepository(
         val raw = settingsPrefs.getString("labor_cba_extended_json", null) ?: return null
         return try {
             val o = JSONObject(raw)
+            val isLockout = o.optBoolean("isLockoutActive", false)
             LaborCbaExtendedSnapshot(
-                cbaYearsRemaining = o.optInt("cbaYearsRemaining", 3).coerceIn(0, 10),
-                isLockoutActive = o.optBoolean("isLockoutActive", false),
+                cbaYearsRemaining = o.optInt("cbaYearsRemaining", 5).coerceIn(0, 10),
+                isLockoutActive = isLockout,
                 lockoutWeeksLost = o.optInt("lockoutWeeksLost", 0).coerceAtLeast(0),
                 lastLockoutSeasonYear = o.optInt("lastLockoutSeasonYear", 0),
                 consecutiveLockoutSeasons = o.optInt("consecutiveLockoutSeasons", 0).coerceAtLeast(0),
+                lockoutStage = o.optInt("lockoutStage", if (isLockout) 1 else 0).coerceIn(0, 3),
                 negotiatedRosterRule = runCatching { RosterSizeRule.valueOf(o.optString("negotiatedRosterRule")) }
                     .getOrDefault(RosterSizeRule.STANDARD_15),
                 mandatoryPrivateCharterFlights = o.optBoolean("mandatoryPrivateCharterFlights", true),
@@ -5746,6 +5751,8 @@ class LeagueRepository(
                         put("leagueName", log.leagueName)
                         put("gamesPlayed", log.gamesPlayed)
                         put("isRivalLeague", log.isRivalLeague)
+                        put("isTaintedSeason", log.isTaintedSeason)
+                        log.taintReason?.let { put("taintReason", it) }
                         put("awards", JSONArray(log.awards))
                         put(
                             "stats",
@@ -5784,7 +5791,9 @@ class LeagueRepository(
                     bestGamePoints = statsObj?.optInt("bestGamePoints", 0) ?: 0
                 ),
                 awards = awards,
-                isRivalLeague = o.optBoolean("isRivalLeague", false)
+                isRivalLeague = o.optBoolean("isRivalLeague", false),
+                isTaintedSeason = o.optBoolean("isTaintedSeason", false),
+                taintReason = o.optString("taintReason", "").takeIf { it.isNotBlank() }
             )
         }
     }
@@ -5908,6 +5917,8 @@ class LeagueRepository(
                             put("contextLabel", r.contextLabel)
                             put("isActiveEraRecord", r.isActiveEraRecord)
                             put("isPlayoffRecord", r.isPlayoffRecord)
+                            put("isVoided", r.isVoided)
+                            r.voidReason?.let { put("voidReason", it) }
                         }
                     )
                 }
@@ -6005,7 +6016,9 @@ class LeagueRepository(
                         numericValue = o.optDouble("numericValue", 0.0),
                         contextLabel = o.optString("contextLabel", ""),
                         isActiveEraRecord = o.optBoolean("isActiveEraRecord", false),
-                        isPlayoffRecord = o.optBoolean("isPlayoffRecord", false)
+                        isPlayoffRecord = o.optBoolean("isPlayoffRecord", false),
+                        isVoided = o.optBoolean("isVoided", false),
+                        voidReason = o.optString("voidReason", "").takeIf { it.isNotBlank() }
                     )
                 }
             }

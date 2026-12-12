@@ -159,7 +159,7 @@ fun StandingsScheduleScreen(
                 Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Open Record Book, Player Stats & Hall of Fame (${uiState.hallOfFame.size})",
+                    text = "Open League Archives: Records, HoF (${uiState.hallOfFame.size}) & Trophy Cabinet",
                     fontWeight = FontWeight.Bold,
                     color = GoldPrimary
                 )

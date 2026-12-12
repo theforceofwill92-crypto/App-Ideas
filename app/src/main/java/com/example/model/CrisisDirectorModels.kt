@@ -59,6 +59,30 @@ enum class CrisisDirectorStorylineId(
         title = "Disaster Draft & Medical Emergency",
         subtitle = "Solemn protocol muting tabloid headlines & emergency Disaster Draft",
         categoryTag = "SOLEMN PROTOCOL"
+    ),
+    REPLACEMENT_REFS(
+        code = "i",
+        title = "Referee Lockout & Blown Call",
+        subtitle = "Ref union strike -> Prime-time blown call -> Centralized Replay Command Center",
+        categoryTag = "OFFICIATING"
+    ),
+    PARTY_YACHT_SCANDAL(
+        code = "j",
+        title = "Bye-Week Tabloid Scandal",
+        subtitle = "8 contender stars on luxury yacht -> Sponsor bonus freeze -> Personal Conduct Policy",
+        categoryTag = "TABLOID PR"
+    ),
+    SUPERTEAM_TAMPERING(
+        code = "k",
+        title = "Free-Agency Collusion Coup",
+        subtitle = "3 stars unite via pay cuts -> Small-market boycott -> Supermax / 2nd-Apron fix",
+        categoryTag = "TAMPERING"
+    ),
+    PED_RECORD_SCANDAL(
+        code = "l",
+        title = "PED Leak & Record-Book Taint",
+        subtitle = "Bio-lab raid names 18 stars -> Void tainted records -> Biological Passport testing",
+        categoryTag = "INTEGRITY"
     )
 }
 
@@ -113,6 +137,38 @@ enum class CrisisDirectorArcType(
         act1Title = "Act I: Solemn Protocol & Media Mute",
         act2Title = "Act II: Rare Disaster Draft",
         act3Title = "Act III: Player Medical Safety Trust"
+    ),
+    REPLACEMENT_REFS(
+        storylineId = CrisisDirectorStorylineId.REPLACEMENT_REFS,
+        title = "Referee Lockout & Blown Call",
+        accentHex = 0xFFF59E0BL,
+        act1Title = "Act I: Ref Union Pension Walkout",
+        act2Title = "Act II: Botched Prime-Time Final Call",
+        act3Title = "Act III: Replay & Officiating Reform"
+    ),
+    PARTY_YACHT_SCANDAL(
+        storylineId = CrisisDirectorStorylineId.PARTY_YACHT_SCANDAL,
+        title = "Bye-Week Tabloid Scandal",
+        accentHex = 0xFFEC4899L,
+        act1Title = "Act I: Luxury Yacht Paparazzi Leak",
+        act2Title = "Act II: Tier-1 Sponsor Bonus Freeze",
+        act3Title = "Act III: Personal Conduct Charter"
+    ),
+    SUPERTEAM_TAMPERING(
+        storylineId = CrisisDirectorStorylineId.SUPERTEAM_TAMPERING,
+        title = "Free-Agency Collusion Coup",
+        accentHex = 0xFF3B82F6L,
+        act1Title = "Act I: Televised Pay-Cut Superteam",
+        act2Title = "Act II: Small-Market Boycott Threat",
+        act3Title = "Act III: Competitive Balance Countermeasure"
+    ),
+    PED_RECORD_SCANDAL(
+        storylineId = CrisisDirectorStorylineId.PED_RECORD_SCANDAL,
+        title = "PED Leak & Record-Book Taint",
+        accentHex = 0xFFDC2626L,
+        act1Title = "Act I: Federal Bio-Lab Raid Leak",
+        act2Title = "Act II: Congress & Tainted Record Audit",
+        act3Title = "Act III: Biological Passport Standard"
     )
 }
 
@@ -328,6 +384,158 @@ enum class CrisisDirectorChoiceId(
         stageNumber = 3,
         title = "Ratify Shared Owner-Union Catastrophic Insurance Pool",
         effectSummary = "-$3M Cash • +8 Integrity • +8 Owners • +6 Union"
+    ),
+
+    // i) Referee Lockout & Blown Call ('replacement_refs')
+    REPLACE_A1_RIDE_OUT_STRIKE(
+        arcType = CrisisDirectorArcType.REPLACEMENT_REFS,
+        stageNumber = 1,
+        title = "Ride Out Strike With Amateur Replacement Refs",
+        effectSummary = "+10 Owners • -8 Union • -4 Integrity • Keeps pension cash on balance sheet"
+    ),
+    REPLACE_A1_CAVE_TO_PENSION(
+        arcType = CrisisDirectorArcType.REPLACEMENT_REFS,
+        stageNumber = 1,
+        title = "Cave Early & Fund Ref Pension Demand (-$12M)",
+        effectSummary = "-$12M Cash • +8 Fans • +6 Integrity • Avoids replacement referee chaos"
+    ),
+    REPLACE_A2_SETTLE_TONIGHT(
+        arcType = CrisisDirectorArcType.REPLACEMENT_REFS,
+        stageNumber = 2,
+        title = "Settle With Ref Union Tonight (-$18M)",
+        effectSummary = "-$18M Cash • +12 Sponsor Trust • +8 Integrity • Reinstates regular crews"
+    ),
+    REPLACE_A2_DEFEND_CALL(
+        arcType = CrisisDirectorArcType.REPLACEMENT_REFS,
+        stageNumber = 2,
+        title = "Defend the Botched Call Publicly",
+        effectSummary = "-20 Fans • -15 Sponsor Trust • -10 Integrity • +4 Owners"
+    ),
+    REPLACE_A3_CENTRALIZED_REPLAY(
+        arcType = CrisisDirectorArcType.REPLACEMENT_REFS,
+        stageNumber = 3,
+        title = "Mandate Centralized Replay Command Center (-$8M)",
+        effectSummary = "-$8M Cash • +10 Sponsor Trust • +10 Integrity • Adds 'Centralized Replay Review' rule"
+    ),
+    REPLACE_A3_TRADITIONAL_OFFICIATING(
+        arcType = CrisisDirectorArcType.REPLACEMENT_REFS,
+        stageNumber = 3,
+        title = "Keep Traditional On-Field Officiating",
+        effectSummary = "+6 Owners • -6 Fans • -4 Sponsor Trust • Preserves human judgment calls"
+    ),
+
+    // j) Bye-Week Tabloid Scandal ('party_yacht_scandal')
+    YACHT_A1_FINE_PLAYERS(
+        arcType = CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+        stageNumber = 1,
+        title = "Fine All 8 Players $100k Each & Issue Reprimand",
+        effectSummary = "+10 Sponsor Trust • -8 Union • +4 Integrity"
+    ),
+    YACHT_A1_TEAM_INTERNAL(
+        arcType = CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+        stageNumber = 1,
+        title = "Let Contender Franchise Handle Internally",
+        effectSummary = "+8 Union • -12 Sponsor Trust • -4 Integrity"
+    ),
+    YACHT_A2_CONDUCT_SEMINARS(
+        arcType = CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+        stageNumber = 2,
+        title = "Mandate League-Wide Conduct Seminars (-$2M)",
+        effectSummary = "-$2M Cash • +10 Sponsor Trust • +4 Integrity • Unfreezes Tier-1 bonuses"
+    ),
+    YACHT_A2_VILLAIN_RATINGS(
+        arcType = CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+        stageNumber = 2,
+        title = "Lean Into Villain Prime-Time Ratings",
+        effectSummary = "-10 Sponsor Trust • +8 Casual Fans • -4 Die-Hard Fans"
+    ),
+    YACHT_A3_PERSONAL_CONDUCT_POLICY(
+        arcType = CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+        stageNumber = 3,
+        title = "Pass Strict Personal Conduct Policy",
+        effectSummary = "+10 Sponsor Trust • -8 Union • +6 Integrity • Enacts conduct charter"
+    ),
+    YACHT_A3_PLAYER_AUTONOMY(
+        arcType = CrisisDirectorArcType.PARTY_YACHT_SCANDAL,
+        stageNumber = 3,
+        title = "Protect Off-Field Player Autonomy",
+        effectSummary = "+10 Union • -6 Sponsor Trust • +4 Owners"
+    ),
+
+    // k) Free-Agency Collusion Coup ('superteam_tampering')
+    TAMPER_A1_FREEZE_CONTRACTS(
+        arcType = CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+        stageNumber = 1,
+        title = "Freeze Contracts for Tampering Investigation",
+        effectSummary = "+14 Small Markets • -15 Big Markets • -12 Union • +6 Integrity"
+    ),
+    TAMPER_A1_APPROVE_DEALS(
+        arcType = CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+        stageNumber = 1,
+        title = "Approve Superteam Deals for Ratings",
+        effectSummary = "+12 Big Markets • -16 Small Markets • +6 Casual Fans"
+    ),
+    TAMPER_A2_FINE_AND_STRIP_PICKS(
+        arcType = CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+        stageNumber = 2,
+        title = "Fine Big-Market Team $10M & Strip 1st-Round Pick",
+        effectSummary = "+12 Small Markets • +$10M Cash • -12 Big Markets • Forfeits 1st-round draft pick"
+    ),
+    TAMPER_A2_CLEAR_TEAM(
+        arcType = CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+        stageNumber = 2,
+        title = "Clear Big-Market Team of Tampering",
+        effectSummary = "+12 Union • +8 Fans • -12 Small Markets • +6 Big Markets"
+    ),
+    TAMPER_A3_HOMEGROWN_SUPERMAX(
+        arcType = CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+        stageNumber = 3,
+        title = "Enact 'Homegrown Supermax Exception'",
+        effectSummary = "+15 Small Markets • +8 Union • +4 Parity • Rewards drafting clubs"
+    ),
+    TAMPER_A3_SECOND_APRON_TAX(
+        arcType = CrisisDirectorArcType.SUPERTEAM_TAMPERING,
+        stageNumber = 3,
+        title = "Enact 'Punitive Second-Apron Luxury Tax'",
+        effectSummary = "+12 Small Markets • -10 Union • -10 Big Markets • Hard payroll spending ceiling"
+    ),
+
+    // l) PED Leak & Record-Book Taint ('ped_record_scandal')
+    PED_A1_SUSPEND_50_GAMES(
+        arcType = CrisisDirectorArcType.PED_RECORD_SCANDAL,
+        stageNumber = 1,
+        title = "Suspend Implicated Stars 50 Games Immediately",
+        effectSummary = "+14 Purist Fans • +12 Sponsor Trust • -16 Union • +10 Integrity"
+    ),
+    PED_A1_UNVERIFIED_LEAKS(
+        arcType = CrisisDirectorArcType.PED_RECORD_SCANDAL,
+        stageNumber = 1,
+        title = "Refuse to Act on Unverified Bio-Lab Leaks",
+        effectSummary = "-18 Fans • -14 Sponsor Trust • -10 Integrity • +6 Union"
+    ),
+    PED_A2_FLAG_AND_VOID_RECORD(
+        arcType = CrisisDirectorArcType.PED_RECORD_SCANDAL,
+        stageNumber = 2,
+        title = "Flag Tainted Seasons & Void Single-Season Record",
+        effectSummary = "+12 Fans • +10 Sponsor Trust • -12 Union • Marks Career Card TAINTED & voids record"
+    ),
+    PED_A2_HOF_VOTERS_DECIDE(
+        arcType = CrisisDirectorArcType.PED_RECORD_SCANDAL,
+        stageNumber = 2,
+        title = "Let Hall of Fame Voters Decide Legacy",
+        effectSummary = "+8 Union • -8 Fans • -4 Sponsor Trust"
+    ),
+    PED_A3_OLYMPIC_BLOOD_PASSPORT(
+        arcType = CrisisDirectorArcType.PED_RECORD_SCANDAL,
+        stageNumber = 3,
+        title = "Enact 'Olympic-Style Random Blood & Biological Passport Testing'",
+        effectSummary = "+15 Sponsor Trust • +10 Fans • -8 Union • +12 Integrity"
+    ),
+    PED_A3_STANDARD_TESTING(
+        arcType = CrisisDirectorArcType.PED_RECORD_SCANDAL,
+        stageNumber = 3,
+        title = "Maintain Standard League Testing Protocol",
+        effectSummary = "+6 Union • -6 Sponsor Trust"
     )
 }
 
@@ -426,8 +634,14 @@ data class CrisisDirectorResolutionOutcome(
     val updatedFreeAgentPool: List<FreeAgentPlayer>,
     val updatedSeasonPlayedMatches: List<GameMatch>,
     val updatedPendingExpansionRequests: List<ExpansionRequest>,
+    val updatedRuleBook: LeagueRuleBook? = null,
+    val updatedRecordBook: LeagueRecordBook? = null,
+    val updatedPlayerCareers: Map<String, PlayerCareerProfile>? = null,
+    val updatedTradedPickLedger: List<TradedPickLedgerEntry>? = null,
     val cashDeltaMillions: Long = 0L,
     val ownerApprovalDelta: Int = 0,
+    val smallMarketApprovalDelta: Int = 0,
+    val bigMarketApprovalDelta: Int = 0,
     val integrityDelta: Int = 0,
     val sponsorTrustDelta: Int = 0,
     val headline: String
@@ -465,13 +679,30 @@ object CrisisDirectorEngine {
                     franchises.minByOrNull { it.stadiumCondition + it.fanMorale } ?: franchises.first()
                 CrisisDirectorArcType.SCORCHED_EARTH_PODCAST ->
                     franchises.maxByOrNull { t -> t.roster.count { it.age >= 27 } * 10 + t.rosterRating } ?: franchises.first()
+                CrisisDirectorArcType.SUPERTEAM_TAMPERING ->
+                    franchises.firstOrNull { it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_BIG }
+                        ?: franchises.maxByOrNull { it.marketTier * 100 + it.rosterRating }
+                        ?: franchises.first()
+                CrisisDirectorArcType.PARTY_YACHT_SCANDAL ->
+                    franchises.maxByOrNull { it.wins * 10 + it.rosterRating } ?: franchises.first()
                 else -> franchises.first()
             }
-        val secondaryTeam = franchises.firstOrNull { it.id != primaryTeam.id } ?: primaryTeam
+        val secondaryTeam = when (arcType) {
+            CrisisDirectorArcType.SUPERTEAM_TAMPERING ->
+                franchises.firstOrNull { it.id != primaryTeam.id && it.normalizedMarketTier == TravelFatigueMarketEngine.MARKET_TIER_SMALL }
+                    ?: franchises.firstOrNull { it.id != primaryTeam.id }
+                    ?: primaryTeam
+            else -> franchises.firstOrNull { it.id != primaryTeam.id } ?: primaryTeam
+        }
 
         val starPlayer = when (arcType) {
             CrisisDirectorArcType.SCORCHED_EARTH_PODCAST ->
                 primaryTeam.roster.filter { it.age >= 27 && it.id !in state.permanentlyBannedPlayerIds && !it.isRetired }
+                    .maxByOrNull { it.overallRating }
+                    ?: primaryTeam.roster.maxByOrNull { it.overallRating }
+            CrisisDirectorArcType.PED_RECORD_SCANDAL ->
+                franchises.flatMap { it.roster }
+                    .filter { it.id !in state.permanentlyBannedPlayerIds && !it.isRetired }
                     .maxByOrNull { it.overallRating }
                     ?: primaryTeam.roster.maxByOrNull { it.overallRating }
             else ->
@@ -570,6 +801,30 @@ object CrisisDirectorEngine {
                 "With ${primaryTeam.teamFullName}'s active rotation depleted by the emergency, clubs must choose whether to convene a Rare Disaster Draft (top-5 protected) or issue emergency exceptions.",
                 "Establish permanent league-wide medical screening, cardiac safeguards, and catastrophic family support before resuming standard coverage."
             ).let { Quad(it[0], it[1], it[2], "SOLEMN LEAGUE PROTOCOL: Medical emergency strikes ${primaryTeam.cityName} — tabloid headlines muted.") }
+
+            CrisisDirectorArcType.REPLACEMENT_REFS -> listOf(
+                "The Referees Union walked out over pension guarantees hours before ${primaryTeam.teamFullName} vs ${secondaryTeam.teamFullName}, forcing an emergency call on replacement crews.",
+                "Amateur replacement officials botched a blatant game-winning call in prime time! Broadcast partners and fans erupt as the Ref Union holds firm.",
+                "With officiating credibility shaken, decide whether to invest \$8M in a Centralized Replay Command Center or retain traditional on-field officiating."
+            ).let { Quad(it[0], it[1], it[2], "REFEREE LOCKOUT (ACT I): Officials union strikes over pensions — replacement crews on standby!") }
+
+            CrisisDirectorArcType.PARTY_YACHT_SCANDAL -> listOf(
+                "Tabloids leaked viral luxury-yacht photos from a bye-week trip featuring 8 ${primaryTeam.teamFullName} contenders led by $starName just days before national coverage.",
+                "Tier-1 league sponsors threaten an immediate bonus freeze unless the Commissioner imposes visible off-field accountability.",
+                "Establish the permanent bye-week standard: enact a Strict Personal Conduct Policy or safeguard players' off-field autonomy."
+            ).let { Quad(it[0], it[1], it[2], "BYE-WEEK TABLOID SCANDAL (ACT I): 8 ${primaryTeam.nickname} players photographed on luxury yacht!") }
+
+            CrisisDirectorArcType.SUPERTEAM_TAMPERING -> listOf(
+                "On a shock prime-time TV special, three superstars led by $starName announced steep pay cuts to force a superteam union with ${primaryTeam.teamFullName}.",
+                "Small-market governors led by ${secondaryTeam.teamFullName} threaten an immediate scheduling boycott over blatant collusion and tampering!",
+                "Enact a structural competitive-balance guardrail so small-market franchises can retain homegrown icons without collusion raids."
+            ).let { Quad(it[0], it[1], it[2], "FREE-AGENCY COLLUSION COUP (ACT I): 3 superstars take pay cuts on live TV to join ${primaryTeam.teamFullName}!") }
+
+            CrisisDirectorArcType.PED_RECORD_SCANDAL -> listOf(
+                "A federal bio-lab raid leaked client ledgers naming 18 active players—including record-chasing MVP candidate $starName (${primaryTeam.teamFullName}).",
+                "Congress issues subpoenas and Hall of Fame stewards demand a ruling on whether single-season records and Career Cards from tainted campaigns stay valid.",
+                "Close the scandal era permanently by choosing Olympic-style biological passport blood testing or retaining standard testing."
+            ).let { Quad(it[0], it[1], it[2], "PED LEAK & RECORD TAINT (ACT I): Federal bio-lab raid implicates 18 players including $starName!") }
         }
 
         val arc = ActiveCrisisDirectorArc(
@@ -632,7 +887,11 @@ object CrisisDirectorEngine {
         seasonYear: Int,
         weekNumber: Int,
         sportType: SportType,
-        leagueName: String
+        leagueName: String,
+        ruleBook: LeagueRuleBook = LeagueRuleBook(),
+        recordBook: LeagueRecordBook = LeagueRecordBook(),
+        playerCareers: Map<String, PlayerCareerProfile> = emptyMap(),
+        tradedPickLedger: List<TradedPickLedgerEntry> = emptyList()
     ): CrisisDirectorResolutionOutcome {
         val arc = state.activeArc
         if (arc == null || choice.arcType != arc.arcType || choice.stageNumber != arc.currentStage) {
@@ -647,6 +906,10 @@ object CrisisDirectorEngine {
                 updatedFreeAgentPool = freeAgentPool,
                 updatedSeasonPlayedMatches = seasonPlayedMatches,
                 updatedPendingExpansionRequests = pendingExpansionRequests,
+                updatedRuleBook = ruleBook,
+                updatedRecordBook = recordBook,
+                updatedPlayerCareers = playerCareers,
+                updatedTradedPickLedger = tradedPickLedger,
                 headline = "No matching Crisis Director act available."
             )
         }
@@ -657,10 +920,16 @@ object CrisisDirectorEngine {
         var nextFreeAgents = freeAgentPool
         var nextPlayedMatches = seasonPlayedMatches
         var nextExpansionRequests = pendingExpansionRequests
+        var nextRuleBook = ruleBook
+        var nextRecordBook = recordBook
+        var nextPlayerCareers = playerCareers
+        var nextTradedPickLedger = tradedPickLedger
         var nextState = state
 
         var cashDelta = 0L
         var ownerDelta = 0
+        var smallMarketDelta = 0
+        var bigMarketDelta = 0
         var integrityDelta = 0
         var sponsorDelta = 0
         var unionDelta = 0
@@ -915,24 +1184,272 @@ object CrisisDirectorEngine {
                 cashDelta = -3L; integrityDelta = 8; ownerDelta = 8; unionDelta = 6
                 headline = "SOLEMN PROTOCOL HONORS: Joint Owner-Union Catastrophic Medical Insurance Pool ratified."
             }
+
+            // i) Referee Lockout & Blown Call ('replacement_refs')
+            CrisisDirectorChoiceId.REPLACE_A1_RIDE_OUT_STRIKE -> {
+                ownerDelta = 10; unionDelta = -8; integrityDelta = -4
+                headline = "REF LOCKOUT ACT I: Deployed amateur replacement officials across national broadcasts (+10 Owners)."
+            }
+            CrisisDirectorChoiceId.REPLACE_A1_CAVE_TO_PENSION -> {
+                cashDelta = -12L; casualDelta = 8; dieHardDelta = 8; integrityDelta = 6; unionDelta = 6
+                headline = "REF LOCKOUT ACT I: Funded Referee Union pension guarantees (-\$12M Cash, +8 Fans)."
+            }
+            CrisisDirectorChoiceId.REPLACE_A2_SETTLE_TONIGHT -> {
+                cashDelta = -18L; sponsorDelta = 12; integrityDelta = 8
+                headline = "REF LOCKOUT ACT II: Settled labor dispute overnight after blown prime-time call (-\$18M Cash, +12 Sponsors)."
+            }
+            CrisisDirectorChoiceId.REPLACE_A2_DEFEND_CALL -> {
+                casualDelta = -20; dieHardDelta = -20; sponsorDelta = -15; integrityDelta = -10; ownerDelta = 4
+                headline = "REF LOCKOUT ACT II: League defended botched prime-time call (-20 Fans, -15 Sponsors)."
+            }
+            CrisisDirectorChoiceId.REPLACE_A3_CENTRALIZED_REPLAY -> {
+                cashDelta = -8L; sponsorDelta = 10; integrityDelta = 10
+                nextRuleBook = upsertEnactedLeagueRule(
+                    ruleBook = nextRuleBook,
+                    newRule = LeagueRule(
+                        id = "rule_centralized_replay_review",
+                        name = "Centralized Replay Review",
+                        category = RuleCategory.INTEGRITY_CONDUCT,
+                        summary = "League HQ replay command center validates critical late-game calls in real time.",
+                        isEnacted = true,
+                        parityImpact = 4,
+                        scoringTempoModifier = 0,
+                        integrityImpact = 10,
+                        fanAppealModifier = 6,
+                        smallMarketBenefitRating = 4,
+                        description = "Mandated after the Replacement Refs crisis to prevent prime-time officiating errors.",
+                        enactedEffect = "+10 Integrity • Replay Command Center overrides blown final-minute calls.",
+                        repealedEffect = "On-field crew retains final unreviewed authority.",
+                        proPerspective = "Eliminates glaring blown calls in national broadcasts.",
+                        contraPerspective = "Adds brief late-game broadcast pauses."
+                    )
+                ).copy(instantReplayEnabled = true)
+                headline = "REPLAY REFORM: Mandated Centralized Replay Command Center (-\$8M Cash, +10 Sponsors, 'Centralized Replay Review' enacted)!"
+            }
+            CrisisDirectorChoiceId.REPLACE_A3_TRADITIONAL_OFFICIATING -> {
+                ownerDelta = 6; casualDelta = -6; dieHardDelta = -6; sponsorDelta = -4
+                headline = "OFFICIATING VERDICT: Kept traditional on-field officiating without centralized replay (+6 Owners, -6 Fans)."
+            }
+
+            // j) Bye-Week Tabloid Scandal ('party_yacht_scandal')
+            CrisisDirectorChoiceId.YACHT_A1_FINE_PLAYERS -> {
+                sponsorDelta = 10; unionDelta = -8; integrityDelta = 4
+                headline = "YACHT SCANDAL ACT I: Fined all 8 ${arc.targetFranchiseName} players \$100k each (+10 Sponsors, -8 Union)."
+            }
+            CrisisDirectorChoiceId.YACHT_A1_TEAM_INTERNAL -> {
+                unionDelta = 8; sponsorDelta = -12; integrityDelta = -4
+                headline = "YACHT SCANDAL ACT I: Deferred discipline to ${arc.targetFranchiseName} internally (+8 Union, -12 Sponsors)."
+            }
+            CrisisDirectorChoiceId.YACHT_A2_CONDUCT_SEMINARS -> {
+                cashDelta = -2L; sponsorDelta = 10; integrityDelta = 4
+                headline = "YACHT SCANDAL ACT II: Mandated league-wide Conduct Seminars (-\$2M Cash, +10 Sponsors)."
+            }
+            CrisisDirectorChoiceId.YACHT_A2_VILLAIN_RATINGS -> {
+                sponsorDelta = -10; casualDelta = 8; dieHardDelta = -4
+                headline = "YACHT SCANDAL ACT II: Leaned into villain prime-time ratings (-10 Sponsors, +8 Casual Fans)."
+            }
+            CrisisDirectorChoiceId.YACHT_A3_PERSONAL_CONDUCT_POLICY -> {
+                sponsorDelta = 10; unionDelta = -8; integrityDelta = 6
+                nextRuleBook = upsertEnactedLeagueRule(
+                    ruleBook = nextRuleBook,
+                    newRule = LeagueRule(
+                        id = "rule_personal_conduct_policy",
+                        name = "Personal Conduct Policy",
+                        category = RuleCategory.INTEGRITY_CONDUCT,
+                        summary = "Enforces strict off-field & bye-week conduct standards with automatic sponsor-grade fines.",
+                        isEnacted = true,
+                        parityImpact = 2,
+                        scoringTempoModifier = 0,
+                        integrityImpact = 8,
+                        fanAppealModifier = 2,
+                        smallMarketBenefitRating = 3,
+                        description = "Codifies commissioner disciplinary authority for bye-week & off-court tabloid incidents.",
+                        enactedEffect = "+10 Sponsor Trust • Strict conduct fines apply across all clubs.",
+                        repealedEffect = "Off-field player autonomy governed solely by club bylaws.",
+                        proPerspective = "Protects Tier-1 blue-chip corporate partnerships.",
+                        contraPerspective = "Players Union opposes morality-clause fines."
+                    )
+                )
+                headline = "CONDUCT CHARTER: Enacted Strict Personal Conduct Policy (+10 Sponsors, -8 Union)."
+            }
+            CrisisDirectorChoiceId.YACHT_A3_PLAYER_AUTONOMY -> {
+                unionDelta = 10; sponsorDelta = -6; ownerDelta = 4
+                headline = "YACHT SCANDAL VERDICT: Protected off-field player autonomy (+10 Union, -6 Sponsors)."
+            }
+
+            // k) Free-Agency Collusion Coup ('superteam_tampering')
+            CrisisDirectorChoiceId.TAMPER_A1_FREEZE_CONTRACTS -> {
+                smallMarketDelta = 14; bigMarketDelta = -15; unionDelta = -12; integrityDelta = 6
+                headline = "TAMPERING ACT I: Froze ${arc.targetFranchiseName}'s superteam contracts pending collusion audit (+14 Small, -15 Big, -12 Union)."
+            }
+            CrisisDirectorChoiceId.TAMPER_A1_APPROVE_DEALS -> {
+                bigMarketDelta = 12; smallMarketDelta = -16; casualDelta = 6; dieHardDelta = -4
+                headline = "TAMPERING ACT I: Approved pay-cut superteam deals for ratings (+12 Big, -16 Small Markets)."
+            }
+            CrisisDirectorChoiceId.TAMPER_A2_FINE_AND_STRIP_PICKS -> {
+                smallMarketDelta = 12; cashDelta = 10L; bigMarketDelta = -12; integrityDelta = 8
+                val forfeited = stripFirstRoundPick(nextFranchises, arc.targetFranchiseId)
+                nextFranchises = forfeited.first
+                if (forfeited.second != null) {
+                    nextTradedPickLedger = TradeEngine.buildTradedPickLedger(
+                        franchises = nextFranchises,
+                        currentYear = seasonYear,
+                        activeSession = null,
+                        latestCompletedOffSeason = null
+                    )
+                }
+                val pickNote = forfeited.second?.let { " & stripped ${it.year} Round 1 pick" } ?: " & stripped future 1st-round pick"
+                headline = "TAMPERING ACT II: Fined ${arc.targetFranchiseName} \$10M$pickNote (+12 Small Markets, +\$10M Cash, -12 Big Markets)."
+            }
+            CrisisDirectorChoiceId.TAMPER_A2_CLEAR_TEAM -> {
+                unionDelta = 12; casualDelta = 8; dieHardDelta = 8; smallMarketDelta = -12; bigMarketDelta = 6
+                headline = "TAMPERING ACT II: Cleared ${arc.targetFranchiseName} of collusion (+12 Union, +8 Fans, -12 Small Markets)."
+            }
+            CrisisDirectorChoiceId.TAMPER_A3_HOMEGROWN_SUPERMAX -> {
+                smallMarketDelta = 15; unionDelta = 8; integrityDelta = 4
+                nextRuleBook = upsertEnactedLeagueRule(
+                    ruleBook = nextRuleBook,
+                    newRule = LeagueRule(
+                        id = "rule_homegrown_supermax",
+                        name = "Homegrown Supermax Exception",
+                        category = RuleCategory.FINANCIAL_PARITY,
+                        summary = "Allows drafting franchises to exceed cap ceilings on designated homegrown icons.",
+                        isEnacted = true,
+                        parityImpact = 10,
+                        scoringTempoModifier = 0,
+                        integrityImpact = 2,
+                        fanAppealModifier = 6,
+                        smallMarketBenefitRating = 5,
+                        description = "Protects small-market clubs from superteam free-agency raids.",
+                        enactedEffect = "+15 Small Market Approval • Drafting teams retain superstars without luxury-tax crunch.",
+                        repealedEffect = "Uniform max salary across all bidders.",
+                        proPerspective = "Keeps franchise icons in small markets.",
+                        contraPerspective = "Reduces superstar mobility in marquee cities."
+                    )
+                )
+                headline = "COMPETITIVE BALANCE: Enacted 'Homegrown Supermax Exception' (+15 Small Markets, +8 Union)!"
+            }
+            CrisisDirectorChoiceId.TAMPER_A3_SECOND_APRON_TAX -> {
+                smallMarketDelta = 12; unionDelta = -10; bigMarketDelta = -10; integrityDelta = 4
+                nextRuleBook = upsertEnactedLeagueRule(
+                    ruleBook = nextRuleBook,
+                    newRule = LeagueRule(
+                        id = "rule_second_apron_tax",
+                        name = "Punitive Second-Apron Luxury Tax",
+                        category = RuleCategory.FINANCIAL_PARITY,
+                        summary = "Freezes draft picks and trade exceptions for top-spending superteam payrolls.",
+                        isEnacted = true,
+                        parityImpact = 12,
+                        scoringTempoModifier = 0,
+                        integrityImpact = 4,
+                        fanAppealModifier = 2,
+                        smallMarketBenefitRating = 5,
+                        description = "Deters superteam collusion via severe punitive payroll thresholds.",
+                        enactedEffect = "+12 Small Markets • -10 Union • -10 Big Markets.",
+                        repealedEffect = "Standard luxury tax multipliers remain.",
+                        proPerspective = "Stops big-market payroll stacking.",
+                        contraPerspective = "Depresses veteran mid-level contracts."
+                    )
+                )
+                headline = "COMPETITIVE BALANCE: Enacted 'Punitive Second-Apron Luxury Tax' (+12 Small Markets, -10 Union, -10 Big Markets)!"
+            }
+
+            // l) PED Leak & Record-Book Taint ('ped_record_scandal')
+            CrisisDirectorChoiceId.PED_A1_SUSPEND_50_GAMES -> {
+                dieHardDelta = 14; casualDelta = 10; sponsorDelta = 12; unionDelta = -16; integrityDelta = 10
+                nextFranchises = suspendPlayerOnTeam(nextFranchises, arc.targetFranchiseId, arc.targetPlayerId, games = 50)
+                val (_, withSuspMilestone) = PlayerCareerEngine.logMilestone(
+                    careers = nextPlayerCareers,
+                    franchises = nextFranchises,
+                    playerId = arc.targetPlayerId,
+                    playerName = arc.targetPlayerName,
+                    milestone = PlayerCareerMilestone(
+                        id = "ms_ped_susp_${arc.targetPlayerId}_y${seasonYear}_w$weekNumber",
+                        year = seasonYear,
+                        week = weekNumber,
+                        type = MilestoneType.SUSPENSION,
+                        title = "50-Game PED Leak Suspension",
+                        detail = "Suspended 50 games immediately following federal bio-lab leak.",
+                        teamName = arc.targetFranchiseName,
+                        leagueName = leagueName
+                    )
+                )
+                nextPlayerCareers = withSuspMilestone
+                headline = "PED SCANDAL ACT I: Suspended ${arc.targetPlayerName} 50 games immediately (+14 Purist Fans, +12 Sponsors, -16 Union)."
+            }
+            CrisisDirectorChoiceId.PED_A1_UNVERIFIED_LEAKS -> {
+                casualDelta = -18; dieHardDelta = -18; sponsorDelta = -14; integrityDelta = -10; unionDelta = 6
+                headline = "PED SCANDAL ACT I: Refused to suspend players on unverified leaks (-18 Fans, -14 Sponsors)."
+            }
+            CrisisDirectorChoiceId.PED_A2_FLAG_AND_VOID_RECORD -> {
+                casualDelta = 12; dieHardDelta = 12; sponsorDelta = 10; unionDelta = -12; integrityDelta = 12
+                val tainted = flagTaintedSeasonAndVoidRecord(
+                    careers = nextPlayerCareers,
+                    recordBook = nextRecordBook,
+                    playerId = arc.targetPlayerId,
+                    playerName = arc.targetPlayerName,
+                    teamName = arc.targetFranchiseName,
+                    leagueName = leagueName,
+                    seasonYear = seasonYear
+                )
+                nextPlayerCareers = tainted.first
+                nextRecordBook = tainted.second
+                headline = "RECORD BOOK VERDICT: Flagged ${arc.targetPlayerName}'s Career Card TAINTED & voided single-season record (+12 Fans, +10 Sponsors, -12 Union)."
+            }
+            CrisisDirectorChoiceId.PED_A2_HOF_VOTERS_DECIDE -> {
+                unionDelta = 8; casualDelta = -8; dieHardDelta = -8; sponsorDelta = -4
+                headline = "PED SCANDAL ACT II: Left tainted stats intact for Hall of Fame voters (+8 Union, -8 Fans)."
+            }
+            CrisisDirectorChoiceId.PED_A3_OLYMPIC_BLOOD_PASSPORT -> {
+                sponsorDelta = 15; casualDelta = 10; dieHardDelta = 10; unionDelta = -8; integrityDelta = 12
+                nextRuleBook = upsertEnactedLeagueRule(
+                    ruleBook = nextRuleBook,
+                    newRule = LeagueRule(
+                        id = "rule_olympic_ped_testing",
+                        name = "Olympic-Style Biological Passport Testing",
+                        category = RuleCategory.INTEGRITY_CONDUCT,
+                        summary = "Random year-round blood draws and longitudinal biological passport auditing.",
+                        isEnacted = true,
+                        parityImpact = 4,
+                        scoringTempoModifier = 0,
+                        integrityImpact = 14,
+                        fanAppealModifier = 8,
+                        smallMarketBenefitRating = 3,
+                        description = "Gold-standard anti-doping protocol enacted following the PED Bio-Lab Raid.",
+                        enactedEffect = "+15 Sponsor Trust • +10 Fans • Strict year-round blood testing.",
+                        repealedEffect = "Standard urine-panel testing schedule remains.",
+                        proPerspective = "Restores complete record-book legitimacy.",
+                        contraPerspective = "Intrusive year-round athlete monitoring."
+                    )
+                ).copy(antiDopingPolicy = PolicyStrictness.ZERO_TOLERANCE)
+                headline = "ANTI-DOPING STANDARD: Enacted 'Olympic-Style Random Blood & Biological Passport Testing' (+15 Sponsors, +10 Fans, -8 Union)!"
+            }
+            CrisisDirectorChoiceId.PED_A3_STANDARD_TESTING -> {
+                unionDelta = 6; sponsorDelta = -6
+                headline = "PED SCANDAL VERDICT: Retained standard league drug testing protocol (+6 Union, -6 Sponsors)."
+            }
         }
 
-        // Apply sentiment, union, and franchise morale impacts cleanly
+        // Apply sentiment, union, and franchise morale/market-tier owner approval impacts cleanly
         nextUnion = nextUnion.copy(
             unionSatisfaction = (nextUnion.unionSatisfaction + unionDelta).coerceIn(5, 100),
             strikeRisk = (nextUnion.strikeRisk - (unionDelta / 2)).coerceIn(0, 95)
         )
-        val sentimentMorph = (casualDelta + dieHardDelta) / 2
-        if (sentimentMorph != 0 || ownerDelta != 0) {
+        if (casualDelta != 0 || dieHardDelta != 0) {
             nextFranchises = nextFranchises.map { team ->
                 team.copy(
                     fanMorale = (team.fanMorale + casualDelta).coerceIn(5, 100),
-                    fanLoyalty = (team.fanLoyalty + dieHardDelta).coerceIn(5, 100),
-                    ownership = team.ownership.copy(
-                        ownerApproval = (team.ownership.ownerApproval + ownerDelta).coerceIn(5, 100)
-                    )
+                    fanLoyalty = (team.fanLoyalty + dieHardDelta).coerceIn(5, 100)
                 )
             }
+        }
+        if (ownerDelta != 0 || smallMarketDelta != 0 || bigMarketDelta != 0) {
+            nextFranchises = OwnerGovernanceEngine.applyLeagueOwnerApprovalDelta(
+                franchises = nextFranchises,
+                delta = ownerDelta,
+                smallMarketDelta = smallMarketDelta,
+                bigMarketDelta = bigMarketDelta
+            )
         }
 
         val updatedSentiment = FanSentimentEngine.recordDecisionReaction(
@@ -991,8 +1508,14 @@ object CrisisDirectorEngine {
             updatedFreeAgentPool = nextFreeAgents,
             updatedSeasonPlayedMatches = nextPlayedMatches,
             updatedPendingExpansionRequests = nextExpansionRequests,
+            updatedRuleBook = nextRuleBook,
+            updatedRecordBook = nextRecordBook,
+            updatedPlayerCareers = nextPlayerCareers,
+            updatedTradedPickLedger = nextTradedPickLedger,
             cashDeltaMillions = cashDelta,
             ownerApprovalDelta = ownerDelta,
+            smallMarketApprovalDelta = smallMarketDelta,
+            bigMarketApprovalDelta = bigMarketDelta,
             integrityDelta = integrityDelta,
             sponsorTrustDelta = sponsorDelta,
             headline = headline
@@ -1208,6 +1731,157 @@ object CrisisDirectorEngine {
                 highlightStory = "INTEGRITY ANOMALY: ${anomaly.suspectPlayerName} (${anomaly.flaggedMetricSummary})"
             )
         }
+    }
+
+    private fun upsertEnactedLeagueRule(
+        ruleBook: LeagueRuleBook,
+        newRule: LeagueRule
+    ): LeagueRuleBook {
+        val currentRules = ruleBook.rules
+        val existingIdx = currentRules.indexOfFirst {
+            it.id == newRule.id || it.name.equals(newRule.name, ignoreCase = true)
+        }
+        val nextRules = if (existingIdx >= 0) {
+            currentRules.mapIndexed { idx, r ->
+                if (idx == existingIdx) r.copy(isEnacted = true) else r
+            }
+        } else {
+            currentRules + newRule.copy(isEnacted = true)
+        }
+        return ruleBook.copy(rules = nextRules)
+    }
+
+    private fun stripFirstRoundPick(
+        franchises: List<Franchise>,
+        teamId: String
+    ): Pair<List<Franchise>, DraftPick?> {
+        var strippedPick: DraftPick? = null
+        val updated = franchises.map { team ->
+            if (team.id != teamId) team
+            else {
+                val targetPick = team.draftPicks
+                    .filter { it.round == 1 && !it.isForfeited }
+                    .minByOrNull { it.year }
+                if (targetPick != null) {
+                    strippedPick = targetPick
+                    team.copy(
+                        draftPicks = team.draftPicks.map { pk ->
+                            if (pk.id == targetPick.id) pk.copy(isForfeited = true) else pk
+                        }
+                    )
+                } else team
+            }
+        }
+        return updated to strippedPick
+    }
+
+    private fun flagTaintedSeasonAndVoidRecord(
+        careers: Map<String, PlayerCareerProfile>,
+        recordBook: LeagueRecordBook,
+        playerId: String,
+        playerName: String,
+        teamName: String,
+        leagueName: String,
+        seasonYear: Int
+    ): Pair<Map<String, PlayerCareerProfile>, LeagueRecordBook> {
+        val existingProfile = careers[playerId]
+        val nextCareers = if (existingProfile != null) {
+            val updatedLogs = if (existingProfile.seasonLogs.isNotEmpty()) {
+                val lastIdx = existingProfile.seasonLogs.lastIndex
+                existingProfile.seasonLogs.mapIndexed { idx, log ->
+                    if (idx == lastIdx) {
+                        log.copy(
+                            isTaintedSeason = true,
+                            taintReason = "PED Tainted • Record Voided"
+                        )
+                    } else log
+                }
+            } else {
+                listOf(
+                    PlayerSeasonLogEntry(
+                        year = seasonYear,
+                        teamName = teamName,
+                        leagueName = leagueName,
+                        gamesPlayed = 14,
+                        stats = PlayerSeasonStatsSnapshot(points = 380, rebounds = 110, assists = 85, bestGamePoints = 48),
+                        awards = listOf("Record Chase (Voided)"),
+                        isTaintedSeason = true,
+                        taintReason = "PED Tainted • Record Voided"
+                    )
+                )
+            }
+            val ms = PlayerCareerMilestone(
+                id = "ms_ped_tainted_${playerId}_y$seasonYear",
+                year = seasonYear,
+                type = MilestoneType.SUSPENSION,
+                title = "Single-Season Record Voided (PED Taint)",
+                detail = "Season flagged TAINTED & single-season statistical record voided following federal bio-lab inquiry.",
+                teamName = teamName,
+                leagueName = leagueName
+            )
+            careers + (playerId to existingProfile.copy(
+                seasonLogs = updatedLogs,
+                milestones = (listOf(ms) + existingProfile.milestones).distinctBy { it.id }
+            ))
+        } else {
+            val synthetic = PlayerCareerProfile(
+                playerId = playerId,
+                playerName = playerName,
+                position = "MVP",
+                draftYear = seasonYear - 4,
+                draftPick = 1,
+                age = 26,
+                currentOverall = 92,
+                peakOverall = 94,
+                currentTeamName = teamName,
+                currentLeagueName = leagueName,
+                seasonLogs = listOf(
+                    PlayerSeasonLogEntry(
+                        year = seasonYear,
+                        teamName = teamName,
+                        leagueName = leagueName,
+                        gamesPlayed = 14,
+                        stats = PlayerSeasonStatsSnapshot(points = 380, rebounds = 110, assists = 85, bestGamePoints = 48),
+                        isTaintedSeason = true,
+                        taintReason = "PED Tainted • Record Voided"
+                    )
+                ),
+                milestones = listOf(
+                    PlayerCareerMilestone(
+                        id = "ms_ped_tainted_${playerId}_y$seasonYear",
+                        year = seasonYear,
+                        type = MilestoneType.SUSPENSION,
+                        title = "Single-Season Record Voided (PED Taint)",
+                        detail = "Season flagged TAINTED & single-season record voided.",
+                        teamName = teamName,
+                        leagueName = leagueName
+                    )
+                )
+            )
+            careers + (playerId to synthetic)
+        }
+
+        val matchingIdx = recordBook.playerSeasonRecords.indexOfFirst {
+            it.holderName.contains(playerName, ignoreCase = true)
+        }.takeIf { it >= 0 } ?: 0
+        val updatedSeasonRecords = recordBook.playerSeasonRecords.mapIndexed { idx, rec ->
+            if (idx == matchingIdx) {
+                val baseHolder = rec.holderName.substringBefore(" [VOIDED]").ifBlank { playerName }
+                rec.copy(
+                    holderName = "$baseHolder [VOIDED]",
+                    contextLabel = if (rec.contextLabel.contains("VOIDED")) rec.contextLabel else "${rec.contextLabel} • RECORD VOIDED",
+                    isVoided = true,
+                    voidReason = "PED Leak & Record-Book Taint ($seasonYear)"
+                )
+            } else rec
+        }
+        val nextAlerts = (listOf("RECORD VOIDED: $playerName's single-season milestone marked TAINTED after PED Leak.") +
+            recordBook.recentRecordBrokenAlerts).take(10)
+        val nextRecordBook = recordBook.copy(
+            playerSeasonRecords = updatedSeasonRecords,
+            recentRecordBrokenAlerts = nextAlerts
+        )
+        return nextCareers to nextRecordBook
     }
 
     private data class Quad(val a: String, val b: String, val c: String, val d: String)

@@ -605,6 +605,10 @@ fun CrisisEventsScreen(
                                                             CrisisDirectorStorylineId.SCORCHED_EARTH_PODCAST -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.SCORCHED_EARTH_PODCAST)
                                                             CrisisDirectorStorylineId.MIDNIGHT_MOVING_VANS -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.MIDNIGHT_MOVING_VANS)
                                                             CrisisDirectorStorylineId.RARE_DISASTER_MEDICAL_EMERGENCY -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.RARE_DISASTER_MEDICAL_EMERGENCY)
+                                                            CrisisDirectorStorylineId.REPLACEMENT_REFS -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.REPLACEMENT_REFS)
+                                                            CrisisDirectorStorylineId.PARTY_YACHT_SCANDAL -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.PARTY_YACHT_SCANDAL)
+                                                            CrisisDirectorStorylineId.SUPERTEAM_TAMPERING -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.SUPERTEAM_TAMPERING)
+                                                            CrisisDirectorStorylineId.PED_RECORD_SCANDAL -> viewModel.triggerCrisisDirectorArc(CrisisDirectorArcType.PED_RECORD_SCANDAL)
                                                         }
                                                     },
                                                     enabled = !activeModalBusy,
@@ -620,7 +624,7 @@ fun CrisisEventsScreen(
                                                     )
                                                 }
                                             }
-                                            if (storyline != CrisisDirectorStorylineId.RARE_DISASTER_MEDICAL_EMERGENCY) {
+                                            if (storyline != CrisisDirectorStorylineId.entries.last()) {
                                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
                                             }
                                         }

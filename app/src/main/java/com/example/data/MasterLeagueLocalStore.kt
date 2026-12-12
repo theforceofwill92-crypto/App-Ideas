@@ -57,6 +57,10 @@ class MasterLeagueLocalStore(context: Context) {
             put("playoffSeriesFormat", snapshot.playoffSeriesFormat.name)
             put("rivalLeagueActive", snapshot.rivalLeagueActive)
             put("franchisesCount", snapshot.franchisesCount)
+            put("cbaYearsLeft", snapshot.cbaYearsLeft)
+            put("lockoutActive", snapshot.lockoutState.active)
+            put("lockoutStage", snapshot.lockoutState.stage)
+            put("consecutiveCanceledSeasons", snapshot.lockoutState.consecutiveCanceledSeasons)
             put("updatedAtTimestamp", snapshot.updatedAtTimestamp)
         }
         prefs.edit { putString(MASTER_LEAGUE_SCHEMA.KEY_ACTIVE_STATE, obj.toString()) }
@@ -99,6 +103,12 @@ class MasterLeagueLocalStore(context: Context) {
                     .getOrDefault(PlayoffSeriesFormat.BEST_OF_7_SERIES),
                 rivalLeagueActive = obj.optBoolean("rivalLeagueActive", false),
                 franchisesCount = obj.optInt("franchisesCount", 6),
+                cbaYearsLeft = obj.optInt("cbaYearsLeft", 5).coerceIn(0, 10),
+                lockoutState = LockoutState(
+                    active = obj.optBoolean("lockoutActive", false),
+                    stage = obj.optInt("lockoutStage", 0).coerceIn(0, 3),
+                    consecutiveCanceledSeasons = obj.optInt("consecutiveCanceledSeasons", 0).coerceAtLeast(0)
+                ),
                 updatedAtTimestamp = obj.optLong("updatedAtTimestamp", System.currentTimeMillis())
             )
         } catch (_: Exception) {

@@ -175,6 +175,23 @@ fun PlayerCareerModal(
                                         }
                                     }
                                 }
+                                if (profile.seasonLogs.any { it.isTaintedSeason }) {
+                                    Surface(
+                                        color = CrimsonAlert.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(4.dp),
+                                        border = BorderStroke(1.dp, CrimsonAlert),
+                                        modifier = Modifier.testTag("badge_player_tainted_record")
+                                    ) {
+                                        Text(
+                                            text = "TAINTED • RECORD VOIDED",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = CrimsonAlert,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -491,6 +508,7 @@ private fun YearByYearStatsTable(
                     modifier = Modifier
                         .background(
                             when {
+                                log.isTaintedSeason -> CrimsonAlert.copy(alpha = 0.12f)
                                 log.isRivalLeague -> Color(0xFFEC4899).copy(alpha = 0.08f)
                                 idx % 2 == 0 -> MaterialTheme.colorScheme.surface
                                 else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -500,10 +518,18 @@ private fun YearByYearStatsTable(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TableCell(
-                        text = if (log.isRivalLeague) "${log.year}*" else "${log.year}",
+                        text = when {
+                            log.isTaintedSeason -> "${log.year}†"
+                            log.isRivalLeague -> "${log.year}*"
+                            else -> "${log.year}"
+                        },
                         width = 52.dp,
                         weight = FontWeight.Bold,
-                        color = if (log.isRivalLeague) Color(0xFFEC4899) else MaterialTheme.colorScheme.onSurface.copy(alpha = rowAlpha),
+                        color = when {
+                            log.isTaintedSeason -> CrimsonAlert
+                            log.isRivalLeague -> Color(0xFFEC4899)
+                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = rowAlpha)
+                        },
                         align = TextAlign.Start
                     )
                     TableCell(
@@ -526,11 +552,19 @@ private fun YearByYearStatsTable(
                     TableCell("${log.stats.rebounds}", 52.dp, FontWeight.Normal, MaterialTheme.colorScheme.onSurface.copy(alpha = rowAlpha))
                     TableCell("${log.stats.assists}", 52.dp, FontWeight.Normal, MaterialTheme.colorScheme.onSurface.copy(alpha = rowAlpha))
                     TableCell("${log.stats.bestGamePoints}", 48.dp, FontWeight.Normal, CyanAccent.copy(alpha = rowAlpha))
+                    val awardsText = buildList {
+                        if (log.isTaintedSeason) add(log.taintReason ?: "TAINTED • RECORD VOIDED")
+                        addAll(log.awards)
+                    }.joinToString(", ").ifBlank { "-" }
                     TableCell(
-                        text = log.awards.joinToString(", ").ifBlank { "-" },
+                        text = awardsText,
                         width = 140.dp,
-                        weight = if (log.awards.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
-                        color = if (log.awards.isNotEmpty()) GoldPrimary.copy(alpha = rowAlpha) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        weight = if (log.isTaintedSeason || log.awards.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            log.isTaintedSeason -> CrimsonAlert
+                            log.awards.isNotEmpty() -> GoldPrimary.copy(alpha = rowAlpha)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         align = TextAlign.Start
                     )
                 }

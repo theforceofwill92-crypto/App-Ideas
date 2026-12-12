@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,12 +39,20 @@ import com.example.viewmodel.LeagueViewModel
 @Composable
 fun RecordBookScreen(
     uiState: LeagueUiState,
-    viewModel: LeagueViewModel
+    viewModel: LeagueViewModel,
+    initialSection: Int = uiState.recordBookInitialSection,
+    rootTestTag: String = if (initialSection == 1) "trophy_cabinet_screen" else "record_book_screen"
 ) {
     BackHandler { viewModel.openRecordBook(false) }
 
-    var selectedTab by remember { mutableStateOf(0) } // 0: Leaders & Box, 1: Player Records, 2: Franchise Records, 3: Hall of Fame, 4: Weekly Honors
-    var leadersSubMode by remember { mutableStateOf(0) } // 0: Season Leaders, 1: Latest Week Box Scores, 2: All-Time Career Leaders
+    var selectedSection by rememberSaveable(initialSection) { mutableIntStateOf(initialSection.coerceIn(0, 1)) }
+    var selectedRecordsTab by rememberSaveable { mutableIntStateOf(0) } // 0: Stats & Box, 1: Player Recs, 2: Team Recs, 3: Hall of Fame
+    var selectedCabinetTab by rememberSaveable { mutableIntStateOf(0) } // 0: Champions, 1: Dynasties, 2: Awards, 3: Jerseys
+    var leadersSubMode by rememberSaveable { mutableIntStateOf(0) } // 0: Season Leaders, 1: Box, 2: All-Time Career
+    var selectedChampionFranchiseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showRafterCeremonyPanel by rememberSaveable { mutableStateOf(true) }
+    var rafterActionFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var hofActionFeedback by remember { mutableStateOf<String?>(null) }
 
     val statLabels = remember(uiState.sportType) { RecordBookEngine.getStatLabels(uiState.sportType) }
     val sortedSeasonLeaders = remember(uiState.seasonPlayerStats) {
@@ -65,6 +74,9 @@ fun RecordBookScreen(
     val sortedHallOfFame = remember(uiState.hallOfFame) {
         uiState.hallOfFame.sortedByDescending { it.inductionYear }
     }
+    val retiredJerseyByPlayerId = remember(uiState.retiredJerseys) {
+        uiState.retiredJerseys.associateBy { it.playerId }
+    }
     val hofWaitingRoom = remember(uiState.playerCareers, uiState.currentYear, uiState.countRivalLeagueSeasonsInHof) {
         PlayerCareerEngine.buildHofWaitingRoom(
             profiles = uiState.playerCareers,
@@ -72,30 +84,80 @@ fun RecordBookScreen(
             countRivalLeagueSeasons = uiState.countRivalLeagueSeasonsInHof
         )
     }
-    var hofActionFeedback by remember { mutableStateOf<String?>(null) }
+    val hydratedChampions = remember(
+        uiState.championshipTrophyRecords,
+        uiState.valuationHistory,
+        uiState.pastAwardsCeremonies,
+        uiState.franchises,
+        uiState.sportType
+    ) {
+        if (uiState.championshipTrophyRecords.isNotEmpty()) {
+            uiState.championshipTrophyRecords.sortedByDescending { it.seasonYear }
+        } else {
+            TrophyCabinetEngine.hydrateHistoricalChampionsIfEmpty(
+                existing = emptyList(),
+                valuationHistory = uiState.valuationHistory,
+                pastCeremonies = uiState.pastAwardsCeremonies,
+                franchises = uiState.franchises,
+                sportType = uiState.sportType
+            )
+        }
+    }
+    val filteredChampions = remember(hydratedChampions, selectedChampionFranchiseId) {
+        if (selectedChampionFranchiseId == null) hydratedChampions
+        else hydratedChampions.filter { it.championFranchiseId == selectedChampionFranchiseId }
+    }
+    val dynastyStreaks = remember(hydratedChampions, uiState.franchises) {
+        TrophyCabinetEngine.computeDynastyStreaks(
+            champions = hydratedChampions,
+            franchises = uiState.franchises
+        )
+    }
+    val commissionerAwards = remember(
+        uiState.pastAwardsCeremonies,
+        uiState.jobSecurityLegacyState,
+        uiState.hallOfFame,
+        uiState.currentYear
+    ) {
+        TrophyCabinetEngine.buildCommissionerAwardsTimeline(
+            pastCeremonies = uiState.pastAwardsCeremonies,
+            jobSecurityLegacyState = uiState.jobSecurityLegacyState,
+            hallOfFame = uiState.hallOfFame,
+            currentYear = uiState.currentYear
+        )
+    }
+    val rafterCandidates = remember(
+        uiState.franchises,
+        uiState.hallOfFame,
+        uiState.playerCareers,
+        uiState.careerPlayerStats,
+        uiState.retiredJerseys
+    ) {
+        TrophyCabinetEngine.buildRafterEligibilityCandidates(
+            franchises = uiState.franchises,
+            hallOfFame = uiState.hallOfFame,
+            playerCareers = uiState.playerCareers,
+            careerStats = uiState.careerPlayerStats,
+            retiredJerseys = uiState.retiredJerseys
+        )
+    }
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
-            .testTag("record_book_screen"),
+            .testTag(rootTestTag),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
+                expandedHeight = 52.dp,
                 title = {
-                    Column {
-                        Text(
-                            text = "LEAGUE ARCHIVES & RECORD BOOK",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GoldPrimary,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        )
-                        Text(
-                            text = "Record Book & Hall of Fame",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
+                    Text(
+                        text = "League Archives & Honors",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
                 navigationIcon = {
                     IconButton(
@@ -122,13 +184,13 @@ fun RecordBookScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Latest Player of the Week Spotlight
+            // Unified League Archives Hero Card + POTW Spotlight
             val latestPotw = uiState.weeklyAwards.firstOrNull()
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("potw_spotlight_card")
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .testTag("trophy_cabinet_hero_card")
                     .border(1.2.dp, GoldPrimary.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 shape = RoundedCornerShape(14.dp)
@@ -138,66 +200,102 @@ fun RecordBookScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(GoldPrimary.copy(alpha = 0.16f), RoyalBlueAccent.copy(alpha = 0.08f))
+                                listOf(GoldPrimary.copy(alpha = 0.16f), RoyalBlueAccent.copy(alpha = 0.1f))
                             )
                         )
-                        .padding(14.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
-                    if (latestPotw != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(22.dp)
                                     .clip(CircleShape)
                                     .background(GoldPrimary),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Star,
-                                    contentDescription = "Player of the Week",
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = "League Archives Crest",
                                     tint = Color.Black,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (latestPotw.isPlayoffs) "PLAYOFF PLAYER OF THE WEEK • W${latestPotw.week}" else "PLAYER OF THE WEEK • WEEK ${latestPotw.week}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Black,
-                                    color = GoldPrimary,
-                                    letterSpacing = 0.8.sp
-                                )
-                                Text(
-                                    text = "${latestPotw.playerName} (${latestPotw.position}) • ${latestPotw.franchiseName}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${latestPotw.statLineSummary} vs ${latestPotw.opponentName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EmeraldAccent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${uiState.leagueName} (${uiState.sportType.displayName}) • ${uiState.commissionerName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                color = GoldPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.BarChart, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(28.dp))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "SEASON ${uiState.currentYear} STATS ENGINE READY",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Black,
-                                    color = GoldPrimary
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TrophyKpiChip(
+                                label = "Records",
+                                value = "${uiState.recordBook.allRecordsCount}",
+                                accent = GoldPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TrophyKpiChip(
+                                label = "HoF",
+                                value = "${sortedHallOfFame.size}",
+                                accent = EmeraldAccent,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TrophyKpiChip(
+                                label = "Titles",
+                                value = "${hydratedChampions.size}",
+                                accent = CyanAccent,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TrophyKpiChip(
+                                label = "Jerseys",
+                                value = "${uiState.retiredJerseys.size}",
+                                accent = RoyalBlueAccent,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = latestPotw != null) {
+                                    latestPotw?.let { viewModel.openPlayerCareerModal(it.playerId, it.playerName) }
+                                }
+                                .testTag("potw_spotlight_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (latestPotw != null) Icons.Default.Star else Icons.Default.BarChart,
+                                    contentDescription = "Weekly Spotlight",
+                                    tint = GoldPrimary,
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = "Simulate Week 1 from the Commissioner Desk to crown the first Player of the Week and log box scores.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (latestPotw != null) {
+                                        val prefix = if (latestPotw.isPlayoffs) "PO POTW W${latestPotw.week}" else "POTW W${latestPotw.week}"
+                                        "$prefix: ${latestPotw.playerName} (${latestPotw.franchiseName}) • ${latestPotw.statLineSummary}"
+                                    } else {
+                                        "Season ${uiState.currentYear} Archive • ${uiState.jobSecurityLegacyState.legacyTier.title}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (latestPotw != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -205,54 +303,123 @@ fun RecordBookScreen(
                 }
             }
 
-            // Tab Strip
-            ScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                edgePadding = 12.dp,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = GoldPrimary,
-                modifier = Modifier.testTag("record_book_tabs")
+            // Tier 1 Unified Section Switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .testTag("archive_section_switcher"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Stats & Box", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("tab_rb_leaders")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Player Records", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("tab_rb_player_records")
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = { Text("Franchise Records", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("tab_rb_franchise_records")
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    text = { Text("Hall of Fame (${sortedHallOfFame.size})", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("tab_rb_hall_of_fame")
-                )
-                Tab(
-                    selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
-                    text = { Text("Awards & Honors", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.testTag("tab_rb_weekly_awards")
-                )
+                val recSelected = selectedSection == 0
+                val cabSelected = selectedSection == 1
+                Surface(
+                    color = if (recSelected) GoldPrimary else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (recSelected) GoldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 32.dp)
+                        .clickable { selectedSection = 0 }
+                        .testTag("mode_archive_records_hof")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = if (recSelected) Color.Black else GoldPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Record Book & Hall of Fame",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = if (recSelected) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Surface(
+                    color = if (cabSelected) GoldPrimary else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (cabSelected) GoldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 32.dp)
+                        .clickable { selectedSection = 1 }
+                        .testTag("mode_archive_trophy_cabinet")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MilitaryTech,
+                            contentDescription = null,
+                            tint = if (cabSelected) Color.Black else GoldPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Trophy Cabinet & Jerseys",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = if (cabSelected) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("record_book_content"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                when (selectedTab) {
+            if (selectedSection == 0) {
+                TabRow(
+                    selectedTabIndex = selectedRecordsTab,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = GoldPrimary,
+                    modifier = Modifier.testTag("record_book_tabs")
+                ) {
+                    Tab(
+                        selected = selectedRecordsTab == 0,
+                        onClick = { selectedRecordsTab = 0 },
+                        text = { Text("Stats & Box", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("tab_rb_leaders")
+                    )
+                    Tab(
+                        selected = selectedRecordsTab == 1,
+                        onClick = { selectedRecordsTab = 1 },
+                        text = { Text("Player Recs", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("tab_rb_player_records")
+                    )
+                    Tab(
+                        selected = selectedRecordsTab == 2,
+                        onClick = { selectedRecordsTab = 2 },
+                        text = { Text("Team Recs", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("tab_rb_franchise_records")
+                    )
+                    Tab(
+                        selected = selectedRecordsTab == 3,
+                        onClick = { selectedRecordsTab = 3 },
+                        text = { Text("HoF (${sortedHallOfFame.size})", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("tab_rb_hall_of_fame")
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("record_book_content"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    when (selectedRecordsTab) {
                     // TAB 0: SEASON LEADERS, ALL-TIME CAREER LEADERS & WEEKLY BOX SCORES
                     0 -> {
                         item {
@@ -336,6 +503,9 @@ fun RecordBookScreen(
                             }
                             else -> {
                                 item {
+                                    SectionHeader(title = "All-Time Career Leaders")
+                                }
+                                item {
                                     Surface(
                                         color = if (uiState.countRivalLeagueSeasonsInHof) EmeraldAccent.copy(alpha = 0.14f) else AmberAccent.copy(alpha = 0.14f),
                                         shape = RoundedCornerShape(10.dp),
@@ -353,9 +523,6 @@ fun RecordBookScreen(
                                             modifier = Modifier.padding(10.dp)
                                         )
                                     }
-                                }
-                                item {
-                                    SectionHeader(title = "All-Time Career Leaders")
                                 }
                                 itemsIndexed(allTimeCareerLeaders, key = { idx, leader -> "${idx}_${leader.playerId}" }) { _, leader ->
                                     AllTimeCareerLeaderRowCard(
@@ -414,37 +581,6 @@ fun RecordBookScreen(
 
                     // TAB 3: HALL OF FAME GALLERY & COMMISSIONER RULING
                     3 -> {
-                        item {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = GoldPrimary.copy(alpha = 0.12f)),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(28.dp))
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = "APEX IMMORTALS GALLERY (3-YEAR BALLOT RULE)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Black,
-                                            color = GoldPrimary
-                                        )
-                                        Text(
-                                            text = "Retired legends become eligible for Hall of Fame induction 3 seasons after retirement. Tap any card to view full career logs.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         // Commissioner Ruling: Rival League Seasons
                         item {
                             Card(
@@ -458,11 +594,11 @@ fun RecordBookScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
+                                        .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text(
                                             text = "COMMISSIONER RULING: RIVAL LEAGUE STATS",
                                             style = MaterialTheme.typography.labelSmall,
@@ -476,9 +612,9 @@ fun RecordBookScreen(
                                         )
                                         Text(
                                             text = if (uiState.countRivalLeagueSeasonsInHof) {
-                                                "Ruling: Rival League stats & seasons COUNT toward all-time career records and HoF eligibility."
+                                                "Ruling: Rival seasons COUNT toward career totals & HoF."
                                             } else {
-                                                "Ruling: Rival League stats are EXCLUDED from official career totals and HoF ballots."
+                                                "Ruling: Rival seasons EXCLUDED from career totals & HoF."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -489,6 +625,37 @@ fun RecordBookScreen(
                                         onCheckedChange = { viewModel.setCountRivalLeagueSeasonsInHof(it) },
                                         modifier = Modifier.testTag("switch_hof_count_rival_seasons")
                                     )
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = GoldPrimary.copy(alpha = 0.12f)),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(22.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "APEX IMMORTALS GALLERY (3-YEAR BALLOT RULE)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black,
+                                            color = GoldPrimary
+                                        )
+                                        Text(
+                                            text = "Legends qualify 3 seasons after retirement. Tap any card for career logs.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -620,47 +787,80 @@ fun RecordBookScreen(
                             HallOfFameInducteeCard(
                                 inductee = inductee,
                                 labels = statLabels,
+                                retiredJersey = retiredJerseyByPlayerId[inductee.playerId],
                                 onClick = { viewModel.openPlayerCareerModal(inductee.playerId, inductee.name) }
                             )
                         }
                     }
-
-                    // TAB 4: YEARLY AWARDS GALA & WEEKLY HONORS HISTORY
-                    4 -> {
-                        if (uiState.pastAwardsCeremonies.isNotEmpty()) {
-                            item {
-                                SectionHeader(title = "Annual Awards Show Archives")
-                            }
-                            items(uiState.pastAwardsCeremonies, key = { "ceremony_${it.year}" }) { ceremony ->
-                                YearlyAwardsArchiveCard(
-                                    ceremony = ceremony,
-                                    onPlayerClick = { name -> viewModel.openPlayerCareerModal(null, name) }
-                                )
-                            }
-                        }
-
-                        item {
-                            SectionHeader(title = "Player of the Week Honors Log")
-                        }
-                        if (uiState.weeklyAwards.isEmpty()) {
-                            item {
-                                EmptyArchiveCard(
-                                    title = "No Weekly Honors Awarded Yet",
-                                    subtitle = "Each simulated regular season or playoff week automatically awards Player of the Week to the highest-impact star."
-                                )
-                            }
-                        } else {
-                            itemsIndexed(
-                                items = uiState.weeklyAwards,
-                                key = { idx, award -> "potw_${idx}_${award.seasonYear}_${award.week}_${award.playerId}" }
-                            ) { _, award ->
-                                WeeklyAwardRowCard(
-                                    award = award,
-                                    onClick = { viewModel.openPlayerCareerModal(award.playerId, award.playerName) }
-                                )
-                            }
-                        }
                     }
+                }
+            } else {
+                TabRow(
+                    selectedTabIndex = selectedCabinetTab,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = GoldPrimary,
+                    modifier = Modifier.testTag("trophy_cabinet_tabs")
+                ) {
+                    Tab(
+                        selected = selectedCabinetTab == 0,
+                        onClick = { selectedCabinetTab = 0 },
+                        text = { Text("Champions", fontWeight = FontWeight.Bold, maxLines = 1) },
+                        modifier = Modifier.testTag("tab_trophy_champions")
+                    )
+                    Tab(
+                        selected = selectedCabinetTab == 1,
+                        onClick = { selectedCabinetTab = 1 },
+                        text = { Text("Dynasties", fontWeight = FontWeight.Bold, maxLines = 1) },
+                        modifier = Modifier.testTag("tab_trophy_dynasties")
+                    )
+                    Tab(
+                        selected = selectedCabinetTab == 2,
+                        onClick = { selectedCabinetTab = 2 },
+                        text = { Text("Awards", fontWeight = FontWeight.Bold, maxLines = 1) },
+                        modifier = Modifier.testTag("tab_trophy_awards")
+                    )
+                    Tab(
+                        selected = selectedCabinetTab == 3,
+                        onClick = { selectedCabinetTab = 3 },
+                        text = { Text("Jerseys", fontWeight = FontWeight.Bold, maxLines = 1) },
+                        modifier = Modifier.testTag("tab_trophy_jerseys")
+                    )
+                }
+
+                when (selectedCabinetTab) {
+                    0 -> ChampionsTabContent(
+                        champions = filteredChampions,
+                        franchises = uiState.franchises,
+                        selectedFranchiseId = selectedChampionFranchiseId,
+                        onSelectFranchise = { fId ->
+                            selectedChampionFranchiseId = if (selectedChampionFranchiseId == fId) null else fId
+                        },
+                        onInspectFinalsMvp = { playerId, playerName ->
+                            viewModel.openPlayerCareerModal(playerId, playerName)
+                        }
+                    )
+                    1 -> DynastiesTabContent(dynasties = dynastyStreaks)
+                    2 -> CommissionerAwardsTabContent(
+                        awards = commissionerAwards,
+                        pastCeremonies = uiState.pastAwardsCeremonies,
+                        weeklyAwards = uiState.weeklyAwards,
+                        onInspectPlayer = { playerId, playerName ->
+                            viewModel.openPlayerCareerModal(playerId, playerName)
+                        }
+                    )
+                    else -> RetiredJerseysTabContent(
+                        retiredJerseys = uiState.retiredJerseys,
+                        candidates = rafterCandidates,
+                        showCeremonyPanel = showRafterCeremonyPanel,
+                        feedback = rafterActionFeedback,
+                        onToggleCeremonyPanel = { showRafterCeremonyPanel = !showRafterCeremonyPanel },
+                        onRetireJersey = { franchiseId, playerId ->
+                            rafterActionFeedback = viewModel.retireJerseyToRafters(franchiseId, playerId)
+                        },
+                        onInspectPlayer = { playerId, playerName ->
+                            viewModel.openPlayerCareerModal(playerId, playerName)
+                        }
+                    )
                 }
             }
         }
@@ -930,6 +1130,19 @@ private fun RecordEntryCard(entry: RecordEntry) {
                             )
                         }
                     }
+                    if (entry.isVoided) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(color = CrimsonAlert.copy(alpha = 0.2f), shape = RoundedCornerShape(4.dp)) {
+                            Text(
+                                text = "RECORD VOIDED",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                color = CrimsonAlert,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -965,6 +1178,7 @@ private fun RecordEntryCard(entry: RecordEntry) {
 fun HallOfFameInducteeCard(
     inductee: HallOfFameInductee,
     labels: SportStatLabels,
+    retiredJersey: RetiredJerseyRecord? = null,
     onClick: () -> Unit = {}
 ) {
     Card(
@@ -1000,13 +1214,33 @@ fun HallOfFameInducteeCard(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text(
-                            text = "CLASS OF ${inductee.inductionYear} • ${inductee.legacyTier.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GoldPrimary,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "CLASS OF ${inductee.inductionYear} • ${inductee.legacyTier.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GoldPrimary,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.sp
+                            )
+                            retiredJersey?.let { rj ->
+                                Surface(
+                                    color = CyanAccent.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = "#${rj.jerseyNumber} RETIRED",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = CyanAccent,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = inductee.name,
                             style = MaterialTheme.typography.titleMedium,
@@ -1082,7 +1316,7 @@ private fun HofStatPill(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun WeeklyAwardRowCard(
+internal fun WeeklyAwardRowCard(
     award: WeeklyPlayerAward,
     onClick: () -> Unit = {}
 ) {
@@ -1163,7 +1397,7 @@ private fun EmptyArchiveCard(title: String, subtitle: String) {
 }
 
 @Composable
-private fun YearlyAwardsArchiveCard(
+internal fun YearlyAwardsArchiveCard(
     ceremony: YearlyAwardsCeremony,
     onPlayerClick: (String) -> Unit = {}
 ) {

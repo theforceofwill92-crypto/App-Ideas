@@ -1118,7 +1118,7 @@ data class LaborUnionAgreement(
     val salaryCapMillions: Long = 80L,
     val minPlayerSalaryK: Long = 650L,
     val playerHealthWelfareMillions: Long = 15L,
-    val cbaYearsRemaining: Int = 3,
+    val cbaYearsRemaining: Int = 5,
     val mandatoryPrivateCharterFlights: Boolean = true,
     val maxBackToBackGamesLimit: Boolean = true,
     val independentConcussionProtocol: Boolean = true,

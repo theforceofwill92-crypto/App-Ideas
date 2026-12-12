@@ -139,7 +139,9 @@ data class RecordEntry(
     val numericValue: Double,
     val contextLabel: String,
     val isActiveEraRecord: Boolean = false,
-    val isPlayoffRecord: Boolean = false
+    val isPlayoffRecord: Boolean = false,
+    val isVoided: Boolean = false,
+    val voidReason: String? = null
 )
 
 @Immutable

@@ -25,8 +25,8 @@ enum class FiringConditionReason(
     ),
     TWO_YEAR_LOCKOUT(
         code = "two_year_lockout",
-        badgeText = "2-YEAR LOCKOUT",
-        headlineTitle = "FIRED AFTER 2-YEAR LABOR LOCKOUT COLLAPSE",
+        badgeText = "CATASTROPHIC LABOR WAR",
+        headlineTitle = "CATASTROPHIC LABOR WAR — FIRED AFTER 2-YEAR LOCKOUT",
         thresholdSummary = "League suffered 2 consecutive seasons lost to lockout (>= 2 yrs)"
     ),
     CONFLICT_OF_INTEREST_BREACH(

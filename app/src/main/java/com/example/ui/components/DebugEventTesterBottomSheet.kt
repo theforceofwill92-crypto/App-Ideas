@@ -43,6 +43,7 @@ fun DebugEventTesterBottomSheet(
     onTriggerCrossBorderEvent: () -> Unit,
     onSetAllApprovalsToFifteen: () -> Unit,
     onFastForwardToSeason30Offseason: () -> Unit,
+    onTriggerCbaSummit: () -> Unit = {},
     onClearActiveCrisis: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -303,6 +304,14 @@ fun DebugEventTesterBottomSheet(
                         modifier = Modifier.testTag("debug_section_b_card")
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DebugMutatorButton(
+                                label = "Trigger CBA Summit",
+                                subtitle = "Sets cbaYearsLeft = 0 & opens interactive CBA Bargaining Summit modal",
+                                icon = Icons.Default.Balance,
+                                accent = AmberWarning,
+                                testTag = "btn_debug_trigger_cba_summit",
+                                onClick = onTriggerCbaSummit
+                            )
                             DebugMutatorButton(
                                 label = "+ \$100M League Cash",
                                 subtitle = "Adds \$100M to cash reserves immediately",
